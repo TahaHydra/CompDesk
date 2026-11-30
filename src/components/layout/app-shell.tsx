@@ -47,7 +47,7 @@ import {
     Info,
     Github,
 } from 'lucide-react';
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
@@ -124,6 +124,7 @@ export default function AppShell({
     const [searchQuery, setSearchQuery] = useState('');
     const [notifOpen, setNotifOpen] = useState(false);
     const [aboutOpen, setAboutOpen] = useState(false);
+    const openAboutAfterMenu = useRef(false);
 
     const userRole = session.user.role;
     const isAdminUser = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
@@ -421,7 +422,13 @@ export default function AppShell({
                                     </div>
                                 </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-56">
+                            <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={(event) => {
+                                if (!openAboutAfterMenu.current) return;
+                                // Give the dialog focus only after the closing menu releases it.
+                                event.preventDefault();
+                                openAboutAfterMenu.current = false;
+                                setAboutOpen(true);
+                            }}>
                                 <DropdownMenuLabel className="truncate font-normal text-muted-foreground">{session?.user?.email}</DropdownMenuLabel>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem asChild className="cursor-pointer">
@@ -429,7 +436,7 @@ export default function AppShell({
                                         <Shield className="mr-2 h-4 w-4" /> {t('Profile')}
                                     </Link>
                                 </DropdownMenuItem>
-                                <DropdownMenuItem className="cursor-pointer" onSelect={() => setAboutOpen(true)}>
+                                <DropdownMenuItem className="cursor-pointer" onSelect={() => { openAboutAfterMenu.current = true; }}>
                                     <Info className="mr-2 h-4 w-4" /> {t('About')}
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
