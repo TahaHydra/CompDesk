@@ -244,4 +244,52 @@ test('completes a clean installation and permanently retires setup', async ({ pa
     ]);
     await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel('Email')).toBeVisible();
+
+    await page.getByLabel('Email').fill(adminEmail);
+    await page.getByLabel('Password', { exact: true }).fill('ReleaseCandidate1!Secure');
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await expect(page).toHaveURL(`${setupOrigin}/dashboard`);
+
+    await test.step('Open the About dialog from the account menu using the keyboard', async () => {
+        const account = page.getByRole('button', { name: /Release Administrator/ });
+        await account.press('ArrowDown');
+        await expect(page.getByRole('menuitem', { name: 'Profile' })).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(account).toBeFocused();
+        await account.press('ArrowDown');
+        await expect(page.getByRole('menuitem', { name: 'Profile' })).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await expect(page.getByRole('menuitem', { name: 'About' })).toBeFocused();
+        await page.keyboard.press('Enter');
+        const about = page.getByRole('dialog', { name: 'About CompDesk' });
+        await expect(about).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(about).toBeHidden();
+    });
+
+    await test.step('Scroll the sidebar to administration settings', async () => {
+        await page.setViewportSize({ width: 1280, height: 480 });
+        const sidebar = page.getByRole('complementary', { name: 'Primary navigation' });
+        const settings = sidebar.getByRole('link', { name: 'Settings', exact: true });
+        await expect(settings).not.toBeInViewport();
+        await sidebar.getByRole('link', { name: 'Dashboard', exact: true }).hover();
+        await page.mouse.wheel(0, 1200);
+        await expect(settings).toBeInViewport();
+        await settings.click();
+        await expect(page).toHaveURL(`${setupOrigin}/admin/settings`);
+    });
+
+    await test.step('Save an update preference with the keyboard and reload it', async () => {
+        const updates = page.getByRole('tab', { name: 'Updates', exact: true });
+        const automatic = page.getByRole('switch', { name: 'Check for updates automatically' });
+        await updates.click();
+        await expect(automatic).toBeEnabled();
+        const wasChecked = await automatic.isChecked();
+        await automatic.press('Space');
+        await expect(page.getByText('Update preference saved', { exact: true })).toBeVisible();
+        await page.reload();
+        await updates.click();
+        await expect(automatic).toBeEnabled();
+        await expect(automatic).toBeChecked({ checked: !wasChecked });
+    });
 });
