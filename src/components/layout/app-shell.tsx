@@ -125,6 +125,7 @@ export default function AppShell({
     const [notifOpen, setNotifOpen] = useState(false);
     const [aboutOpen, setAboutOpen] = useState(false);
     const openAboutAfterMenu = useRef(false);
+    const accountMenuButton = useRef<HTMLButtonElement>(null);
 
     const userRole = session.user.role;
     const isAdminUser = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
@@ -410,7 +411,7 @@ export default function AppShell({
 
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" className="flex h-auto items-center gap-2 p-1.5">
+                                <Button ref={accountMenuButton} variant="ghost" className="flex h-auto items-center gap-2 p-1.5">
                                     <Avatar className="h-8 w-8">
                                         <AvatarFallback className="brand-gradient text-xs text-white">
                                             {initials}
@@ -466,7 +467,7 @@ export default function AppShell({
                     </div>
                 </main>
             </div>
-            <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} version={version} />
+            <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} onReturnFocus={() => accountMenuButton.current?.focus()} version={version} />
             <UpdateDialog />
         </div>
         </UpdateProvider>

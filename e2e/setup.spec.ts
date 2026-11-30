@@ -265,6 +265,13 @@ test('completes a clean installation and permanently retires setup', async ({ pa
         await expect(about).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(about).toBeHidden();
+        await expect(account).toBeFocused();
+
+        await account.click();
+        await page.getByRole('menuitem', { name: 'About' }).click();
+        await about.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(about).toBeHidden();
+        await expect(account).toBeFocused();
     });
 
     await test.step('Scroll the sidebar to administration settings', async () => {

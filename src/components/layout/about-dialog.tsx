@@ -116,12 +116,20 @@ export function AboutContent({ version, role, updateState, onOpenUpdates }: { ve
     </>;
 }
 
-export function AboutDialog({ open, onOpenChange, version }: { open: boolean; onOpenChange: (open: boolean) => void; version: string }) {
+export function AboutDialog({ open, onOpenChange, onReturnFocus, version }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onReturnFocus: () => void;
+    version: string;
+}) {
     const updates = useUpdates();
     const { t } = useLanguage();
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">
+            <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto" onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                if (!updates.open) onReturnFocus();
+            }}>
                 <DialogHeader className="sr-only"><DialogTitle>{t('About')} CompDesk</DialogTitle><DialogDescription>{t('Version')} v{version}</DialogDescription></DialogHeader>
                 <AboutContent version={version} role={updates.role} updateState={updates.state} onOpenUpdates={() => { onOpenChange(false); updates.setOpen(true); }} />
             </DialogContent>
