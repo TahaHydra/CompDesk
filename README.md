@@ -19,6 +19,31 @@ Built by [xHydra](https://xhydra.fr).
 
 > **Public beta.** CompDesk is under active development and is not yet claimed as mature, production-hardened software. See [Known limitations](#known-limitations) and the [public release checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) before deploying it for real users.
 
+## First run
+
+**Quick start with Docker Compose (recommended)**
+
+1. Download the version-pinned `docker-compose.yml` asset from the [latest GitHub release](https://github.com/TahaHydra/CompDesk/releases/latest) into a new, empty directory.
+2. From that directory, start CompDesk (no Node.js or npm required):
+
+```bash
+docker compose up -d
+```
+
+3. Retrieve the one-time setup token:
+
+```bash
+docker compose logs --tail=50 compdesk
+```
+
+4. Open `http://localhost:3000/setup`, enter the token, and complete the wizard.
+
+The token expires after 30 minutes. A fresh installation binds to localhost by default; for remote installation, SSH tunneling, and HTTPS reverse-proxy guidance, see [First-run setup](docs/FIRST_RUN_SETUP.md) and [Docker deployment](docs/DEPLOY_DOCKER.md). The wizard checks the database, writes secrets, applies migrations, and creates the first Super Admin. When installation finishes, the same container switches to production and setup is permanently disabled.
+
+**Building from source?** The Compose file in a source checkout uses a local-only placeholder image tag. Build it instead with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+
+Demo data is optional, disabled by default, and uses generated credentials shown once. For local development, follow [SETUP.md](SETUP.md).
+
 ## Current release — v0.9.0-beta.6.1
 
 [Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6.1) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.6.1.md)
@@ -63,28 +88,6 @@ CompDesk is a self-hosted helpdesk for small organizations: department-scoped ti
 `docker-compose.external-db.yml` (an application container connecting to an external PostgreSQL server) exists in the repository but is **not currently validated** — a live-deployment test found its `app` container never reaches the database because the orchestrator's default database host (`db`) doesn't match an externally hosted PostgreSQL server. Do not use this topology until that is fixed; track it as a known issue rather than a supported beta feature.
 
 CompDesk must be served over HTTPS outside localhost. The production Compose topology keeps PostgreSQL private, runs migrations in the application orchestrator before serving requests, uses persistent volumes, and runs the application as a non-root user.
-
-## First run
-
-A fresh installation starts the setup wizard before the main application. It generates a time-limited one-time token, publishes on localhost by default, tests the selected PostgreSQL deployment, writes secrets atomically, runs migrations, creates the first Super Admin, and permanently disables setup after installation.
-
-Docker Compose is the recommended deployment. Download the version-pinned `docker-compose.yml` asset from the [GitHub Release](https://github.com/TahaHydra/CompDesk/releases) you intend to install into an empty directory, then run there (no Node.js or npm required):
-
-```bash
-docker compose up -d
-```
-
-The Compose file in a source checkout uses a local-only placeholder image tag. For a source build, use `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` instead.
-
-Read the clearly boxed one-time token, then open the wizard:
-
-```bash
-docker compose logs --tail=50 compdesk
-```
-
-Open `http://localhost:3000/setup`, complete the wizard, and the same container automatically switches itself to production on the same port. The token exists only in the trusted setup process/log output and expires after 30 minutes; it is never sent to the setup page automatically. Follow [First-run setup](docs/FIRST_RUN_SETUP.md) and [Docker deployment](docs/DEPLOY_DOCKER.md) for remote-server SSH tunneling, source builds, recovery, and HTTPS reverse-proxy guidance. Demo data is optional, disabled by default, and uses generated credentials shown once.
-
-For local development, follow [SETUP.md](SETUP.md).
 
 ## Screenshots
 
