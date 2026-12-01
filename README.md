@@ -19,15 +19,16 @@ Built by [xHydra](https://xhydra.fr).
 
 > **Public beta.** CompDesk is under active development and is not yet claimed as mature, production-hardened software. See [Known limitations](#known-limitations) and the [public release checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) before deploying it for real users.
 
-## Current release — v0.9.0-beta.6
+## Current release — v0.9.0-beta.6.1
 
-[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.6.md)
+[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6.1) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.6.1.md)
 
-Know who you're talking to, answer faster, and help people help themselves. This release adds person cards with an organisation privacy setting, personal saved replies for staff, Help Center suggestions while creating a ticket, and tightens who can moderate conversations.
+This security update patches the CompDesk runtime and fixes keyboard navigation in the account menu. Escape closes the About dialog, and closing it returns focus to the account button. Upgrading from beta.6 uses the same database schema and configuration.
 
 <details>
 <summary>Previous public betas</summary>
 
+- [v0.9.0-beta.6](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6) — [release notes](docs/releases/v0.9.0-beta.6.md)
 - [v0.9.0-beta.5.1](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.5.1) — [release notes](docs/releases/v0.9.0-beta.5.1.md)
 - [v0.9.0-beta.5](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.5) — [release notes](docs/releases/v0.9.0-beta.5.md)
 - [v0.9.0-beta.4.2](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.4.2) — [release notes](docs/releases/v0.9.0-beta.4.2.md)
