@@ -1,8 +1,8 @@
 {
-  "latest": "0.9.0-beta.6",
+  "latest": "0.9.0-beta.6.1",
   "severity": "normal",
-  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6",
-  "published_at": "2026-11-17T19:57:38Z",
-  "summary": "Know who you're talking to, answer faster, and help people help themselves. This release adds person cards with an organisation privacy setting, personal saved replies for staff, Help Center suggestions while creating a ticket, and tightens who can moderate conversations.",
-  "upgrade_notes": "Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together. Use this release's pinned Docker Compose asset, preserve existing volumes and deployment settings, then run docker compose pull and docker compose up -d. This release applies additive database migrations automatically on start; an older image alone is not a recovery point."
+  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6.1",
+  "published_at": "2026-12-01T08:01:21Z",
+  "summary": "This security update patches the CompDesk runtime and fixes keyboard navigation in the account menu. Escape closes the About dialog, and closing it returns focus to the account button. Upgrading from beta.6 uses the same database schema and configuration.",
+  "upgrade_notes": "Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together. Use this release's pinned Docker Compose asset, preserve existing volumes and deployment settings, then run docker compose pull and docker compose up -d. This release has no database migrations; an older image alone is not a recovery point."
 }
