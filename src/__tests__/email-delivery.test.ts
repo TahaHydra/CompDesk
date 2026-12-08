@@ -26,7 +26,7 @@ jest.mock('@/lib/branding', () => ({
 }));
 jest.mock('@/lib/audit', () => ({ auditLog: mockAuditLog }));
 
-import { getSmtpConfig, sendEmail } from '@/lib/email';
+import { getSmtpConfig, prepareEmailSender, sendEmail } from '@/lib/email';
 
 describe('email delivery', () => {
     beforeEach(() => {
@@ -68,6 +68,12 @@ describe('email delivery', () => {
             action: 'email.delivery_failed',
             metadata: expect.objectContaining({ error: expect.stringContaining('operating system or container network policy') }),
         }));
+    });
+
+    it('lets queued delivery retry a temporary SMTP settings read failure', async () => {
+        mockFindMany.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('database connection dropped'));
+        await expect(prepareEmailSender()).rejects.toThrow('database connection dropped');
+        expect(mockSendMail).not.toHaveBeenCalled();
     });
 });
 test('an environment password bypasses decryption of unused saved credentials', async () => {

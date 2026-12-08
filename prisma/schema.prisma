@@ -91,6 +91,25 @@ enum WebhookDeliveryStatus {
   FAILED
 }
 
+enum EmailNotificationEvent {
+  TICKET_CREATED
+  DEPARTMENT_TICKET_CREATED
+  TICKET_ASSIGNED
+  TICKET_UPDATED
+  TICKET_ESCALATED
+  PUBLIC_COMMENT
+}
+
+enum EmailDeliveryState {
+  QUEUED
+  SENDING
+  RETRYING
+  ACCEPTED
+  FAILED
+  SKIPPED
+  UNCERTAIN
+}
+
 // ── Users ──────────────────────────────────────────────────────
 
 model User {
@@ -130,6 +149,7 @@ model User {
   uploadedAttachments  Attachment[]          @relation("AttachmentUploader")
   temporaryAttachments TemporaryAttachment[]
   ticketReminders      TicketReminder[]
+  emailDeliveries      EmailDelivery[]
   savedReplies         SavedReply[]
 
   @@map("users")
@@ -387,6 +407,7 @@ model Ticket {
   attachments      Attachment[]
   presence         TicketPresence[]
   reminders        TicketReminder[]
+  emailDeliveries  EmailDelivery[]
 
   @@unique([requesterId, idempotencyKey])
   @@index([status])
@@ -641,6 +662,30 @@ model WebhookDelivery {
 }
 
 // ── Audit Log ──────────────────────────────────────────────────
+
+model EmailDelivery {
+  id            String                 @id @default(uuid())
+  ticketId      String?                @map("ticket_id")
+  recipientId   String?                @map("recipient_id")
+  event         EmailNotificationEvent
+  timelineIds   String[]               @default([]) @map("timeline_ids")
+  state         EmailDeliveryState     @default(QUEUED)
+  provider      String?
+  reason        String?
+  attempts      Int                    @default(0)
+  nextAttemptAt DateTime               @default(now()) @map("next_attempt_at")
+  leaseUntil    DateTime?              @map("lease_until")
+  finishedAt    DateTime?              @map("finished_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  ticket        Ticket?                @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  recipient     User?                  @relation(fields: [recipientId], references: [id], onDelete: SetNull)
+
+  @@index([state, nextAttemptAt, createdAt, id])
+  @@index([finishedAt, id])
+  @@index([ticketId])
+  @@index([recipientId])
+  @@map("email_deliveries")
+}
 
 model AuditLog {
   id        String   @id @default(uuid())

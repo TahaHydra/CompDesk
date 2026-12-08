@@ -317,6 +317,7 @@ Download or remove an attachment subject to ticket authorization.
 - `/api/users`
 - `/api/groups`
 - `/api/audit-logs`
+- `/api/email-activity` (Super Admin only)
 - `/api/settings`, `/api/settings/test-email`, and `/api/settings/quick-link-icons`
 - `/api/api-clients`
 - `/api/webhooks` and `/api/webhooks/[id]/deliveries` (Super Admin only)

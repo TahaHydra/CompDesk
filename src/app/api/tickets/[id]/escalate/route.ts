@@ -5,9 +5,9 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, assertApiResponseSafe, projectTicketFormForRole } from '@/lib/api-dto';
 import { loadPrivacyContext, redactTicketPeople } from '@/lib/people-privacy-server';
-import { ticketBuiltInAllowed, ticketPublicTitle } from '@/lib/ticket-form/privacy';
+import { ticketBuiltInAllowed } from '@/lib/ticket-form/privacy';
 import { isAgentOrAbove } from '@/lib/utils';
-import { sendTicketUpdatedEmail } from '@/lib/email';
+import { enqueueTicketEmails } from '@/lib/email-queue';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
 import { canAccessQueue, canAccessTicket, isAgentRole } from '@/lib/permissions';
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                         },
                     });
                 }
-                await tx.timelineEvent.create({
+                const escalation = await tx.timelineEvent.create({
                     data: {
                         ticketId,
                         userId: session.user.id,
@@ -110,6 +110,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                         },
                     },
                 });
+                if (candidate) await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_ESCALATED', recipientIds: [candidate.id], timelineIds: [escalation.id] });
                 return tx.ticket.findUniqueOrThrow({
                     where: { id: ticketId },
                     include: { escalatedTo: { select: STAFF_USER_SELECT }, assignments: { include: { user: { select: STAFF_USER_SELECT } }, orderBy: { assignedAt: 'asc' } } },
@@ -123,9 +124,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             throw error;
         }
 
-        if (candidate) {
-            void sendTicketUpdatedEmail([candidate.email], ticket.key, ticketPublicTitle(ticket), 'Ticket Escalated', `This ticket has been escalated to you (Level ${newLevel}). Reason: ${reason || 'No reason provided'}`);
-        }
         await auditLog({
             userId: session.user.id,
             action: 'ticket.escalated',

@@ -5,13 +5,6 @@ import { formatSmtpError } from '@/lib/email';
 const read = (...segments: string[]) => readFileSync(path.join(process.cwd(), ...segments), 'utf8');
 
 describe('settings control wiring', () => {
-    it('uses the dedicated new-comment preference for public comment email', () => {
-        const comments = read('src', 'app', 'api', 'tickets', '[id]', 'comments', 'route.ts');
-        const email = read('src', 'lib', 'email.ts');
-        expect(comments).toContain('sendNewCommentEmail');
-        expect(email).toContain("isEmailEventEnabled('email_on_new_comment')");
-    });
-
     it('serves runtime uploaded images through an application route', () => {
         const route = read('src', 'app', 'uploads', '[folder]', '[filename]', 'route.ts');
         expect(route).toContain('resolveUploadRoots()');

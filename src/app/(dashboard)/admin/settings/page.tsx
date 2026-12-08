@@ -2,6 +2,8 @@
 import { GraphMailSettings } from '@/components/admin/graph-mail-settings';
 
 import Image from 'next/image';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { PageHeader } from '@/components/layout/page-header';
-import { Settings, Mail, Shield, Send, Save, AlertTriangle, CheckCircle2, Link as LinkIcon, Plus, X, Lock, Palette, Upload, Loader2, Webhook, RefreshCw, Users } from 'lucide-react';
+import { Settings, Mail, Shield, Send, Save, AlertTriangle, CheckCircle2, Link as LinkIcon, Plus, X, Lock, Palette, Upload, Loader2, Webhook, RefreshCw, Users, History } from 'lucide-react';
 import { BrandingSettings } from '@/components/admin/branding-settings';
 import { UpdateSettings } from '@/components/admin/update-settings';
 import { DemoSettings } from '@/components/admin/demo-settings';
@@ -94,6 +96,7 @@ function MailSettingsTab() {
 }
 
 function EmailTogglesTab() {
+    const { t } = useLanguage();
     const { toast } = useToast();
     const queryClient = useQueryClient();
 
@@ -128,10 +131,15 @@ function EmailTogglesTab() {
 
     return (
         <Card className="border-0 shadow-sm">
-            <CardHeader>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
                 <CardTitle className="flex items-center gap-2 text-base">
-                    <Mail className="h-4 w-4" /> Email Notifications
+                    <Mail className="h-4 w-4" aria-hidden="true" />{t('Email Notifications')}
                 </CardTitle>
+                <Button asChild size="sm" variant="outline">
+                    <Link href="/admin/logs?view=email">
+                        <History className="mr-2 h-4 w-4" aria-hidden="true" />{t('View delivery logs')}
+                    </Link>
+                </Button>
             </CardHeader>
             <CardContent className="space-y-4">
                 {settings && !deliveryReady && settings.email_delivery_issue ? (
@@ -729,15 +737,16 @@ function WebhooksTab() {
 }
 export default function AdminSettingsPage() {
     const { t } = useLanguage();
+    const initialTab = useSearchParams().get('tab') === 'emails' ? 'emails' : 'branding';
     return (
         <div className="space-y-6">
             <PageHeader icon={Settings} title="Settings" description="Application configuration" />
 
-            <Tabs defaultValue="branding">
+            <Tabs defaultValue={initialTab}>
                 <TabsList className="w-full justify-start overflow-x-auto">
                     <TabsTrigger value="branding" className="gap-1 min-w-max"><Palette className="h-3.5 w-3.5" /> Branding</TabsTrigger>
                     <TabsTrigger value="smtp" className="gap-1 min-w-max"><Mail className="h-3.5 w-3.5" /> Email Delivery</TabsTrigger>
-                    <TabsTrigger value="emails" className="gap-1 min-w-max"><Send className="h-3.5 w-3.5" /> Email Notifications</TabsTrigger>
+                    <TabsTrigger value="emails" className="gap-1 min-w-max"><Send className="h-3.5 w-3.5" /> {t('Email Notifications')}</TabsTrigger>
                     <TabsTrigger value="sso" className="gap-1 min-w-max"><Shield className="h-3.5 w-3.5" /> {t('Single sign-on')}</TabsTrigger>
                     <TabsTrigger value="links" className="gap-1 min-w-max"><LinkIcon className="h-3.5 w-3.5" /> Quick Links</TabsTrigger>
                     <TabsTrigger value="security" className="gap-1 min-w-max"><Lock className="h-3.5 w-3.5" /> Security</TabsTrigger>

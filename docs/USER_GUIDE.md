@@ -158,9 +158,15 @@ Choose who can see each person's email address, preferred language and job title
 - **Features**: attachments, quick links, external API, and webhooks.
 - **API Clients**: scoped API keys and optional department restrictions.
 
+### Email activity
+
+Super Admins can open **Logs → Email** or use **View delivery logs** in **Settings → Email Notifications**. **Queue** opens in scheduled order and **Delivery history** shows up to 30 days of outcomes. Search by ticket, event, status, provider or reason. Open a column heading to search its filter options or change the display order. Each row represents one recipient's notification. Provider acceptance confirms submission. Check the relay or Microsoft 365 message trace to confirm mailbox delivery.
+
+CompDesk retries temporary rejections up to five total attempts. If the connection ended after a message might have been accepted, CompDesk flags the outcome for review and avoids an automatic resend. The history shows delivery metadata and a short reason. Test messages report their diagnostics in **Email Delivery**. Personal reminder email status appears on the owner's ticket.
+
 ### Audit logs
 
-Branding, template lifecycle, department assignment, category lifecycle/override, ticket, user, and other administrative changes create audit events. Admin write routes reject non-admin sessions even if called directly.
+Super Admins can open **Logs → Activity** to review administrative and ticket events. Search by action, entity, IP address, or the actor’s name or email. The **Action** menu suggests individual actions and groups from recent records. The **Entity** menu suggests recorded entities. You can also enter an exact action or entity to search older records. Open column headings to combine filters or change the sort order before paging through matching entries.
 
 ## Operational notes
 

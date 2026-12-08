@@ -1,16 +1,17 @@
 const mockAuth = jest.fn();
-const mockSend = jest.fn();
+const mockCreateDeliveries = jest.fn();
 const mockPrisma = {
     ticket: { findUnique: jest.fn(), updateMany: jest.fn() },
     timelineEvent: { create: jest.fn() },
     ticketWatcher: { findMany: jest.fn() },
     user: { findMany: jest.fn() },
+    appSetting: { findMany: jest.fn() },
+    emailDelivery: { createMany: mockCreateDeliveries },
     $transaction: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({ canAccessTicket: jest.fn().mockResolvedValue(true) }));
-jest.mock('@/lib/email', () => ({ sendNewCommentEmail: mockSend }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 import { NextRequest } from 'next/server';
@@ -29,10 +30,11 @@ beforeEach(() => {
         firstPublicResponseAt: new Date(), requester: { id: 'requester', email: 'requester@example.com' }, assignments: [],
     });
     mockPrisma.timelineEvent.create.mockResolvedValue({ id: 'comment' });
+    mockPrisma.appSetting.findMany.mockResolvedValue([{ key: 'email_on_new_comment' }]);
     mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
 });
 
-it('emails only active recipients with current ticket access after a move or membership change', async () => {
+it('queues only active recipients with current ticket access after a move or membership change', async () => {
     const candidates = [
         person('former-agent', 'AGENT'), person('disabled-agent', 'AGENT', ['agent'], false),
         person('demoted-agent', 'USER', ['agent']), person('wrong-admin-membership', 'AGENT', ['admin']),
@@ -46,10 +48,14 @@ it('emails only active recipients with current ticket access after a move or mem
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Comment' }),
     }), { params: Promise.resolve({ id: 'ticket' }) });
     expect(response.status).toBe(201);
-    expect(mockSend.mock.calls[0][0].sort()).toEqual([
-        'current-agent@example.com', 'department-admin@example.com', 'global-admin@example.com',
-        'group-agent@example.com', 'requester@example.com',
+    const jobs = mockCreateDeliveries.mock.calls[0][0].data;
+    expect(jobs.map((job: { recipientId: string }) => job.recipientId).sort()).toEqual([
+        'current-agent', 'department-admin', 'global-admin', 'group-agent', 'requester',
     ]);
+    expect(jobs[0]).toEqual({
+        event: 'PUBLIC_COMMENT', ticketId: 'ticket', recipientId: 'current-agent', timelineIds: ['comment'],
+        createdAt: expect.any(Date), nextAttemptAt: expect.any(Date),
+    });
 });
 
 it('never sends internal note content by email', async () => {
@@ -57,5 +63,20 @@ it('never sends internal note content by email', async () => {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Internal note', isInternal: true }),
     }), { params: Promise.resolve({ id: 'ticket' }) });
     expect(response.status).toBe(201);
-    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockCreateDeliveries).not.toHaveBeenCalled();
+});
+
+it('records a skipped public reply when the dedicated email preference is disabled', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([person('requester', 'USER')]);
+    mockPrisma.appSetting.findMany.mockResolvedValue([]);
+    const response = await POST(new NextRequest('http://localhost/api/tickets/ticket/comments', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Comment' }),
+    }), { params: Promise.resolve({ id: 'ticket' }) });
+    expect(response.status).toBe(201);
+    expect(mockPrisma.appSetting.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { key: { in: ['email_on_new_comment'] }, value: 'true' },
+    }));
+    expect(mockCreateDeliveries).toHaveBeenCalledWith({ data: [expect.objectContaining({
+        state: 'SKIPPED', reason: 'NOTIFICATION_DISABLED', timelineIds: [],
+    })] });
 });

@@ -1,10 +1,9 @@
 import { AssignmentSource, Prisma, Role } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
-import { sendTicketAssignedEmail } from '@/lib/email';
+import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { canAccessQueue, canAccessTicket, isAgentRole } from '@/lib/permissions';
-import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 
 export interface AssignmentActor {
     id: string;
@@ -127,11 +126,11 @@ export async function addAssignee(
                 metadata: { action: 'added', addedUserId: userId, source, previousAssignmentIds, resultingAssignmentIds },
             },
         });
+        await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_ASSIGNED', recipientIds: [userId] });
         return created;
     });
     const resultingAssignmentIds = [...previousAssignmentIds, userId];
     await recordAudit(actor.id, ticketId, 'ticket.assignment_added', { addedUserId: userId, source, previousAssignmentIds, resultingAssignmentIds, expectedVersion, resultingVersion: expectedVersion + 1 });
-    void sendTicketAssignedEmail(candidate.email, ticket.key, ticketPublicTitle(ticket));
     fireWebhook('ticket.assignment_added', { ticketId, key: ticket.key, addedUserId: userId, source, assigneeIds: resultingAssignmentIds });
     return { assignment, alreadyAssigned: false, previousAssignmentIds, resultingAssignmentIds, version: expectedVersion + 1 };
 }
@@ -210,12 +209,9 @@ export async function replaceAssignmentSet(
             ...createdIds.map((userId) => ({ ticketId, userId: actor.id, type: 'ASSIGNMENT_CHANGE' as const, content: `${candidateById.get(userId)?.name ?? 'User'} added by administrative replacement`, metadata: { action: 'added', addedUserId: userId, source, previousAssignmentIds, resultingAssignmentIds } })),
         ];
         if (timeline.length > 0) await tx.timelineEvent.createMany({ data: timeline });
+        await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_ASSIGNED', recipientIds: createdIds });
         return { createdIds, resultingAssignmentIds };
     });
-    for (const userId of changed.createdIds) {
-        const candidate = candidateById.get(userId);
-        if (candidate) void sendTicketAssignedEmail(candidate.email, ticket.key, ticketPublicTitle(ticket));
-    }
     await recordAudit(actor.id, ticketId, 'ticket.assignments_replaced', { source, previousAssignmentIds, resultingAssignmentIds: changed.resultingAssignmentIds, addedUserIds: changed.createdIds, removedUserIds: removedIds, expectedVersion, resultingVersion: expectedVersion + 1 });
     fireWebhook('ticket.assignments_replaced', { ticketId, key: ticket.key, source, assigneeIds: changed.resultingAssignmentIds });
     return { previousAssignmentIds, resultingAssignmentIds: changed.resultingAssignmentIds, addedIds: changed.createdIds, removedIds, version: expectedVersion + 1 };

@@ -3,13 +3,12 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createCommentSchema } from '@/lib/validations';
 import { sanitizeHtml, isAgentOrAbove } from '@/lib/utils';
-import { sendNewCommentEmail } from '@/lib/email';
+import { enqueueTicketEmails } from '@/lib/email-queue';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
 import { canAccessTicket } from '@/lib/permissions';
 import { canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversation } from '@/lib/ticket-moderation';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
-import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 
 // POST /api/tickets/[id]/comments
 export async function POST(
@@ -71,16 +70,12 @@ export async function POST(
                     data: { firstPublicResponseAt: new Date(), version: { increment: 1 } },
                 });
             }
+            if (!isInternal) {
+                const recipientIds = await ticketNotificationRecipients(id, session.user.id, tx);
+                await enqueueTicketEmails(tx, id, { event: 'PUBLIC_COMMENT', recipientIds, timelineIds: [created.id] });
+            }
             return created;
         });
-
-        // Notify watchers (not for internal notes)
-        if (!isInternal) {
-            const emails = await ticketNotificationRecipients(id, session.user.id);
-            if (emails.length > 0) {
-                void sendNewCommentEmail(emails, ticket.key, ticketPublicTitle(ticket), content.substring(0, 200));
-            }
-        }
 
         return NextResponse.json(event, { status: 201 });
     } catch (error) {
