@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildMigration } from './mapping';
+import type { SourceRow, SourceTable } from './source';
+
+const created = new Date('2024-06-07T10:00:00Z');
+
+function fixture() {
+    return new Map<SourceTable, SourceRow[]>([
+        ['users', [
+            { id: 1, name: 'jdoe', firstname: 'Jane', realname: 'Doe', is_active: 1 },
+            { id: 2, name: 'tech', is_active: 1 },
+            { id: 3, name: 'duplicate', is_active: 1 },
+            { id: 4, name: 'current-admin-email', is_active: 1 },
+        ]],
+        ['useremails', [
+            { id: 1, users_id: 1, is_default: 1, email: ' Jane@example.org ' },
+            { id: 2, users_id: 3, is_default: 1, email: 'jane@example.org' },
+            { id: 3, users_id: 4, email: 'admin@example.org' },
+        ]],
+        ['entities', [{ id: 0, name: 'Root' }]],
+        ['tickets', [
+            { id: 70, entities_id: 0, date: created, status: 4, priority: 5, impact: 4, content: '<p>Hello &amp; welcome</p><script>hidden</script>' },
+            { id: 71, entities_id: 12, status: 6, is_deleted: 1, name: 'Trashed ticket' },
+        ]],
+        ['tickets_users', [
+            { id: 1, tickets_id: 70, users_id: 1, type: 1 },
+            { id: 2, tickets_id: 70, users_id: 2, type: 2 },
+            { id: 3, tickets_id: 70, users_id: 3, type: 1 },
+            { id: 4, tickets_id: 70, users_id: 99, type: 3 },
+        ]],
+        ['itilfollowups', [
+            { id: 1, items_id: 70, itemtype: 'Ticket', users_id: 2, date: created, is_private: 1, content: 'Private' },
+            { id: 2, items_id: 70, itemtype: 'Ticket', users_id: 1, date: created, is_private: 0, content: 'Public' },
+        ]],
+        ['logs', [{ id: 1, items_id: 70, itemtype: 'Ticket', date_mod: created, old_value: 'Old', new_value: 'New' }]],
+        ['documents', [{ id: 5, filepath: 'PDF/file.pdf', filename: 'file.pdf' }]],
+        ['documents_items', [
+            { id: 1, documents_id: 5, itemtype: 'Ticket', items_id: 70 },
+            { id: 2, documents_id: 5, itemtype: 'ITILFollowup', items_id: 1 },
+        ]],
+    ]);
+}
+
+test('preserves people without granting access or conflating duplicate or existing identities', () => {
+    const plan = buildMigration(fixture(), 'office', new Map([['admin@example.org', 'compdesk-admin']]));
+    assert.equal(plan.users.find(user => user.name === 'Jane Doe')?.email, 'jane@example.org');
+    assert.equal(new Set(plan.users.map(user => user.email)).size, plan.users.length);
+    assert.equal(plan.users.filter(user => user.email.endsWith('.invalid')).length, 5);
+    assert.ok(plan.users.every(user => !user.isActive && user.role === 'USER' && !user.passwordHash));
+});
+
+test('uses a free secondary email when the GLPI default is already used', () => {
+    const data = fixture();
+    data.get('useremails')?.push({ id: 4, users_id: 4, email: 'secondary@example.org' });
+    const plan = buildMigration(data, 'office', new Map([['admin@example.org', 'compdesk-admin']]));
+    assert.equal(plan.users.find(user => user.name === 'current-admin-email')?.email, 'secondary@example.org');
+});
+
+test('maps required fields, ticket history, visibility, actor roles and missing references', () => {
+    const plan = buildMigration(fixture(), 'office', new Map());
+    const [active, trashed] = plan.tickets;
+    assert.equal(active.data.key, 'GLPI-OFFICE-70');
+    assert.equal(active.data.title, 'GLPI ticket #70');
+    assert.equal(active.data.description, 'Hello & welcome');
+    assert.equal(active.data.status, 'PENDING_USER');
+    assert.equal(active.data.priority, 'URGENT');
+    assert.equal(active.data.severity, 'S2');
+    assert.equal(active.data.createdAt, created);
+    assert.equal(active.data.requesterId, plan.users.find(user => user.name === 'Jane Doe')?.id);
+    assert.equal(active.assignments.length, 1);
+    assert.equal(active.watchers.length, 2);
+    assert.equal(active.timeline.find(event => event.content === 'Private')?.type, 'INTERNAL_NOTE');
+    assert.equal(active.timeline.find(event => event.content === 'Public')?.type, 'COMMENT');
+    assert.ok(active.timeline.some(event => event.type === 'INTERNAL_NOTE' && event.content?.includes('Old')));
+    assert.equal(active.documents.length, 1);
+    assert.equal(active.documents[0].isInternal, true);
+    assert.equal(trashed.data.status, 'WITHDRAWN');
+    assert.equal(trashed.data.requesterId, plan.users.find(user => user.name === 'GLPI history')?.id);
+    assert.equal(trashed.data.createdAt.toISOString(), '1970-01-01T00:00:00.000Z');
+    assert.ok(plan.queues.every(queue => !queue.isPublic && !queue.autoAssign));
+    assert.deepEqual(buildMigration(fixture(), 'office', new Map()).tickets.map(ticket => ticket.data.id),
+        plan.tickets.map(ticket => ticket.data.id));
+});
+
+test('preserves one disabled identity for repeat email-only requesters and observers', () => {
+    const data = fixture();
+    data.get('tickets_users')?.unshift({ id: 8, tickets_id: 70, users_id: 0, type: 1, alternative_email: ' GUEST@example.org ' });
+    data.get('tickets_users')?.push(
+        { id: 9, tickets_id: 71, users_id: 0, type: 1, alternative_email: 'guest@example.org' },
+        { id: 10, tickets_id: 70, users_id: 0, type: 3, alternative_email: 'admin@example.org' },
+    );
+    const plan = buildMigration(data, 'office', new Map([['admin@example.org', 'compdesk-admin']]));
+    const guest = plan.users.find(user => user.email === 'guest@example.org');
+    assert.ok(guest?.id);
+    assert.equal(guest.isActive, false);
+    assert.equal(plan.tickets[1].data.requesterId, guest.id);
+    assert.ok(plan.tickets[0].watchers.some(watcher => watcher.userId === guest.id));
+    assert.equal(plan.tickets[0].data.requesterId, plan.users.find(user => user.name === 'Jane Doe')?.id);
+    const observer = plan.identities.find(person => 'sourceTicketActorId' in person && person.sourceTicketActorId === 10);
+    assert.ok(observer?.needsEmailReview);
+    assert.ok(plan.tickets[0].watchers.some(watcher => watcher.userId === observer.compDeskUserId));
+});

@@ -245,7 +245,7 @@ export async function resolveTicketFormTemplate(
     };
 }
 
-export function buildTicketFormSchemaSnapshot(resolved: ResolvedTicketForm): TicketFormSchemaSnapshot {
+export function buildTicketFormSchemaSnapshot(resolved: Pick<ResolvedTicketForm, 'template' | 'allFields'>): TicketFormSchemaSnapshot {
     return {
         templateId: resolved.template.id,
         templateName: resolved.template.name,
