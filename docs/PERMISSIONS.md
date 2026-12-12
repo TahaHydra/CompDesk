@@ -5,6 +5,8 @@ Authorization is enforced server-side by route guards and centralized department
 | Capability | USER | AGENT | department ADMIN | SUPER_ADMIN |
 |---|---|---|---|---|
 | View tickets | Own requested tickets | Tickets in assigned departments | Tickets in administered or agent-assigned departments | All tickets |
+| Statistics overview | Own requested tickets | Assigned departments | Administered or agent-assigned departments | All departments |
+| Compare department workload | No | Assigned departments | Administered or agent-assigned departments | All departments |
 | Create a ticket | Active public departments | Assigned departments | Administered or agent-assigned departments | Any active department |
 | Public comments | Own visible tickets | Visible department tickets | Visible department tickets | All tickets |
 | Internal notes | No | Visible department tickets | Visible department tickets | All tickets |

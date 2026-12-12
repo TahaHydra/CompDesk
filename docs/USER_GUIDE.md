@@ -12,6 +12,20 @@ Demo credentials are hidden by default. For a clean development database, `npm r
 
 Open **Profile**, choose **English** or **Français**, and save. The preference belongs to your account, not the browser, so it follows you to another device. It changes the application shell, dashboard, profile, ticket-creation flow, and Help Center. User-entered department, category, template, ticket, and article names remain exactly as administrators wrote them.
 
+## Statistics
+
+Open **Statistics** in the sidebar. Requesters see only their own requests. Staff see the same departments as in **Department Inbox**, including access through groups. Super Admins see every department.
+
+**Overview** shows the last 7, 30 or 90 calendar days in UTC, including today. Staff can narrow the results to one department. Hover, tap or focus a pair of bars to read its exact dates and counts.
+
+- **Tickets received** counts creations during the period. **Tickets resolved** uses the latest resolution date, falling back to the closure date. This includes tickets created earlier. Reopening a ticket removes it from this total until it is resolved again.
+- **Median first reply** and **Median resolution time** measure elapsed time from creation to each event during the period. The sample size shows how many valid durations contributed. An em dash means there are no measurements.
+- **Active tickets** includes open and pending work from every date. Select a status to open its ticket list. Withdrawn tickets are excluded throughout. Tickets are attributed to their current department.
+
+For GLPI imports, the first reply metric uses the first public staff reply recorded by CompDesk. Imported follow-ups remain in the timeline. If GLPI lacks a creation date, the import can use the last edit date. A missing, placeholder or reversed timestamp excludes the duration while a dated resolution still counts.
+
+Staff can select **Departments** to compare current workloads, busiest first. Select a department name to see its trends or an underlined count to open the corresponding tickets. Unassigned and escalated tickets can overlap with each other and with pending work.
+
 ## Help Center
 
 Select **Help Center** in the sidebar. Search looks through the current language's article title, summary, and content. Open a collection to browse related articles, or open an article for a documentation layout with collection navigation and an on-page contents list. Draft collections and articles are hidden from normal users.

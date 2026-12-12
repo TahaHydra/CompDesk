@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {
     LayoutDashboard,
+    ChartColumn,
     Ticket,
     Plus,
     Inbox,
@@ -73,6 +74,7 @@ const navItems: NavigationItem[] = [
     { href: '/tickets', label: 'My Tickets', icon: Ticket, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
     { href: '/tickets/new', label: 'New Ticket', icon: Plus, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
     { href: '/queue', label: 'Department Inbox', icon: Inbox, roles: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] },
+    { href: '/statistics', label: 'Statistics', icon: ChartColumn, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
     { href: '/help', label: 'Help Center', icon: BookOpen, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
 ];
 

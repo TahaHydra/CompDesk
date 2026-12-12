@@ -1,0 +1,161 @@
+const mockAuth = jest.fn();
+const mockPrisma = {
+    queue: { findMany: jest.fn() },
+    queueGroup: { findMany: jest.fn() },
+    queueMember: { findMany: jest.fn() },
+    ticket: { groupBy: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn((queries) => Promise.all(queries)),
+};
+
+jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
+jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
+
+import { NextRequest } from 'next/server';
+import { GET } from '@/app/api/statistics/route';
+import { activityBuckets, durationLabel, statisticsStart, ticketListHref } from '@/lib/statistics';
+
+function request(query = '') {
+    return GET(new NextRequest('http://localhost/api/statistics?' + query));
+}
+
+function signIn(role: string) {
+    mockAuth.mockResolvedValue({ user: { id: 'alice', role } });
+}
+
+describe('statistics access', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        signIn('USER');
+        mockPrisma.queueMember.findMany.mockResolvedValue([]);
+        mockPrisma.queueGroup.findMany.mockResolvedValue([]);
+        mockPrisma.queue.findMany.mockResolvedValue([]);
+        mockPrisma.ticket.groupBy.mockResolvedValue([]);
+        mockPrisma.$queryRaw.mockResolvedValue([]);
+    });
+
+    it('requires a valid identity and a known role', async () => {
+        mockAuth.mockResolvedValue(null);
+        expect((await request()).status).toBe(401);
+        signIn('UNKNOWN');
+        expect((await request()).status).toBe(403);
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it.each(['report=departments', 'queueId=other'])('denies staff data to requesters (%s)', async (query) => {
+        expect((await request(query)).status).toBe(403);
+        expect(mockPrisma.queue.findMany).not.toHaveBeenCalled();
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it.each(['days=365', 'days=7.1', 'days=7&days=30', 'report=people', 'requesterId=bob', 'queueId='])('rejects invalid filters (%s)', async (query) => {
+        expect((await request(query)).status).toBe(400);
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('limits both activity and current work to the requester and omits the department directory', async () => {
+        mockPrisma.ticket.groupBy.mockResolvedValue([{ status: 'NEW', _count: { _all: 2 } }]);
+        const response = await request('days=7');
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Cache-Control')).toContain('no-store');
+        expect(mockPrisma.queue.findMany).not.toHaveBeenCalled();
+        expect(mockPrisma.ticket.groupBy.mock.calls[0][0].where.requesterId).toBe('alice');
+        const sql = mockPrisma.$queryRaw.mock.calls[0][0];
+        expect(sql.text).toMatch(/requester_id = \$\d+/);
+        expect(sql.values).toContain('alice');
+        expect(await response.json()).toMatchObject({
+            report: 'overview', view: 'my', departments: [], active: { NEW: 2, OPEN: 0 },
+            received: 0, resolved: 0, responseSeconds: null, resolutionSeconds: null,
+        });
+    });
+
+    it('refuses a department outside agent membership, even when other queues are available', async () => {
+        signIn('AGENT');
+        mockPrisma.queueGroup.findMany.mockResolvedValue([{ queueId: 'tech' }]);
+        expect((await request('queueId=finance')).status).toBe(403);
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+        expect(mockPrisma.ticket.groupBy).not.toHaveBeenCalled();
+    });
+
+    it('gives staff with no departments an empty report without querying tickets', async () => {
+        signIn('AGENT');
+        expect(await (await request()).json()).toMatchObject({ departments: [], received: 0, active: { NEW: 0 } });
+        expect(await (await request('report=departments')).json()).toMatchObject({ departments: [] });
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+        expect(mockPrisma.ticket.groupBy).not.toHaveBeenCalled();
+    });
+
+    it('combines direct, group and administered departments and restricts a filtered overview', async () => {
+        signIn('ADMIN');
+        mockPrisma.queueGroup.findMany.mockImplementation(({ where }) => where.role === 'admin' ? [{ queueId: 'ops' }] : []);
+        mockPrisma.queueMember.findMany.mockImplementation(({ where }) => where.role === 'agent' ? [{ queueId: 'tech' }] : []);
+        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }, { id: 'ops', name: 'Ops' }]);
+        const data = await (await request('queueId=tech')).json();
+        expect(data.view).toBe('all');
+        expect(mockPrisma.queue.findMany.mock.calls[0][0].where.id.in.sort()).toEqual(['ops', 'tech']);
+        expect(mockPrisma.ticket.groupBy.mock.calls[0][0].where.queueId.in).toEqual(['tech']);
+        const sql = mockPrisma.$queryRaw.mock.calls[0][0];
+        expect(sql.values).toContain('tech');
+        expect(sql.values).not.toContain('ops');
+    });
+
+    it('keeps every department workload count within agent scope, including unassigned work', async () => {
+        signIn('AGENT');
+        mockPrisma.queueGroup.findMany.mockResolvedValue([{ queueId: 'tech' }]);
+        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }]);
+        mockPrisma.ticket.groupBy
+            .mockResolvedValueOnce([{ queueId: 'tech', status: 'OPEN', _count: { _all: 4 } }])
+            .mockResolvedValueOnce([{ queueId: 'tech', _count: { _all: 1 } }])
+            .mockResolvedValueOnce([{ queueId: 'tech', _count: { _all: 2 } }]);
+        const data = await (await request('report=departments')).json();
+        expect(data).toMatchObject({ view: 'queue', departments: [{ id: 'tech', active: { OPEN: 4 }, unassigned: 1, escalated: 2 }] });
+        for (const [args] of mockPrisma.ticket.groupBy.mock.calls) {
+            expect(args.where.queueId.in).toEqual(['tech']);
+            expect(args.where.status.in).toEqual(['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT']);
+        }
+        expect(mockPrisma.ticket.groupBy.mock.calls[1][0].where.assignments).toEqual({ none: {} });
+        expect(mockPrisma.ticket.groupBy.mock.calls[2][0].where.escalationLevel).toEqual({ gt: 0 });
+    });
+
+    it('allows global access only to super administrators and preserves measured zeros', async () => {
+        signIn('SUPER_ADMIN');
+        mockPrisma.$queryRaw.mockResolvedValue([{ day: null, received: 3, resolved: 1, responses: 2, resolutions: 1, responseSeconds: 0, resolutionSeconds: 60 }]);
+        const data = await (await request()).json();
+        expect(data).toMatchObject({ view: 'all', received: 3, resolved: 1, responseSeconds: 0 });
+        expect(mockPrisma.ticket.groupBy.mock.calls[0][0].where.queueId).toBeUndefined();
+        expect(mockPrisma.queueMember.findMany).not.toHaveBeenCalled();
+    });
+});
+
+describe('statistics display', () => {
+    it('includes today in UTC, fills gaps and combines adjacent days without dropping the end date', () => {
+        const start = statisticsStart(30, new Date('2026-01-03T23:59:59Z'));
+        expect(start.toISOString()).toBe('2025-12-05T00:00:00.000Z');
+        const buckets = activityBuckets(start, 30, [
+            { day: '2025-12-05', received: 2, resolved: 0 },
+            { day: '2025-12-07', received: 1, resolved: 3 },
+            { day: '2026-01-03', received: 1, resolved: 0 },
+        ]);
+        expect(buckets).toHaveLength(10);
+        expect(buckets[0]).toEqual({ start: '2025-12-05', end: '2025-12-07', received: 3, resolved: 3 });
+        expect(buckets[1].received).toBe(0);
+        expect(buckets[9]).toMatchObject({ end: '2026-01-03', received: 1 });
+        expect(activityBuckets(start, 7, [])).toHaveLength(7);
+        expect(activityBuckets(start, 90, [])[9].end).toBe('2026-03-04');
+    });
+
+    it('distinguishes missing data, short waits and long waits in both languages', () => {
+        expect(durationLabel(null, 'en')).toBe('—');
+        expect(durationLabel(0, 'en')).toBe('< 1 min');
+        expect(durationLabel(7380, 'en')).toBe('2 h 3 min');
+        expect(durationLabel(90000, 'fr')).toBe('1 j 1 h');
+    });
+
+    it('drills into supported list filters without allowing the department to inject parameters', () => {
+        const url = new URL(ticketListHref('queue', 'active', 'a&view=all', true), 'http://localhost');
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+            view: 'queue', queueId: 'a&view=all', status: 'NEW,OPEN,PENDING_USER,PENDING_AGENT', assigneeId: 'unassigned',
+        });
+    });
+});
