@@ -26,6 +26,16 @@ For GLPI imports, the first reply metric uses the first public staff reply recor
 
 Staff can select **Departments** to compare current workloads, busiest first. Select a department name to see its trends or an underlined count to open the corresponding tickets. Unassigned and escalated tickets can overlap with each other and with pending work.
 
+### Personal performance and team comparisons
+
+**My performance** shows your public replies, the number of distinct tickets you answered, your resolutions and your current assignments. Select an active status to see the tickets assigned to you. You can filter by department and by the last 7, 30 or 90 days.
+
+**Compare agents** lets department administrators compare agents in departments they administer, including direct and group membership. If you also work as an agent in a different department, that department stays outside your comparison. Each agent’s figures include only work in the selected departments where they have an agent membership. Super Admins can compare all staff globally or select a department. Search by name and check the agents you want to compare, then choose **Compare selected**. On desktop, select a column heading to sort.
+
+- A public reply counts for its author. Deleted comments, internal notes, GLPI tasks and comments on the author’s own requests are excluded. The median first reply measures elapsed time from ticket creation to that agent’s first public reply on each ticket, even if a colleague replied earlier.
+- A resolution counts for the person who made the latest recorded resolution, or a direct closure when there is no resolution date. A later closure does not replace the resolver. Reopened and withdrawn tickets are excluded. A missing actor in imported history leaves the resolution unattributed.
+- Current work counts a shared ticket for each assignee. **Profile** lifetime resolution totals follow assignment, so they can differ from the resolutions you personally performed.
+
 ## Help Center
 
 Select **Help Center** in the sidebar. Search looks through the current language's article title, summary, and content. Open a collection to browse related articles, or open an article for a documentation layout with collection navigation and an on-page contents list. Draft collections and articles are hidden from normal users.

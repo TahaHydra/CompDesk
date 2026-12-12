@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
+import { performanceReport } from '@/lib/agent-performance';
 import logger from '@/lib/logger';
 import { isAgentRole } from '@/lib/permissions';
 import { PERIODS } from '@/lib/statistics';
@@ -16,17 +17,19 @@ export async function GET(request: NextRequest) {
         const days = PERIODS.find((period) => String(period) === (params.get('days') ?? '30'));
         const invalidParams = [...params.keys()].some((key) =>
             !['report', 'days', 'queueId'].includes(key) || params.getAll(key).length !== 1);
-        if (invalidParams || !days || !['overview', 'departments'].includes(report)
+        if (invalidParams || !days || !['overview', 'departments', 'personal', 'agents'].includes(report)
             || (queueId !== null && (!queueId.trim() || queueId.length > 128))
             || (report === 'departments' && (queueId || params.has('days')))) {
             return NextResponse.json({ error: 'Invalid statistics filters' }, { status: 400 });
         }
-        if (!isAgentRole(role) && (role !== 'USER' || report === 'departments' || queueId)) {
+        if (!isAgentRole(role) && (role !== 'USER' || report !== 'overview' || queueId)) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
-        const data = report === 'departments'
-            ? await departmentStatistics(id, role)
-            : await statisticsOverview(id, role, days, queueId);
+        const data = report === 'personal' || report === 'agents'
+            ? await performanceReport(id, role, report, days, queueId)
+            : report === 'departments'
+                ? await departmentStatistics(id, role)
+                : await statisticsOverview(id, role, days, queueId);
         if (!data) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         return NextResponse.json(data, { headers: { 'Cache-Control': 'private, no-store' } });
     } catch (error) {

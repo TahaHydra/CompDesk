@@ -14,7 +14,7 @@ jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn()
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/statistics/route';
-import { activityBuckets, durationLabel, statisticsStart, ticketListHref } from '@/lib/statistics';
+import { activityBuckets, agentNameHints, durationLabel, statisticsStart, ticketListHref } from '@/lib/statistics';
 
 function request(query = '') {
     return GET(new NextRequest('http://localhost/api/statistics?' + query));
@@ -43,10 +43,54 @@ describe('statistics access', () => {
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
     });
 
-    it.each(['report=departments', 'queueId=other'])('denies staff data to requesters (%s)', async (query) => {
+    it.each(['report=departments', 'report=personal', 'report=agents', 'queueId=other'])('denies staff data to requesters (%s)', async (query) => {
         expect((await request(query)).status).toBe(403);
         expect(mockPrisma.queue.findMany).not.toHaveBeenCalled();
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('binds personal performance to the signed-in agent and refuses attempts to compare or impersonate', async () => {
+        signIn('AGENT');
+        mockPrisma.queueMember.findMany.mockResolvedValue([{ queueId: 'tech' }]);
+        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }]);
+        expect((await request('report=agents')).status).toBe(403);
+        expect((await request('report=personal&userId=bob')).status).toBe(400);
+        expect((await request('report=personal&agentId=bob')).status).toBe(400);
+        expect((await request('report=personal&queueId=ops')).status).toBe(403);
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+        const response = await request('report=personal&days=7');
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Cache-Control')).toContain('no-store');
+        expect(mockPrisma.$queryRaw.mock.calls[0][0].values).toEqual(expect.arrayContaining(['alice', 'tech']));
+    });
+
+    it('limits comparison to managed departments even if the manager is an agent elsewhere', async () => {
+        signIn('ADMIN');
+        mockPrisma.queueGroup.findMany.mockImplementation(({ where }) => where.role === 'admin' ? [{ queueId: 'ops' }] : []);
+        mockPrisma.queueMember.findMany.mockImplementation(({ where }) => [{ queueId: where.role === 'agent' ? 'tech' : 'hr' }]);
+        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'ops', name: 'Ops' }, { id: 'hr', name: 'HR' }]);
+        expect((await request('report=agents&queueId=tech')).status).toBe(403);
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+        const result = await (await request('report=agents')).json();
+        expect(result).toMatchObject({ report: 'agents', agents: [] });
+        expect(mockPrisma.queue.findMany.mock.calls[0][0].where.id.in.sort()).toEqual(['hr', 'ops']);
+        const values = mockPrisma.$queryRaw.mock.calls[0][0].values;
+        expect(values).toEqual(expect.arrayContaining(['ops', 'hr']));
+        expect(values).not.toContain('tech');
+        await request('report=agents&queueId=hr');
+        expect(mockPrisma.$queryRaw.mock.calls[1][0].values).not.toContain('ops');
+    });
+
+    it('fails closed with no managed departments and gives super admins global comparisons', async () => {
+        signIn('ADMIN');
+        expect(await (await request('report=agents')).json()).toMatchObject({ departments: [], agents: [] });
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+        signIn('SUPER_ADMIN');
+        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }]);
+        expect((await request('report=agents')).status).toBe(200);
+        expect(mockPrisma.queue.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: {} }));
+        expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+        expect((await request('report=agents&queueId=unknown')).status).toBe(403);
     });
 
     it.each(['days=365', 'days=7.1', 'days=7&days=30', 'report=people', 'requesterId=bob', 'queueId='])('rejects invalid filters (%s)', async (query) => {
@@ -129,6 +173,16 @@ describe('statistics access', () => {
 });
 
 describe('statistics display', () => {
+    it('distinguishes duplicate names within the visible roster without using contact or external department data', () => {
+        const hints = agentNameHints([
+            { id: 'one-123456', name: 'Lee Smith' }, { id: 'two-123456', name: 'lee smith' },
+            { id: 'three-234567', name: 'Lee Smith ' }, { id: 'four', name: 'Robin' },
+        ]);
+        expect(hints.get('one-123456')).toBeTruthy();
+        expect(hints.get('two-123456')).not.toBe(hints.get('one-123456'));
+        expect(hints.has('four')).toBe(false);
+    });
+
     it('includes today in UTC, fills gaps and combines adjacent days without dropping the end date', () => {
         const start = statisticsStart(30, new Date('2026-01-03T23:59:59Z'));
         expect(start.toISOString()).toBe('2025-12-05T00:00:00.000Z');

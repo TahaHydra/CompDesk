@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { ActivityBucket } from '@/lib/statistics';
 import { cn } from '@/lib/utils';
 
-export function ActivityChart({ buckets }: { buckets: ActivityBucket[] }) {
+export function ActivityChart({ buckets, personal = false }: { buckets: ActivityBucket[]; personal?: boolean }) {
     const { t, language } = useLanguage();
     const [selected, setSelected] = useState(buckets.length - 1);
     const current = buckets[selected];
@@ -18,14 +18,14 @@ export function ActivityChart({ buckets }: { buckets: ActivityBucket[] }) {
     const step = Math.ceil(peak / 4);
     const maximum = step * 4;
     const series = [
-        { key: 'received', label: t('Received'), color: 'bg-primary' },
+        { key: 'received', label: t(personal ? 'Public replies' : 'Received'), color: 'bg-primary' },
         { key: 'resolved', label: t('Resolved'), color: 'bg-emerald-600 dark:bg-emerald-400' },
     ] as const;
 
     return (
         <Card className="min-w-0 xl:col-span-2">
             <CardHeader>
-                <CardTitle className="text-lg">{t('Ticket activity')}</CardTitle>
+                <CardTitle className="text-lg">{t(personal ? 'My activity' : 'Ticket activity')}</CardTitle>
                 <p className="text-sm text-muted-foreground">
                     {range(buckets[0].start, buckets[buckets.length - 1].end)} · UTC · {daysPerBar === 1 ? t('Daily totals') : t('{count}-day totals', { count: daysPerBar })}
                 </p>
@@ -33,7 +33,7 @@ export function ActivityChart({ buckets }: { buckets: ActivityBucket[] }) {
             <CardContent>
                 {!peak ? (
                     <div className="flex h-56 items-center justify-center rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                        {t('No tickets were received or resolved during this period.')}
+                        {t(personal ? 'No public replies or resolutions during this period.' : 'No tickets were received or resolved during this period.')}
                     </div>
                 ) : (
                     <>

@@ -40,6 +40,42 @@ export interface DepartmentReport {
     departments: Workload[];
 }
 
+export interface AgentPerformance extends Omit<Measurements, 'received'> {
+    id: string;
+    name: string;
+    active: ActiveCounts;
+    replies: number;
+    answered: number;
+}
+
+export interface PerformanceReport {
+    report: 'personal' | 'agents';
+    departments: Department[];
+    view: TicketView;
+    start: string;
+    end: string;
+    agents: AgentPerformance[];
+    buckets: ActivityBucket[];
+}
+
+// Distinguish duplicate names using only identities already in the authorized report.
+export function agentNameHints(agents: Pick<AgentPerformance, 'id' | 'name'>[]) {
+    const groups = new Map<string, string[]>();
+    for (const { id, name } of agents) {
+        const key = name.trim().replace(/\s+/g, ' ').toLowerCase();
+        const ids = groups.get(key) ?? [];
+        ids.push(id);
+        groups.set(key, ids);
+    }
+    const hints = new Map<string, string>();
+    for (const ids of groups.values()) {
+        if (ids.length < 2) continue;
+        const unique = new Set(ids.map((id) => id.slice(-6))).size === ids.length;
+        for (const id of ids) hints.set(id, unique ? id.slice(-6) : id);
+    }
+    return hints;
+}
+
 const DAY = 86_400_000;
 
 export function statisticsStart(days: Period, now: Date) {

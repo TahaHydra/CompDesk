@@ -7,6 +7,8 @@ Authorization is enforced server-side by route guards and centralized department
 | View tickets | Own requested tickets | Tickets in assigned departments | Tickets in administered or agent-assigned departments | All tickets |
 | Statistics overview | Own requested tickets | Assigned departments | Administered or agent-assigned departments | All departments |
 | Compare department workload | No | Assigned departments | Administered or agent-assigned departments | All departments |
+| My performance | No | Own work in assigned departments | Own work in administered or agent-assigned departments | Own work across all departments |
+| Compare agents | No | No | Agents in administered departments only | All staff across all departments |
 | Create a ticket | Active public departments | Assigned departments | Administered or agent-assigned departments | Any active department |
 | Public comments | Own visible tickets | Visible department tickets | Visible department tickets | All tickets |
 | Internal notes | No | Visible department tickets | Visible department tickets | All tickets |
