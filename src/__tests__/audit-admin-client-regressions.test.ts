@@ -66,7 +66,7 @@ test.each(['tickets', 'queue'])('%s preserves page deep links and follows incomi
 });
 
 test('user assignment editor submits agent membership IDs only and displays inactive removals', () => {
-    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [[{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'admin-dept', role: 'admin' }, { queueId: 'agent-dept', role: 'agent' }] }], [{ id: 'admin-dept', name: 'Management', isActive: true }, { id: 'agent-dept', name: 'Archived', isActive: false }]]);
+    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 1, users: [{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'admin-dept', role: 'admin' }, { queueId: 'agent-dept', role: 'agent' }] }] }, [{ id: 'admin-dept', name: 'Management', isActive: true }, { id: 'agent-dept', name: 'Archived', isActive: false }]]);
     const tree = h.render();
     const admin = find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Management'));
     const archived = find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Archived'));
@@ -124,7 +124,7 @@ test('help detail keeps cached content alongside a refresh error', () => {
 });
 
 test('dual memberships submit deduplicated agent assignments and allow archived removal', () => {
-    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [[{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'dual', role: 'admin' }, { queueId: 'dual', role: 'agent' }, { queueId: 'archive', role: 'agent' }] }], [{ id: 'dual', name: 'Dual', isActive: true }, { id: 'archive', name: 'Archive', isActive: false }]]);
+    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 1, users: [{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'dual', role: 'admin' }, { queueId: 'dual', role: 'agent' }, { queueId: 'archive', role: 'agent' }] }] }, [{ id: 'dual', name: 'Dual', isActive: true }, { id: 'archive', name: 'Archive', isActive: false }]]);
     const tree = h.render();
     find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Archive')).props.onCheckedChange(false);
     expect(h.mutations[1].mutateSpy).toHaveBeenCalledWith({ userId: 'staff', queueIds: ['dual'] });

@@ -3,15 +3,15 @@ import { useLanguage } from '@/components/providers/language-provider';
 import { durationLabel, type PerformanceReport } from '@/lib/statistics';
 import { ActiveTickets } from './active-tickets';
 import { ActivityChart } from './activity-chart';
-import { AgentComparison } from './agent-comparison';
+import { AgentComparison, type AgentPaging } from './agent-comparison';
 import { Metric } from './metric';
 
-export function Performance({ data, queueId }: { data: PerformanceReport; queueId?: string }) {
+export function Performance({ data, queueId, paging }: { data: PerformanceReport; queueId?: string; paging: AgentPaging }) {
     const { t, language } = useLanguage();
     const number = new Intl.NumberFormat(language).format;
     const sample = (count: number) => count ? t('Sample size · {count}', { count: number(count) }) : t('No recorded times');
     const agent = data.agents[0];
-    if (!agent) return <p className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">{t('No agents in this scope.')}</p>;
+    if (!agent && data.report === 'personal') return <p className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">{t('No agents in this scope.')}</p>;
 
     return (
         <>
@@ -24,13 +24,13 @@ export function Performance({ data, queueId }: { data: PerformanceReport; queueI
                         <Metric icon={Timer} title={t('Median resolution time')} value={durationLabel(agent.resolutionSeconds, language)} note={sample(agent.resolutions)} />
                     </div>
                     <div className="grid gap-5 xl:grid-cols-3">
-                        <ActivityChart buckets={data.buckets} personal />
+                        <ActivityChart buckets={data.buckets} monthly={data.monthly} personal />
                         <ActiveTickets active={agent.active} view={data.view} queueId={queueId} assigneeId={agent.id} />
                     </div>
                 </>
             ) : (
                 // Reset saved selections if a refreshed report changes who is visible.
-                <AgentComparison key={JSON.stringify(data.agents.map(({ id }) => id))} data={data} />
+                <AgentComparison key={data.pagination?.rosterVersion} data={data} {...paging} />
             )}
             <details className="text-sm text-muted-foreground">
                 <summary className="w-fit cursor-pointer font-medium hover:text-foreground">{t('How are these figures calculated?')}</summary>

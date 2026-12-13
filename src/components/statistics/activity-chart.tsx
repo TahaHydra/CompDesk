@@ -4,12 +4,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { ActivityBucket } from '@/lib/statistics';
 import { cn } from '@/lib/utils';
 
-export function ActivityChart({ buckets, personal = false }: { buckets: ActivityBucket[]; personal?: boolean }) {
+export function ActivityChart({ buckets, monthly, personal = false }: { buckets: ActivityBucket[]; monthly: boolean; personal?: boolean }) {
     const { t, language } = useLanguage();
     const [selected, setSelected] = useState(buckets.length - 1);
-    const current = buckets[selected];
-    const date = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', {
-        timeZone: 'UTC', day: 'numeric', month: 'short',
+    const current = buckets[Math.min(selected, buckets.length - 1)];
+    const locale = language === 'fr' ? 'fr-FR' : 'en-GB';
+    const date = new Intl.DateTimeFormat(locale, {
+        timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric',
+    });
+    const tickDate = new Intl.DateTimeFormat(locale, {
+        timeZone: 'UTC', day: monthly ? undefined : 'numeric', month: 'short',
     });
     const number = new Intl.NumberFormat(language).format;
     const range = (start: string, end: string) => date.formatRange(new Date(start), new Date(end));
@@ -27,7 +31,7 @@ export function ActivityChart({ buckets, personal = false }: { buckets: Activity
             <CardHeader>
                 <CardTitle className="text-lg">{t(personal ? 'My activity' : 'Ticket activity')}</CardTitle>
                 <p className="text-sm text-muted-foreground">
-                    {range(buckets[0].start, buckets[buckets.length - 1].end)} · UTC · {daysPerBar === 1 ? t('Daily totals') : t('{count}-day totals', { count: daysPerBar })}
+                    {range(buckets[0].start, buckets[buckets.length - 1].end)} · UTC · {monthly ? t('Monthly totals') : daysPerBar === 1 ? t('Daily totals') : t('{count}-day totals', { count: daysPerBar })}
                 </p>
             </CardHeader>
             <CardContent>
@@ -63,7 +67,7 @@ export function ActivityChart({ buckets, personal = false }: { buckets: Activity
                                             index % 3 !== 0 && 'hidden', index % 2 === 0 ? 'sm:inline' : 'sm:hidden',
                                             index === 0 && 'left-0 sm:left-auto', index === buckets.length - 1 && 'right-0 sm:right-auto',
                                         )}>
-                                            {date.format(new Date(bucket.start))}
+                                            {tickDate.format(new Date(bucket.start))}
                                         </span>
                                     </button>
                                 ))}

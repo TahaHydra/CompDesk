@@ -14,7 +14,7 @@ jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn()
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/statistics/route';
-import { activityBuckets, agentNameHints, durationLabel, statisticsStart, ticketListHref } from '@/lib/statistics';
+import { activityBuckets, durationLabel, statisticsStart, statisticsWindow, ticketListHref } from '@/lib/statistics';
 
 function request(query = '') {
     return GET(new NextRequest('http://localhost/api/statistics?' + query));
@@ -119,7 +119,21 @@ describe('statistics access', () => {
         expect((await request('report=agents&queueId=unknown')).status).toBe(403);
     });
 
-    it.each(['days=365', 'days=7.1', 'days=7&days=30', 'report=people', 'requesterId=bob', 'queueId=',
+    it('supports historical calendar years and a rolling year without expanding access', async () => {
+        const data = await (await request('year=2024')).json();
+        expect(data.buckets).toHaveLength(12);
+        expect(data.buckets[1]).toMatchObject({ start: '2024-02-01', end: '2024-02-29' });
+        expect(data.buckets[11].end).toBe('2024-12-31');
+        expect(mockPrisma.$queryRaw.mock.calls[0][0].values).toEqual(expect.arrayContaining(['alice', '2024-12-31T23:59:59.999']));
+        expect((await request('days=365')).status).toBe(200);
+        expect((await request('report=agents&year=2024')).status).toBe(403);
+    });
+
+    it.each(['days=366', 'year=2024&days=30', 'year=9999', 'year=1969', 'year=2024&year=2023',
+        'report=departments&year=2024', 'report=personal&page=2', 'report=agents&page=0',
+        'report=agents&limit=10000', 'report=agents&sort=unknown', 'report=agents&direction=up',
+        'report=agents&selected=bad', 'report=agents&q=' + 'a'.repeat(101),
+        'days=7.1', 'days=7&days=30', 'report=people', 'requesterId=bob', 'queueId=',
         'report=personal&report=agents', 'queueId=ops&queueId=hr', 'report=personal&role=SUPER_ADMIN'])('rejects invalid filters (%s)', async (query) => {
         expect((await request(query)).status).toBe(400);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
@@ -200,14 +214,18 @@ describe('statistics access', () => {
 });
 
 describe('statistics display', () => {
-    it('distinguishes duplicate names within the visible roster without using contact or external department data', () => {
-        const hints = agentNameHints([
-            { id: 'one-123456', name: 'Lee Smith' }, { id: 'two-123456', name: 'lee smith' },
-            { id: 'three-234567', name: 'Lee Smith ' }, { id: 'four', name: 'Robin' },
-        ]);
-        expect(hints.get('one-123456')).toBeTruthy();
-        expect(hints.get('two-123456')).not.toBe(hints.get('one-123456'));
-        expect(hints.has('four')).toBe(false);
+    it('ends a partial year at the current UTC instant and includes leap day and both partial months', () => {
+        const now = new Date('2024-03-02T03:00Z');
+        const current = statisticsWindow({ year: 2024 }, now);
+        expect(current.end).toEqual(now);
+        const buckets = activityBuckets(current.start, current.days, [{ day: '2024-02-29', received: 2, resolved: 1 }], true);
+        expect(buckets).toHaveLength(3);
+        expect(buckets[1].received).toBe(2);
+        expect(buckets[2].end).toBe('2024-03-02');
+        const rolling = statisticsWindow(365, now);
+        const months = activityBuckets(rolling.start, rolling.days, [], true);
+        expect(months[0].start).toBe('2023-03-04');
+        expect(months.at(-1)?.end).toBe('2024-03-02');
     });
 
     it('includes today in UTC, fills gaps and combines adjacent days without dropping the end date', () => {

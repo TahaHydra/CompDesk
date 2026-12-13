@@ -1,8 +1,22 @@
 import type { AppLanguage } from '@/lib/i18n';
 import type { TicketView } from '@/lib/ticket-search';
+import { FIRST_PAGE, parsePage, type ListPage } from '@/lib/list-pagination';
 
-export const PERIODS = [7, 30, 90] as const;
-export type Period = typeof PERIODS[number];
+export const PERIODS = [7, 30, 90, 365] as const;
+export const FIRST_REPORT_YEAR = 1970;
+export type Period = typeof PERIODS[number] | { year: number };
+
+export function reportPeriod(params: Pick<URLSearchParams, 'get'>, now = new Date()): Period | undefined {
+    const year = params.get('year');
+    const days = params.get('days');
+    if (year === null) return PERIODS.find((period) => String(period) === (days ?? '30'));
+    if (days !== null || !/^\d{4}$/.test(year) || +year < FIRST_REPORT_YEAR || +year > now.getUTCFullYear()) return;
+    return { year: +year };
+}
+
+export function periodParams(period: Period) {
+    return new URLSearchParams(typeof period === 'number' ? { days: String(period) } : { year: String(period.year) });
+}
 export const ACTIVE_STATUSES = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'] as const;
 export type ActiveCounts = Record<typeof ACTIVE_STATUSES[number], number>;
 
@@ -29,6 +43,7 @@ export interface Measurements extends Activity {
 }
 export interface Overview extends Measurements {
     report: 'overview';
+    monthly: boolean;
     view: TicketView;
     departments: Department[];
     active: ActiveCounts;
@@ -43,54 +58,70 @@ export interface DepartmentReport {
 export interface AgentPerformance extends Omit<Measurements, 'received'> {
     id: string;
     name: string;
+    hint?: string | null;
     active: ActiveCounts;
     replies: number;
     answered: number;
 }
 
+export const MAX_COMPARISON = 50;
+const SORT_KEYS = ['name', 'active', 'answered', 'replies', 'resolved', 'responseSeconds', 'resolutionSeconds'] as const;
+export type AgentPage = ListPage & {
+    sort: typeof SORT_KEYS[number]; direction: 'asc' | 'desc'; selected: string[];
+};
+export const FIRST_AGENT_PAGE: AgentPage = { ...FIRST_PAGE, sort: 'name', direction: 'asc', selected: [] };
+
+export function parseAgentPage(params: URLSearchParams): AgentPage | undefined {
+    const pagination = parsePage(params);
+    const sort = SORT_KEYS.find((key) => key === (params.get('sort') ?? 'name'));
+    const direction = params.get('direction') ?? 'asc';
+    const selected = params.get('selected')?.split(',') ?? [];
+    if (!pagination || !sort || (direction !== 'asc' && direction !== 'desc')
+        || selected.length > MAX_COMPARISON || selected.some((id) => !/^[a-zA-Z0-9_-]{8,64}$/.test(id))) return;
+    return { ...pagination, sort, direction, selected };
+}
+
 export interface PerformanceReport {
     report: 'personal' | 'agents';
+    monthly: boolean;
     departments: Department[];
     view: TicketView;
     start: string;
     end: string;
     agents: AgentPerformance[];
+    pagination?: { page: number; limit: number; total: number; rosterVersion: string };
     buckets: ActivityBucket[];
-}
-
-// Distinguish duplicate names using only identities already in the authorized report.
-export function agentNameHints(agents: Pick<AgentPerformance, 'id' | 'name'>[]) {
-    const groups = new Map<string, string[]>();
-    for (const { id, name } of agents) {
-        const key = name.trim().replace(/\s+/g, ' ').toLowerCase();
-        const ids = groups.get(key) ?? [];
-        ids.push(id);
-        groups.set(key, ids);
-    }
-    const hints = new Map<string, string>();
-    for (const ids of groups.values()) {
-        if (ids.length < 2) continue;
-        const unique = new Set(ids.map((id) => id.slice(-6))).size === ids.length;
-        for (const id of ids) hints.set(id, unique ? id.slice(-6) : id);
-    }
-    return hints;
 }
 
 const DAY = 86_400_000;
 
-export function statisticsStart(days: Period, now: Date) {
+export function statisticsStart(days: number, now: Date) {
     return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days + 1));
 }
 
+export function statisticsWindow(period: Period, now = new Date()) {
+    if (typeof period === 'number') {
+        return { start: statisticsStart(period, now), end: now, days: period, monthly: period === 365 };
+    }
+    const start = new Date(Date.UTC(period.year, 0, 1));
+    const end = new Date(Math.min(now.getTime(), Date.UTC(period.year + 1, 0, 1) - 1));
+    return { start, end, days: Math.floor((end.getTime() - start.getTime()) / DAY) + 1, monthly: true };
+}
+
 // Keep the chart legible at phone width. Each bucket covers whole UTC days.
-export function activityBuckets(start: Date, days: Period, rows: (Activity & { day: string })[]): ActivityBucket[] {
-    const width = days === 7 ? 1 : days / 10;
+export function activityBuckets(start: Date, days: number, rows: (Activity & { day: string })[], monthly = false): ActivityBucket[] {
+    const width = Math.ceil(days / 10);
     const date = (offset: number) => new Date(start.getTime() + offset * DAY).toISOString().slice(0, 10);
-    const buckets = Array.from({ length: days / width }, (_, index) => ({
-        start: date(index * width), end: date((index + 1) * width - 1), received: 0, resolved: 0,
-    }));
+    const buckets: ActivityBucket[] = [];
+    for (let offset = 0; offset < days;) {
+        const day = new Date(start.getTime() + offset * DAY);
+        const nextMonth = Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1);
+        const next = Math.min(days, monthly ? (nextMonth - start.getTime()) / DAY : offset + width);
+        buckets.push({ start: date(offset), end: date(next - 1), received: 0, resolved: 0 });
+        offset = next;
+    }
     for (const row of rows) {
-        const bucket = buckets[Math.floor((Date.parse(row.day) - start.getTime()) / (width * DAY))];
+        const bucket = buckets.find(({ start, end }) => start <= row.day && row.day <= end);
         if (!bucket) continue;
         bucket.received += row.received;
         bucket.resolved += row.resolved;

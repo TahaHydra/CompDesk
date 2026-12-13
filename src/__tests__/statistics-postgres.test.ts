@@ -1,6 +1,6 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { ticketActivitySql } from '@/lib/statistics-server';
-import { performanceSql, type PerformanceScope } from '@/lib/agent-performance';
+import { pagedAgentsSql, performanceSql, type PerformanceScope } from '@/lib/agent-performance';
 import type { AgentPerformance } from '@/lib/statistics';
 import type { Measurements } from '@/lib/statistics';
 
@@ -60,6 +60,21 @@ postgresTest('attributes work to the author and keeps each agent’s activity in
             const read = (scope: PerformanceScope) => tx.$queryRaw<AgentPerformance[]>(
                 performanceSql(scope, new Date('2026-03-01T00:00Z'), new Date('2026-03-03T00:00Z')));
             const team = await read({ kind: 'managed', queueIds: ['it'] });
+            const report = performanceSql({ kind: 'managed', queueIds: ['it'] }, new Date('2026-03-01T00:00Z'), new Date('2026-03-03T00:00Z'));
+            const page = async (q: string, selected: string[], number = 1) => (await tx.$queryRaw<{ total: number; agents: AgentPerformance[] }[]>(
+                pagedAgentsSql(report, { page: number, limit: 1, sort: 'resolved', direction: 'desc', q, selected })))[0];
+            expect(await page('', [])).toMatchObject({ total: 3, agents: [{ id: 'b' }] });
+            expect(await page('', [], 2)).toMatchObject({ total: 3, agents: [{ id: 'a' }] });
+            expect(await page('ALi', [])).toMatchObject({ total: 1, agents: [{ id: 'a' }] });
+            expect(await page('%', [])).toMatchObject({ total: 0, agents: [] });
+            expect(await page('', ['c', 'd'])).toMatchObject({ total: 1, agents: [{ id: 'd' }] });
+            expect(await page('', [], 4)).toMatchObject({ total: 3, agents: [] });
+            await tx.$executeRaw`UPDATE users SET name = 'Alice' WHERE id = 'c'`;
+            expect(await page('Alice', [])).toMatchObject({ total: 1, agents: [{ id: 'a', hint: null }] });
+            await tx.$executeRaw`UPDATE users SET name = ' ALICE ' WHERE id = 'd'`;
+            expect(await page('Alice', [], 1)).toMatchObject({ total: 2, agents: [{ id: 'd', hint: 'd' }] });
+            expect(await page('Alice', [], 2)).toMatchObject({ total: 2, agents: [{ id: 'a', hint: 'a' }] });
+            await tx.$executeRaw`UPDATE users SET name = CASE WHEN id = 'c' THEN 'Carl' ELSE 'Dana' END WHERE id IN ('c','d')`;
             expect(team.map((row) => row.id)).toEqual(['a', 'b', 'd']);
             expect(team[0]).toMatchObject({ replies: 2, answered: 1, responses: 1, responseSeconds: 3600,
                 resolved: 0, resolutionSeconds: null, active: { PENDING_USER: 1, OPEN: 0 } });

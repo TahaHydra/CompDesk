@@ -10,13 +10,13 @@ Demo credentials are hidden by default. For a clean development database, `npm r
 
 ## Personal language
 
-Open **Profile**, choose **English** or **Français**, and save. The preference belongs to your account, not the browser, so it follows you to another device. It changes the application shell, dashboard, profile, ticket-creation flow, and Help Center. User-entered department, category, template, ticket, and article names remain exactly as administrators wrote them.
+New accounts start in the language selected during installation unless they already have a supported preference. Open **My Profile** (**Mon profil**), choose **English** or **Français**, and save. Only your account changes. Your choice follows you to other devices and applies to the navigation, dashboard, statistics, profile, ticket-creation flow and Help Center. Names and content entered by users remain in their original language.
 
 ## Statistics
 
 Open **Statistics** in the sidebar. Requesters see only their own requests. Staff see the same departments as in **Department Inbox**, including access through groups. Super Admins see every department.
 
-**Overview** shows the last 7, 30 or 90 calendar days in UTC, including today. Staff can narrow the results to one department. Hover, tap or focus a pair of bars to read its exact dates and counts.
+**Overview** shows the last 7, 30, 90 or 365 days in UTC, including today. Choose **Calendar year** to review a specific year. For example, choose 2024 to see January through December 2024, including leap day. The current year runs through today. Annual charts show monthly totals. Hover, tap or focus a pair of bars for exact dates and counts. Staff can narrow the results to one department.
 
 - **Tickets received** counts creations during the period. **Tickets resolved** uses the latest resolution date, falling back to the closure date. This includes tickets created earlier. Reopening a ticket removes it from this total until it is resolved again.
 - **Median first reply** and **Median resolution time** measure elapsed time from creation to each event during the period. The sample size shows how many valid durations contributed. An em dash means there are no measurements.
@@ -28,13 +28,15 @@ Staff can select **Departments** to compare current workloads, busiest first. Se
 
 ### Personal performance and team comparisons
 
-**My performance** shows your public replies, the number of distinct tickets you answered, your resolutions and your current assignments. Select an active status to see the tickets assigned to you. You can filter by department and by the last 7, 30 or 90 days.
+**My performance** shows your public replies, the number of distinct tickets you answered, your resolutions and your current assignments. Select an active status to see the tickets assigned to you. Activity follows the same period and department filters as the overview. Current assignments always show today's workload.
 
 **Compare agents** lets department administrators compare agents in departments they administer, including direct and group membership. If you also work as an agent in a different department, that department stays outside your comparison. Each agent’s figures include only work in the selected departments where they have an agent membership. Super Admins can compare all staff globally or select a department. Search by name and check the agents you want to compare, then choose **Compare selected**. On desktop, select a column heading to sort.
 
 - A public reply counts for its author. Deleted comments, internal notes, GLPI tasks and comments on the author’s own requests are excluded. The median first reply measures elapsed time from ticket creation to that agent’s first public reply on each ticket, even if a colleague replied earlier.
 - A resolution counts for the person who made the latest recorded resolution, or a direct closure when there is no resolution date. A later closure does not replace the resolver. Reopened and withdrawn tickets are excluded. A missing actor in imported history leaves the resolution unattributed.
 - Current work counts a shared ticket for each assignee. **Profile** lifetime resolution totals follow assignment, so they can differ from the resolutions you personally performed.
+
+Agent comparisons and User Management show 25 people per page by default. Choose 10, 25, 50 or 100 per page. Searches and sorting apply across pages. Select up to 50 agents across pages to compare them together. Changing the department, period or authorized roster clears the selection.
 
 ## Help Center
 

@@ -28,7 +28,8 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ListPagination } from '@/components/ui/list-pagination';
 import { useSession } from 'next-auth/react';
 import { copyText } from '@/lib/browser-clipboard';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
@@ -42,6 +43,12 @@ export default function AdminUsersPage() {
     const roleOptions = isSuperAdmin ? ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] : ['USER', 'AGENT', 'ADMIN'];
     const queryClient = useQueryClient();
     const [searchQuery, setSearchQuery] = useState('');
+    const [paging, setPaging] = useState({ page: 1, limit: 25, q: '' });
+    useEffect(() => {
+        if (paging.q === searchQuery.trim()) return;
+        const timer = setTimeout(() => setPaging((prev) => ({ ...prev, q: searchQuery.trim(), page: 1 })), 250);
+        return () => clearTimeout(timer);
+    }, [paging.q, searchQuery]);
     const [createOpen, setCreateOpen] = useState(false);
     const [editUser, setEditUser] = useState<any>(null);
     const [deleteUser, setDeleteUser] = useState<any>(null);
@@ -60,13 +67,16 @@ export default function AdminUsersPage() {
     const [editRole, setEditRole] = useState('');
     const [editActive, setEditActive] = useState(true);
 
-    const { data: users, isLoading, error: usersError, refetch: retryUsers } = useQuery({
-        queryKey: ['users'],
-        queryFn: async () => {
-            const res = await fetch('/api/users');
+    const { data: directory, isLoading, isFetching, error: usersError, refetch: retryUsers } = useQuery({
+        queryKey: ['users', 'management', session?.user.id, paging],
+        enabled: isSuperAdmin,
+        gcTime: 0,
+        queryFn: async ({ signal }) => {
+            const params = new URLSearchParams({ page: String(paging.page), limit: String(paging.limit), q: paging.q });
+            const res = await fetch('/api/users?' + params, { signal, cache: 'no-store' });
             const payload = await res.json();
             if (!res.ok) throw new Error(payload.error || 'Failed to load users');
-            if (!Array.isArray(payload)) throw new Error('The server returned an invalid user list');
+            if (!Array.isArray(payload.users) || !Number.isInteger(payload.total)) throw new Error('The server returned an invalid user list');
             return payload;
         },
     });
@@ -158,9 +168,11 @@ export default function AdminUsersPage() {
         else toast({ title: t("Copy unavailable"), description: 'Select the displayed password and copy it manually.', variant: 'destructive' });
     };
 
-    const filteredUsers = (users ?? []).filter((u: any) =>
-        !searchQuery || u.name?.toLowerCase().includes(searchQuery.toLowerCase()) || u.email?.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    const total = directory?.total ?? 0;
+    useEffect(() => {
+        const last = Math.max(1, Math.ceil(total / paging.limit));
+        if (directory && paging.page > last) setPaging((old) => ({ ...old, page: last }));
+    }, [directory, total, paging.page, paging.limit]);
 
     const openEditDialog = (u: any) => {
         setEditUser(u);
@@ -181,7 +193,6 @@ export default function AdminUsersPage() {
         return <Badge className={`text-xs font-medium ${colors[role] || ''}`}>{t(role.replace('_', ' '))}</Badge>;
     };
 
-    if (isLoading) return <div className="p-8 text-center text-muted-foreground">{t("Loading users...")}</div>;
     const readError = usersError || queuesError;
 
     return (
@@ -190,7 +201,7 @@ export default function AdminUsersPage() {
             <PageHeader
                 icon={Shield}
                 title={t("User Management")}
-                description={t('{count} users · Create, edit, and manage user accounts', { count: filteredUsers.length })}
+                description={t('{count} users · Create, edit, and manage user accounts', { count: total })}
             >
                 <Button onClick={() => setCreateOpen(true)} className="gap-2">
                     <UserPlus className="h-4 w-4" /> {t("Create User")} </Button>
@@ -202,14 +213,18 @@ export default function AdminUsersPage() {
                 <Input
                     placeholder={t("Search by name or email...")}
                     value={searchQuery}
+                    maxLength={100}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-9"
                 />
             </div>
 
-            {/* User Cards */}
+            <ListPagination page={paging.page} limit={paging.limit} total={total} busy={isFetching}
+                onChange={(page, limit) => setPaging({ ...paging, page, limit })} />
+            {isLoading && <div role="status" className="p-8 text-center text-muted-foreground">{t("Loading users...")}</div>}
+            {!isLoading && !readError && !total && <p className="text-sm text-muted-foreground">{t('No matches')}</p>}
             <div className="grid grid-cols-1 gap-3">
-                {filteredUsers.map((u: any) => {
+                {(directory?.users ?? []).map((u: any) => {
                     const canManageUser = isSuperAdmin || u.role !== 'SUPER_ADMIN';
                     const assignedQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'agent').map((m: any) => m.queueId))];
                     const adminQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'admin').map((m: any) => m.queueId))];

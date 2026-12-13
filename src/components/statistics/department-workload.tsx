@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ArrowUpRight, Clock, Inbox, Ticket, TrendingUp } from 'lucide-react';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { activeTotal, ticketListHref, type DepartmentReport, type Period, type Workload } from '@/lib/statistics';
+import { activeTotal, periodParams, ticketListHref, type DepartmentReport, type Period, type Workload } from '@/lib/statistics';
 import { Metric } from './metric';
 
 const pending = (row: Workload) => row.active.PENDING_AGENT + row.active.PENDING_USER;
@@ -10,7 +10,7 @@ const active = (row: Workload) => activeTotal(row.active);
 const unassigned = (row: Workload) => row.unassigned;
 const escalated = (row: Workload) => row.escalated;
 
-export function DepartmentWorkload({ data, days }: { data: DepartmentReport; days: Period }) {
+export function DepartmentWorkload({ data, period }: { data: DepartmentReport; period: Period }) {
     const { t, language } = useLanguage();
     const number = new Intl.NumberFormat(language).format;
     const rows = [...data.departments].sort((a, b) => active(b) - active(a));
@@ -49,7 +49,7 @@ export function DepartmentWorkload({ data, days }: { data: DepartmentReport; day
                             {rows.map((row) => (
                                 <tr key={row.id} className="grid grid-cols-2 gap-x-4 gap-y-3 px-5 py-4 hover:bg-muted/25 lg:table-row">
                                     <th scope="row" className="col-span-2 text-left font-semibold lg:w-1/3 lg:max-w-64 lg:px-5 lg:py-4">
-                                        <Link href={'/statistics?' + new URLSearchParams({ days: String(days), queueId: row.id })}
+                                        <Link href={'/statistics?' + periodParams(period) + '&queueId=' + encodeURIComponent(row.id)}
                                             className="inline-flex max-w-full items-center gap-1 break-words text-primary hover:underline">
                                             <span className="min-w-0 [overflow-wrap:anywhere]">{row.name}</span>
                                             <ArrowUpRight className="h-4 w-4 shrink-0" />

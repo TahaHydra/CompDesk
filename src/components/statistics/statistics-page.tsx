@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { PERIODS, type DepartmentReport, type Overview, type PerformanceReport } from '@/lib/statistics';
+import { FIRST_AGENT_PAGE, FIRST_REPORT_YEAR, PERIODS, periodParams, reportPeriod, type DepartmentReport, type Overview, type PerformanceReport } from '@/lib/statistics';
 import { cn } from '@/lib/utils';
 import { TicketOverview } from './ticket-overview';
 import { DepartmentWorkload } from './department-workload';
@@ -31,12 +32,22 @@ const pages = {
 };
 
 export function StatisticsPage({ report }: { report: Statistics['report'] }) {
+    const { data: session } = useSession();
+    const params = useSearchParams();
+    // Keep results during paging only within this viewer, access scope and period.
+    const scope = JSON.stringify([session?.user.id, session?.user.role, session?.user.groupIds, report, params.toString()]);
+    return <Report key={scope} report={report} />;
+}
+
+function Report({ report }: { report: Statistics['report'] }) {
     const { t } = useLanguage();
     const { data: session } = useSession();
     const role = session?.user.role;
     const router = useRouter();
     const params = useSearchParams();
-    const days = PERIODS.find((period) => String(period) === params.get('days')) ?? 30;
+    const period = reportPeriod(params) ?? 30;
+    const thisYear = new Date().getUTCFullYear();
+    const [page, setPage] = useState(FIRST_AGENT_PAGE);
     const queueId = params.get('queueId') || undefined;
     const manager = role === 'ADMIN' || role === 'SUPER_ADMIN';
     const tabs: Statistics['report'][] = ['overview', 'departments', 'personal'];
@@ -44,13 +55,24 @@ export function StatisticsPage({ report }: { report: Statistics['report'] }) {
     const description = report === 'personal' ? 'Your public replies, resolutions and current assignments.'
         : report === 'agents' ? (role === 'SUPER_ADMIN' ? 'Staff performance across all departments.' : 'Agent performance in departments you manage.')
             : role ? scopeLabels[role] : undefined;
-    const filters = new URLSearchParams({ days: String(days) });
+    const filters = periodParams(period);
     if (queueId) filters.set('queueId', queueId);
-    const query = report === 'departments' ? 'report=departments' : 'report=' + report + '&' + filters;
+    const api = report === 'departments' ? new URLSearchParams() : new URLSearchParams(filters);
+    api.set('report', report);
+    if (report === 'agents') {
+        api.set('page', String(page.page));
+        api.set('limit', String(page.limit));
+        api.set('sort', page.sort);
+        api.set('direction', page.direction);
+        if (page.q) api.set('q', page.q);
+        if (page.selected.length) api.set('selected', page.selected.join(','));
+    }
+    const query = api.toString();
     const path = pages[report].path;
     const { data, error, isFetching, refetch } = useQuery<Statistics>({
         queryKey: ['statistics', session?.user.id, role, session?.user.groupIds, query],
         enabled: Boolean(session?.user.id && role),
+        placeholderData: report === 'agents' ? keepPreviousData : undefined,
         gcTime: 0,
         staleTime: 0,
         retry: false,
@@ -67,6 +89,12 @@ export function StatisticsPage({ report }: { report: Statistics['report'] }) {
         if (id === 'all') filters.delete('queueId');
         else filters.set('queueId', id);
         router.replace(path + '?' + filters, { scroll: false });
+    }
+
+    function periodHref(next: typeof period) {
+        const target = periodParams(next);
+        if (queueId) target.set('queueId', queueId);
+        return path + '?' + target;
     }
 
     return (
@@ -96,15 +124,28 @@ export function StatisticsPage({ report }: { report: Statistics['report'] }) {
 
             {report !== 'departments' && (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="inline-flex rounded-lg border bg-card p-1" role="group" aria-label={t('Reporting period')}>
-                        {PERIODS.map((period) => (
-                            <Button key={period} size="sm" variant={days === period ? 'default' : 'ghost'} asChild>
-                                <Link scroll={false} replace href={path + '?' + new URLSearchParams({ ...Object.fromEntries(filters), days: String(period) })}
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('Reporting period')}>
+                        <div className="inline-flex flex-wrap rounded-lg border bg-card p-1">
+                        {PERIODS.map((days) => (
+                            <Button key={days} size="sm" variant={days === period ? 'default' : 'ghost'} asChild>
+                                <Link scroll={false} replace href={periodHref(days)}
                                     aria-current={days === period ? 'true' : undefined}>
-                                    {t('{count} days', { count: period })}
+                                    {t('{count} days', { count: days })}
                                 </Link>
                             </Button>
                         ))}
+                        </div>
+                        <Select value={typeof period === 'number' ? '' : String(period.year)}
+                            onValueChange={(year) => router.replace(periodHref({ year: Number(year) }), { scroll: false })}>
+                            <SelectTrigger aria-label={t('Calendar year')} className="w-44">
+                                <SelectValue placeholder={t('Calendar year')} />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {Array.from({ length: thisYear - FIRST_REPORT_YEAR + 1 }, (_, index) => thisYear - index).map((year) => (
+                                    <SelectItem key={year} value={String(year)}>{year}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
                     {!error && data && data.departments.length > 0 && (
                         <Select value={queueId ?? 'all'} onValueChange={selectDepartment}>
@@ -139,9 +180,9 @@ export function StatisticsPage({ report }: { report: Statistics['report'] }) {
             ) : data.report === 'overview' ? (
                 <TicketOverview key={query} data={data} queueId={queueId} />
             ) : data.report === 'departments' ? (
-                <DepartmentWorkload data={data} days={days} />
+                <DepartmentWorkload data={data} period={period} />
             ) : (
-                <Performance key={query} data={data} queueId={queueId} />
+                <Performance data={data} queueId={queueId} paging={{ page, setPage, busy: isFetching }} />
             )}
         </div>
     );

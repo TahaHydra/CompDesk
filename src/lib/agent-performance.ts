@@ -1,7 +1,7 @@
 import { Prisma, type Role } from '@prisma/client';
 import { getAdministeredQueueIds, getQueueInboxQueueIds, isAdminRole, isAgentRole } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
-import { activityBuckets, statisticsStart, type AgentPerformance, type PerformanceReport, type Period } from '@/lib/statistics';
+import { activityBuckets, FIRST_AGENT_PAGE, statisticsWindow, type AgentPage, type AgentPerformance, type PerformanceReport, type Period } from '@/lib/statistics';
 import { broadestTicketView } from '@/lib/ticket-search';
 
 export type PerformanceScope =
@@ -11,7 +11,43 @@ export type PerformanceScope =
 
 type Row = AgentPerformance & { daily: { day: string; replies: number; resolved: number }[] | null };
 
-export async function performanceReport(userId: string, role: Role, report: PerformanceReport['report'], days: Period, queueId: string | null): Promise<PerformanceReport | null> {
+type AgentResult = { agents: AgentPerformance[]; total: number; rosterVersion: string };
+
+// Only sort and select from the authorized report. Compute name hints and a
+// roster version before filtering so selections survive a search or page change.
+export function pagedAgentsSql(report: Prisma.Sql, options: AgentPage) {
+    const { page, limit, q, selected, sort, direction } = options;
+    const column = {
+        name: Prisma.sql`lower(name)`,
+        active: Prisma.sql`(active->>'OPEN')::int + (active->>'NEW')::int
+            + (active->>'PENDING_USER')::int + (active->>'PENDING_AGENT')::int`,
+        answered: Prisma.sql`answered`, resolved: Prisma.sql`resolved`, replies: Prisma.sql`replies`,
+        responseSeconds: Prisma.sql`"responseSeconds"`, resolutionSeconds: Prisma.sql`"resolutionSeconds"`,
+    }[sort];
+    const order = direction === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
+    return Prisma.sql`
+        WITH roster AS (
+            SELECT r.*, lower(regexp_replace(trim(name), '[[:space:]]+', ' ', 'g')) AS normalized
+            FROM (${report}) r
+        ), named AS (
+            SELECT *, CASE WHEN count(*) OVER (PARTITION BY normalized) > 1
+                THEN CASE WHEN count(*) OVER (PARTITION BY normalized, right(id, 6)) > 1
+                    THEN id ELSE right(id, 6) END END AS hint
+            FROM roster
+        ), matches AS (
+            SELECT * FROM named
+            WHERE ${q ? Prisma.sql`strpos(lower(name), lower(${q})) > 0` : Prisma.sql`TRUE`}
+              AND ${selected.length ? Prisma.sql`id IN (${Prisma.join(selected)})` : Prisma.sql`TRUE`}
+        )
+        SELECT (SELECT count(*)::int FROM matches) AS total,
+            (SELECT md5(coalesce(string_agg(id, ',' ORDER BY id), '')) FROM roster) AS "rosterVersion",
+            ARRAY(SELECT to_jsonb(m) - 'normalized'
+                FROM matches m ORDER BY ${column} ${order} NULLS LAST, name, id
+                LIMIT ${limit} OFFSET ${(page - 1) * limit}) AS agents
+    `;
+}
+
+export async function performanceReport(userId: string, role: Role, report: PerformanceReport['report'], period: Period, queueId: string | null, paging = FIRST_AGENT_PAGE): Promise<PerformanceReport | null> {
     if (!isAgentRole(role) || (report === 'agents' && !isAdminRole(role))) return null;
 
     // An administrator's own inbox can be wider than their management authority.
@@ -28,16 +64,26 @@ export async function performanceReport(userId: string, role: Role, report: Perf
     const queueIds = queueId ? [queueId] : allowed;
     const scope: PerformanceScope = report === 'personal' ? { kind: 'personal', userId, queueIds }
         : role === 'SUPER_ADMIN' ? { kind: 'global', queueIds } : { kind: 'managed', queueIds: queueIds ?? [] };
-    const now = new Date();
-    const start = statisticsStart(days, now);
-    const rows = queueIds?.length === 0 ? [] : await prisma.$queryRaw<Row[]>(performanceSql(scope, start, now));
+    const { start, end, days, monthly } = statisticsWindow(period);
+    const sql = performanceSql(scope, start, end);
+    const common = {
+        departments, monthly, view: broadestTicketView(role),
+        start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10),
+    };
+    if (report === 'agents') {
+        const [result] = queueIds?.length === 0 ? [] : await prisma.$queryRaw<AgentResult[]>(pagedAgentsSql(sql, paging));
+        return {
+            ...common, report, buckets: [], agents: result?.agents ?? [],
+            pagination: { page: paging.page, limit: paging.limit, total: result?.total ?? 0, rosterVersion: result?.rosterVersion ?? '' },
+        };
+    }
+    const rows = queueIds?.length === 0 ? [] : await prisma.$queryRaw<Row[]>(sql);
     const daily = rows[0]?.daily ?? [];
     return {
-        report, departments, view: broadestTicketView(role),
-        start: start.toISOString().slice(0, 10), end: now.toISOString().slice(0, 10),
+        report, ...common,
         agents: rows.map(({ id, name, active, replies, answered, resolved, responses, resolutions, responseSeconds, resolutionSeconds }) =>
             ({ id, name, active, replies, answered, resolved, responses, resolutions, responseSeconds, resolutionSeconds })),
-        buckets: report === 'personal' ? activityBuckets(start, days, daily.map((row) => ({ ...row, received: row.replies }))) : [],
+        buckets: activityBuckets(start, days, daily.map((row) => ({ ...row, received: row.replies })), monthly),
     };
 }
 

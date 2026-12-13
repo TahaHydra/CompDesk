@@ -19,7 +19,7 @@ export function TicketOverview({ data, queueId }: { data: Overview; queueId?: st
             </div>
 
             <div className="grid gap-5 xl:grid-cols-3">
-                <ActivityChart buckets={data.buckets} />
+                <ActivityChart buckets={data.buckets} monthly={data.monthly} />
                 <ActiveTickets active={data.active} view={data.view} queueId={queueId} />
             </div>
             <details className="text-sm text-muted-foreground">

@@ -3,7 +3,7 @@ import { getQueueInboxQueueIds } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { broadestTicketView } from '@/lib/ticket-search';
 import {
-    ACTIVE_STATUSES, activityBuckets, statisticsStart,
+    ACTIVE_STATUSES, activityBuckets, statisticsWindow,
     type ActiveCounts, type Department, type DepartmentReport, type Measurements, type Overview, type Period, type Workload,
 } from '@/lib/statistics';
 
@@ -100,14 +100,13 @@ export function ticketActivitySql(predicate: Prisma.Sql, start: Date, now: Date)
     `;
 }
 
-export async function statisticsOverview(userId: string, role: Role, days: Period, queueId: string | null): Promise<Overview | null> {
+export async function statisticsOverview(userId: string, role: Role, period: Period, queueId: string | null): Promise<Overview | null> {
     const scope = await statisticsScope(userId, role, queueId);
     if (!scope) return null;
-    const now = new Date();
-    const start = statisticsStart(days, now);
+    const { start, end, days, monthly } = statisticsWindow(period);
     const active = emptyCounts();
     const [events, counts] = scope.empty ? [[], []] : await prisma.$transaction([
-        prisma.$queryRaw<ActivityRow[]>(ticketActivitySql(scope.predicate, start, now)),
+        prisma.$queryRaw<ActivityRow[]>(ticketActivitySql(scope.predicate, start, end)),
         statusCounts(scope.where),
     ], { isolationLevel: 'RepeatableRead' });
     for (const row of counts) {
@@ -116,8 +115,8 @@ export async function statisticsOverview(userId: string, role: Role, days: Perio
     const totals = events.find((row) => row.day === null);
     const daily = events.filter((row): row is ActivityRow & { day: string } => row.day !== null);
     return {
-        report: 'overview', view: broadestTicketView(role), departments: scope.departments, active,
-        buckets: activityBuckets(start, days, daily),
+        report: 'overview', view: broadestTicketView(role), departments: scope.departments, active, monthly,
+        buckets: activityBuckets(start, days, daily, monthly),
         received: totals?.received ?? 0, resolved: totals?.resolved ?? 0,
         responses: totals?.responses ?? 0, resolutions: totals?.resolutions ?? 0,
         responseSeconds: totals?.responseSeconds ?? null, resolutionSeconds: totals?.resolutionSeconds ?? null,

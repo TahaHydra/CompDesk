@@ -25,8 +25,25 @@ beforeEach(() => {
 });
 function update(queueIds: string[]) { return PATCH(new NextRequest('http://localhost/api/users', { method: 'PATCH', body: JSON.stringify({ userId, queueIds }), headers: { 'Content-Type': 'application/json' } })); }
 test('directory projects membership role so agent and administration access remain distinct', async () => {
-    mockPrisma.user.findMany.mockResolvedValue([]); await GET();
+    mockPrisma.user.findMany.mockResolvedValue([]);
+    expect(await (await GET(new NextRequest('http://localhost/api/users'))).json()).toEqual([]);
     expect(mockPrisma.user.findMany.mock.calls[0][0].select.queueMemberships.select.role).toBe(true);
+});
+test('only super admins can search the paginated management directory, without exposing password hashes', async () => {
+    const request = (query: string) => GET(new NextRequest('http://localhost/api/users?' + query));
+    mockPrisma.user.findMany.mockResolvedValue([{ id: userId, name: 'Taylor', passwordHash: 'secret' }]);
+    mockPrisma.user.count.mockResolvedValue(31);
+    const result = await request('page=2&limit=25&q=Taylor');
+    expect(await result.json()).toEqual({ users: [{ id: userId, name: 'Taylor', loginMethod: 'Local', hasPassword: true }], total: 31 });
+    expect(mockPrisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        skip: 25, take: 25, orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        where: { OR: [{ name: { contains: 'Taylor', mode: 'insensitive' } }, { email: { contains: 'Taylor', mode: 'insensitive' } }] },
+    }));
+    expect((await request('page=0')).status).toBe(400);
+    expect((await request('page=1&limit=999')).status).toBe(400);
+    mockAuth.mockResolvedValue({ user: { id: 'staff', role: 'ADMIN' } });
+    expect((await request('page=1&q=Taylor')).status).toBe(403);
+    expect(mockPrisma.user.count).toHaveBeenCalledTimes(1);
 });
 test('existing archived membership can remain while another assignment is changed', async () => {
     const response = await update([archivedId, activeId]);
