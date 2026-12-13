@@ -34,10 +34,11 @@ import { useSession } from 'next-auth/react';
 import { copyText } from '@/lib/browser-clipboard';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { useLanguage } from '@/components/providers/language-provider';
+import { activationLabel } from '@/lib/i18n';
 
 export default function AdminUsersPage() {
     const { toast } = useToast();
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const { data: session } = useSession();
     const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN';
     const roleOptions = isSuperAdmin ? ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] : ['USER', 'AGENT', 'ADMIN'];
@@ -227,13 +228,13 @@ export default function AdminUsersPage() {
                     const assignedQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'agent').map((m: any) => m.queueId))];
                     const adminQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'admin').map((m: any) => m.queueId))];
                     return (
-                        <Card key={u.id} className={`border shadow-sm transition-colors ${!u.isActive ? 'opacity-60 border-dashed' : ''}`}>
+                        <Card key={u.id} className={`border shadow-sm transition-colors ${!u.isActive ? 'border-dashed' : ''}`}>
                             <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                 <div className="flex-1 min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <p className="font-semibold text-base truncate">{u.name}</p>
                                         {roleBadge(u.role)}
-                                        {!u.isActive && <Badge variant="outline" className="text-xs text-red-500 border-red-300">{t("Deactivated")}</Badge>}
+                                        <Badge variant={u.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'account', u.isActive)}</Badge>
                                         <Badge variant="outline" className="text-xs">
                                             {u.loginMethod === 'SSO' ? t("🔐 SSO") : t("🔑 Local")}
                                         </Badge>
@@ -290,7 +291,7 @@ export default function AdminUsersPage() {
                                                                 updateUser.mutate({ userId: u.id, queueIds: newIds });
                                                             }}
                                                         >
-                                                            {q.name}{q.isActive === false ? ` (${t('Inactive')})` : ''}
+                                                            {q.name}{q.isActive === false && <Badge variant="inactive" className="ml-2">{t('Inactive')}</Badge>}
                                                         </DropdownMenuCheckboxItem>
                                                     );
                                                 })}
@@ -387,10 +388,10 @@ export default function AdminUsersPage() {
                         </div>
                         <div className="flex items-center justify-between p-3 rounded-lg border">
                             <div>
-                                <p className="text-sm font-medium">{t("Active Account")}</p>
+                                <Label htmlFor="account-active">{t("Active Account")}</Label>
                                 <p className="text-xs text-muted-foreground">{t("Deactivated users cannot log in")}</p>
                             </div>
-                            <Switch checked={editActive} onCheckedChange={setEditActive} />
+                            <Switch id="account-active" variant="activation" checked={editActive} onCheckedChange={setEditActive} />
                         </div>
                     </div>
                     <DialogFooter>

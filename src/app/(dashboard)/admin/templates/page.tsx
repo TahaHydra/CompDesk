@@ -14,6 +14,8 @@ import { useToast } from '@/components/ui/use-toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { TemplateEditor } from '@/components/admin/template-editor';
+import { useLanguage } from '@/components/providers/language-provider';
+import { activationLabel } from '@/lib/i18n';
 import type { TicketFormTemplateDefinition } from '@/lib/ticket-form/types';
 
 interface TemplateListItem extends TicketFormTemplateDefinition {
@@ -26,6 +28,7 @@ interface TemplateListItem extends TicketFormTemplateDefinition {
 }
 
 export default function AdminTemplatesPage() {
+    const { language } = useLanguage();
     const queryClient = useQueryClient();
     const { toast } = useToast();
     const [createOpen, setCreateOpen] = useState(false);
@@ -92,7 +95,14 @@ export default function AdminTemplatesPage() {
                     <Card key={template.id} className={template.isSystemDefault ? 'border-primary/40 shadow-sm' : 'shadow-sm'}>
                         <CardContent className="space-y-4 p-5">
                             <div className="flex items-start justify-between gap-4">
-                                <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{template.name}</h2>{template.isSystemDefault ? <Badge className="gap-1"><ShieldCheck className="h-3.5 w-3.5" /> Protected default</Badge> : null}<Badge variant={template.archivedAt ? 'destructive' : 'secondary'}>{template.archivedAt ? 'Archived' : 'Active'}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{template.description || 'No description'}</p></div>
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2 className="font-semibold">{template.name}</h2>
+                                        {template.isSystemDefault ? <Badge className="gap-1"><ShieldCheck className="h-3.5 w-3.5" /> Protected default</Badge> : null}
+                                        <Badge variant={template.archivedAt ? 'inactive' : 'active'}>{activationLabel(language, 'template', !template.archivedAt)}</Badge>
+                                    </div>
+                                    <p className="mt-1 text-sm text-muted-foreground">{template.description || 'No description'}</p>
+                                </div>
                                 <Badge variant="outline">v{template.version}</Badge>
                             </div>
                             <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4"><div><p className="text-xs text-muted-foreground">Fields</p><p className="font-medium">{template.fields.length}</p></div><div><p className="text-xs text-muted-foreground">Departments</p><p className="font-medium">{template.usage.departments.length}</p></div><div><p className="text-xs text-muted-foreground">Overrides</p><p className="font-medium">{template.usage.categories.length}</p></div><div><p className="text-xs text-muted-foreground">Historical tickets</p><p className="font-medium">{template.usage.historicalTickets}</p></div></div>

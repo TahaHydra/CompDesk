@@ -913,6 +913,14 @@ export function normalizeLanguage(value: unknown): AppLanguage {
     return value === 'fr' ? 'fr' : 'en';
 }
 
+// Individual records use the singular, unlike the plural Active ticket filter.
+const inactiveLabels = { category: 'Archived', department: 'Inactive', template: 'Archived', account: 'Deactivated' } as const;
+export function activationLabel(language: AppLanguage, kind: keyof typeof inactiveLabels, active: boolean) {
+    if (language === 'fr' && kind === 'category') return active ? 'Active' : 'Archivée';
+    if (active) return language === 'fr' ? 'Actif' : 'Active';
+    return translate(language, inactiveLabels[kind]);
+}
+
 export function translate(
     language: AppLanguage,
     key: string,

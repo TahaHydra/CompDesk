@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { useLanguage } from '@/components/providers/language-provider';
+import { activationLabel } from '@/lib/i18n';
 
 interface Template { id: string; name: string; isSystemDefault: boolean; archivedAt: string | null }
 interface Administrator { id: string; name: string; email: string; role: string; isActive: boolean }
@@ -36,7 +37,7 @@ interface Department {
 
 export default function AdminDepartmentsPage() {
     const { data: session } = useSession();
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN';
     const queryClient = useQueryClient();
     const { toast } = useToast();
@@ -185,7 +186,7 @@ export default function AdminDepartmentsPage() {
                                     <div>
                                         <div className="flex flex-wrap items-center gap-2">
                                             <h2 className="font-semibold">{department.name}</h2>
-                                            <Badge variant={department.isActive ? 'secondary' : 'destructive'}>{department.isActive ? t("Active") : t("Inactive")}</Badge>
+                                            <Badge variant={department.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'department', department.isActive)}</Badge>
                                             {department.isPublic ? <Badge variant="outline">{t("Public")}</Badge> : null}
                                         </div>
                                         <p className="mt-1 text-sm text-muted-foreground">{department.description || t("No description")}</p>
@@ -255,7 +256,10 @@ export default function AdminDepartmentsPage() {
                         {isSuperAdmin ? (
                             <>
                                 <div className="grid gap-3 sm:grid-cols-3">
-                                    <div className="flex items-center justify-between rounded-md border p-3"><Label>{t("Active")}</Label><Switch checked={isActive} onCheckedChange={setIsActive} /></div>
+                                    <div className="flex items-center justify-between rounded-md border p-3">
+                                        <Label htmlFor="department-active">{activationLabel(language, 'department', true)}</Label>
+                                        <Switch id="department-active" variant="activation" checked={isActive} onCheckedChange={setIsActive} />
+                                    </div>
                                     <div className="flex items-center justify-between rounded-md border p-3"><Label>{t("Public")}</Label><Switch checked={isPublic} onCheckedChange={setIsPublic} /></div>
                                     <div className="flex items-center justify-between rounded-md border p-3"><Label>{t("Auto-assign")}</Label><Switch checked={autoAssign} onCheckedChange={setAutoAssign} /></div>
                                 </div>
