@@ -88,8 +88,6 @@ export function AgentComparison({ data, page, setPage, busy }: { data: Performan
                     )}
                 </div>
                 {selection.length === MAX_COMPARISON && <p className="text-sm text-muted-foreground">{t('Compare up to {count} agents at a time.', { count: MAX_COMPARISON })}</p>}
-                <ListPagination page={page.page} limit={page.limit} total={total} busy={busy}
-                    onChange={(next, limit) => setPage({ ...page, page: next, limit })} />
             </CardHeader>
             <CardContent className="px-0 pb-2" aria-busy={busy}>
                 <table className="block w-full text-sm lg:table">
@@ -132,6 +130,10 @@ export function AgentComparison({ data, page, setPage, busy }: { data: Performan
                     </tbody>
                 </table>
                 {!rows.length && <p className="p-6 text-center text-sm text-muted-foreground">{t('No matches')}</p>}
+                <div className="border-t px-5 pb-2 pt-4 empty:hidden sm:px-6">
+                    <ListPagination page={page.page} limit={page.limit} total={total} busy={busy}
+                        onChange={(next, limit) => setPage({ ...page, page: next, limit })} />
+                </div>
             </CardContent>
         </Card>
     );

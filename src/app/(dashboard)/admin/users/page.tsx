@@ -219,8 +219,6 @@ export default function AdminUsersPage() {
                 />
             </div>
 
-            <ListPagination page={paging.page} limit={paging.limit} total={total} busy={isFetching}
-                onChange={(page, limit) => setPaging({ ...paging, page, limit })} />
             {isLoading && <div role="status" className="p-8 text-center text-muted-foreground">{t("Loading users...")}</div>}
             {!isLoading && !readError && !total && <p className="text-sm text-muted-foreground">{t('No matches')}</p>}
             <div className="grid grid-cols-1 gap-3">
@@ -316,6 +314,9 @@ export default function AdminUsersPage() {
                     );
                 })}
             </div>
+
+            <ListPagination page={paging.page} limit={paging.limit} total={total} busy={isFetching}
+                onChange={(page, limit) => setPaging({ ...paging, page, limit })} />
 
             {/* Create User Dialog */}
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
