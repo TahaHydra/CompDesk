@@ -49,7 +49,7 @@ export function StatisticsPage({ report }: { report: Statistics['report'] }) {
     const query = report === 'departments' ? 'report=departments' : 'report=' + report + '&' + filters;
     const path = pages[report].path;
     const { data, error, isFetching, refetch } = useQuery<Statistics>({
-        queryKey: ['statistics', session?.user.id, role, query],
+        queryKey: ['statistics', session?.user.id, role, session?.user.groupIds, query],
         enabled: Boolean(session?.user.id && role),
         gcTime: 0,
         staleTime: 0,

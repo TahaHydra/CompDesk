@@ -28,7 +28,10 @@ export function Performance({ data, queueId }: { data: PerformanceReport; queueI
                         <ActiveTickets active={agent.active} view={data.view} queueId={queueId} assigneeId={agent.id} />
                     </div>
                 </>
-            ) : <AgentComparison data={data} />}
+            ) : (
+                // Reset saved selections if a refreshed report changes who is visible.
+                <AgentComparison key={JSON.stringify(data.agents.map(({ id }) => id))} data={data} />
+            )}
             <details className="text-sm text-muted-foreground">
                 <summary className="w-fit cursor-pointer font-medium hover:text-foreground">{t('How are these figures calculated?')}</summary>
                 <p className="mt-2 max-w-3xl leading-relaxed">{t('Public replies exclude deleted comments, internal notes and replies on your own requests. Each agent’s first reply time starts when the ticket was created.')}</p>

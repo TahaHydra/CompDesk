@@ -44,8 +44,34 @@ describe('statistics access', () => {
     });
 
     it.each(['report=departments', 'report=personal', 'report=agents', 'queueId=other'])('denies staff data to requesters (%s)', async (query) => {
-        expect((await request(query)).status).toBe(403);
+        const denied = await request(query);
+        expect(denied.status).toBe(403);
+        expect(denied.headers.get('Cache-Control')).toContain('no-store');
         expect(mockPrisma.queue.findMany).not.toHaveBeenCalled();
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('rechecks management access after a group change even if the viewer remains an agent there', async () => {
+        signIn('ADMIN');
+        mockPrisma.queueMember.findMany.mockImplementation(({ where }) => where.role === 'agent' ? [{ queueId: 'ops' }] : []);
+        mockPrisma.queueGroup.findMany.mockResolvedValueOnce([{ queueId: 'ops' }]).mockResolvedValue([]);
+        mockPrisma.queue.findMany.mockResolvedValueOnce([{ id: 'ops', name: 'Facilities' }]);
+        const query = 'report=agents&queueId=ops';
+        expect((await request(query)).status).toBe(200);
+        const denied = await request(query);
+        expect(denied.status).toBe(403);
+        expect(await denied.json()).toEqual({ error: 'Forbidden' });
+        expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.queueGroup.findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not disclose query details if the membership lookup fails', async () => {
+        signIn('ADMIN');
+        mockPrisma.queueMember.findMany.mockRejectedValueOnce(new Error('sensitive database error'));
+        const response = await request('report=agents');
+        expect(response.status).toBe(500);
+        expect(await response.json()).toEqual({ error: 'Unable to load statistics' });
+        expect(response.headers.get('Cache-Control')).toContain('no-store');
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
     });
 
@@ -93,7 +119,8 @@ describe('statistics access', () => {
         expect((await request('report=agents&queueId=unknown')).status).toBe(403);
     });
 
-    it.each(['days=365', 'days=7.1', 'days=7&days=30', 'report=people', 'requesterId=bob', 'queueId='])('rejects invalid filters (%s)', async (query) => {
+    it.each(['days=365', 'days=7.1', 'days=7&days=30', 'report=people', 'requesterId=bob', 'queueId=',
+        'report=personal&report=agents', 'queueId=ops&queueId=hr', 'report=personal&role=SUPER_ADMIN'])('rejects invalid filters (%s)', async (query) => {
         expect((await request(query)).status).toBe(400);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
     });

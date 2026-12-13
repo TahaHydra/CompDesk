@@ -6,10 +6,14 @@ import { isAgentRole } from '@/lib/permissions';
 import { PERIODS } from '@/lib/statistics';
 import { departmentStatistics, statisticsOverview } from '@/lib/statistics-server';
 
+function statisticsJson(body: unknown, status = 200) {
+    return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+}
+
 export async function GET(request: NextRequest) {
     try {
         const session = await auth();
-        if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        if (!session?.user?.id) return statisticsJson({ error: 'Unauthorized' }, 401);
         const { id, role } = session.user;
         const params = request.nextUrl.searchParams;
         const report = params.get('report') ?? 'overview';
@@ -20,20 +24,20 @@ export async function GET(request: NextRequest) {
         if (invalidParams || !days || !['overview', 'departments', 'personal', 'agents'].includes(report)
             || (queueId !== null && (!queueId.trim() || queueId.length > 128))
             || (report === 'departments' && (queueId || params.has('days')))) {
-            return NextResponse.json({ error: 'Invalid statistics filters' }, { status: 400 });
+            return statisticsJson({ error: 'Invalid statistics filters' }, 400);
         }
         if (!isAgentRole(role) && (role !== 'USER' || report !== 'overview' || queueId)) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            return statisticsJson({ error: 'Forbidden' }, 403);
         }
         const data = report === 'personal' || report === 'agents'
             ? await performanceReport(id, role, report, days, queueId)
             : report === 'departments'
                 ? await departmentStatistics(id, role)
                 : await statisticsOverview(id, role, days, queueId);
-        if (!data) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        return NextResponse.json(data, { headers: { 'Cache-Control': 'private, no-store' } });
+        if (!data) return statisticsJson({ error: 'Forbidden' }, 403);
+        return statisticsJson(data);
     } catch (error) {
         logger.error('Failed to load statistics', { error });
-        return NextResponse.json({ error: 'Unable to load statistics' }, { status: 500 });
+        return statisticsJson({ error: 'Unable to load statistics' }, 500);
     }
 }
