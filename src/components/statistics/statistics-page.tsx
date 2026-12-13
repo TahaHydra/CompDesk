@@ -64,6 +64,7 @@ function Report({ report }: { report: Statistics['report'] }) {
         api.set('limit', String(page.limit));
         api.set('sort', page.sort);
         api.set('direction', page.direction);
+        if (page.activity && page.activity !== 'all') api.set('activity', page.activity);
         if (page.q) api.set('q', page.q);
         if (page.selected.length) api.set('selected', page.selected.join(','));
     }
@@ -182,7 +183,7 @@ function Report({ report }: { report: Statistics['report'] }) {
             ) : data.report === 'departments' ? (
                 <DepartmentWorkload data={data} period={period} />
             ) : (
-                <Performance data={data} queueId={queueId} paging={{ page, setPage, busy: isFetching }} />
+                <Performance data={data} queueId={queueId} paging={{ page, setPage, busy: isFetching, query }} />
             )}
         </div>
     );

@@ -69,6 +69,14 @@ postgresTest('attributes work to the author and keeps each agent’s activity in
             expect(await page('%', [])).toMatchObject({ total: 0, agents: [] });
             expect(await page('', ['c', 'd'])).toMatchObject({ total: 1, agents: [{ id: 'd' }] });
             expect(await page('', [], 4)).toMatchObject({ total: 3, agents: [] });
+            const filtered = async (activity: 'active' | 'idle' | 'resolved' | 'quiet') =>
+                (await tx.$queryRaw<{ maxActive: number; agents: AgentPerformance[] }[]>(pagedAgentsSql(report, {
+                    page: 1, limit: 25, sort: 'name', direction: 'asc', q: '', selected: [], activity,
+                })))[0];
+            expect(await filtered('active')).toMatchObject({ maxActive: 1, agents: [{ id: 'a' }, { id: 'b' }] });
+            expect(await filtered('idle')).toMatchObject({ maxActive: 0, agents: [{ id: 'd' }] });
+            expect(await filtered('resolved')).toMatchObject({ agents: [{ id: 'b' }] });
+            expect(await filtered('quiet')).toMatchObject({ agents: [{ id: 'd' }] });
             await tx.$executeRaw`UPDATE users SET name = 'Alice' WHERE id = 'c'`;
             expect(await page('Alice', [])).toMatchObject({ total: 1, agents: [{ id: 'a', hint: null }] });
             await tx.$executeRaw`UPDATE users SET name = ' ALICE ' WHERE id = 'd'`;

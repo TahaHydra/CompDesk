@@ -65,9 +65,27 @@ export interface AgentPerformance extends Omit<Measurements, 'received'> {
 }
 
 export const MAX_COMPARISON = 50;
+export const MAX_AGENT_EXPORT = 10_000;
+export const ACTIVITY_FILTERS = {
+    all: 'All agents',
+    active: 'With active tickets',
+    idle: 'Without active tickets',
+    resolved: 'With resolutions',
+    quiet: 'No replies or resolutions',
+} as const;
+export type AgentActivity = keyof typeof ACTIVITY_FILTERS;
+export const AGENT_MEASURES = {
+    active: 'Active tickets',
+    answered: 'Tickets answered',
+    replies: 'Public replies',
+    resolved: 'Tickets resolved',
+    responseSeconds: 'Median first reply',
+    resolutionSeconds: 'Median resolution time',
+} as const;
 const SORT_KEYS = ['name', 'active', 'answered', 'replies', 'resolved', 'responseSeconds', 'resolutionSeconds'] as const;
 export type AgentPage = ListPage & {
     sort: typeof SORT_KEYS[number]; direction: 'asc' | 'desc'; selected: string[];
+    activity?: AgentActivity;
 };
 export const FIRST_AGENT_PAGE: AgentPage = { ...FIRST_PAGE, sort: 'name', direction: 'asc', selected: [] };
 
@@ -76,9 +94,10 @@ export function parseAgentPage(params: URLSearchParams): AgentPage | undefined {
     const sort = SORT_KEYS.find((key) => key === (params.get('sort') ?? 'name'));
     const direction = params.get('direction') ?? 'asc';
     const selected = params.get('selected')?.split(',') ?? [];
-    if (!pagination || !sort || (direction !== 'asc' && direction !== 'desc')
+    const activity = (Object.keys(ACTIVITY_FILTERS) as AgentActivity[]).find((key) => key === (params.get('activity') ?? 'all'));
+    if (!pagination || !sort || !activity || (direction !== 'asc' && direction !== 'desc')
         || selected.length > MAX_COMPARISON || selected.some((id) => !/^[a-zA-Z0-9_-]{8,64}$/.test(id))) return;
-    return { ...pagination, sort, direction, selected };
+    return { ...pagination, sort, direction, selected, activity };
 }
 
 export interface PerformanceReport {
@@ -89,7 +108,7 @@ export interface PerformanceReport {
     start: string;
     end: string;
     agents: AgentPerformance[];
-    pagination?: { page: number; limit: number; total: number; rosterVersion: string };
+    pagination?: { page: number; limit: number; total: number; maxActive: number; rosterVersion: string };
     buckets: ActivityBucket[];
 }
 

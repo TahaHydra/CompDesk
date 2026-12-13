@@ -38,6 +38,13 @@ Staff can select **Departments** to compare current workloads, busiest first. Se
 
 Agent comparisons and User Management show 25 people per page by default. Choose 10, 25, 50 or 100 per page. Searches and sorting apply across pages. Select up to 50 agents across pages to compare them together. Changing the department, period or authorized roster clears the selection.
 
+Use the **All agents** filter to find people with or without active tickets, with resolutions, or with no public replies or resolutions. Indigo bars show current assignments relative to the highest count across all matching pages. Teal highlights tickets resolved during the chosen period.
+
+Choose **Export** to download all matching agents in the current sort order, or just the people you checked across pages and searches. Both options use the same department permissions as the table. Refine the filters if a report exceeds 10,000 agents.
+
+- **Excel workbook** includes column filters, frozen headings and agent names, and sortable durations in hours, minutes and seconds.
+- **CSV file** uses UTF-8 and reports durations in seconds. Both files include sample sizes and leave missing durations blank.
+
 ## Help Center
 
 Select **Help Center** in the sidebar. Search looks through the current language's article title, summary, and content. Open a collection to browse related articles, or open an article for a documentation layout with collection navigation and an on-page contents list. Draft collections and articles are hidden from normal users.

@@ -9,11 +9,14 @@ const mockPrisma = {
 };
 
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
+jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/statistics/route';
+import { auditLog } from '@/lib/audit';
+import { strFromU8, unzipSync } from 'fflate';
 import { activityBuckets, durationLabel, statisticsStart, statisticsWindow, ticketListHref } from '@/lib/statistics';
 
 function request(query = '') {
@@ -41,6 +44,62 @@ describe('statistics access', () => {
         signIn('UNKNOWN');
         expect((await request()).status).toBe(403);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it.each(['AGENT', 'USER'])('blocks comparison exports for %s before querying the report', async (role) => {
+        signIn(role);
+        for (const format of ['csv', 'xlsx']) {
+            const result = await request('report=agents&format=' + format);
+            expect(result.status).toBe(403);
+            expect(result.headers.get('Cache-Control')).toContain('no-store');
+        }
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('rechecks managed departments, keeps the selected cohort and exports all matching pages', async () => {
+        signIn('ADMIN');
+        mockPrisma.queueMember.findMany.mockResolvedValue([{ queueId: 'it' }]);
+        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'it', name: 'Support' }]);
+        expect((await request('report=agents&format=xlsx&queueId=finance')).status).toBe(403);
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+        const agents = Array.from({ length: 32 }, (_, i) => ({
+            id: 'private-id-' + i, name: i === 0 ? '  =1+1' : 'René, "Test" ' + i,
+            active: { OPEN: 2, NEW: 1, PENDING_USER: 0, PENDING_AGENT: 0 }, replies: 4, answered: 3, resolved: 2,
+            responseSeconds: 0, resolutionSeconds: null, responses: 3, resolutions: 0,
+        }));
+        mockPrisma.$queryRaw.mockResolvedValue([{ agents, total: agents.length }]);
+        const url = 'report=agents&year=2024&queueId=it&activity=resolved&language=fr&format=';
+        const csv = await request(url + 'csv');
+        expect(csv.status).toBe(200);
+        expect(csv.headers.get('Content-Type')).toContain('text/csv');
+        expect(csv.headers.get('Cache-Control')).toContain('no-store');
+        const text = await csv.text();
+        expect(text.trimEnd().split('\r\n')).toHaveLength(33);
+        expect(text).toContain("'  =1+1");
+        expect(text).toContain('René, ""Test"" 31');
+        expect(text).not.toContain('private-id-');
+        const file = await request(url + 'xlsx');
+        expect(file.headers.get('Content-Disposition')).toMatch(/attachment.*2024-01-01.*2024-12-31.*xlsx/);
+        const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+        const sheet = strFromU8(entries['xl/worksheets/sheet1.xml']);
+        expect(sheet).toContain('Tickets résolus');
+        expect(sheet).toContain('autoFilter ref="A4:I36"');
+        expect(sheet).toContain('state="frozen"');
+        expect(sheet).toContain('=1+1');
+        expect(sheet).not.toMatch(/<f[ >]|private-id-/);
+        expect(sheet).toMatch(/<c r="F5"[^>]*><v>0<\/v>/);
+        expect(sheet).not.toMatch(/<c r="H5"[^>]*><v>/);
+        expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'statistics.agents_exported',
+            metadata: expect.objectContaining({ format: 'xlsx', rows: 32 }) }));
+        await request('report=agents&format=csv&selected=selected01,selected02');
+        expect(mockPrisma.$queryRaw.mock.calls.at(-1)[0].values).toEqual(expect.arrayContaining(['it', 'selected01', 'selected02']));
+    });
+
+    it('refuses oversized exports instead of returning a partial report', async () => {
+        signIn('SUPER_ADMIN');
+        mockPrisma.$queryRaw.mockResolvedValue([{ agents: [], total: 10001 }]);
+        expect((await request('report=agents&format=csv')).status).toBe(413);
+        expect(auditLog).not.toHaveBeenCalled();
     });
 
     it.each(['report=departments', 'report=personal', 'report=agents', 'queueId=other'])('denies staff data to requesters (%s)', async (query) => {
@@ -129,7 +188,9 @@ describe('statistics access', () => {
         expect((await request('report=agents&year=2024')).status).toBe(403);
     });
 
-    it.each(['days=366', 'year=2024&days=30', 'year=9999', 'year=1969', 'year=2024&year=2023',
+    it.each(['report=agents&format=html', 'format=csv', 'report=personal&format=xlsx', 'report=agents&language=fr',
+        'report=agents&format=csv&language=de', 'report=agents&format=csv&page=3', 'report=agents&activity=other',
+        'days=366', 'year=2024&days=30', 'year=9999', 'year=1969', 'year=2024&year=2023',
         'report=departments&year=2024', 'report=personal&page=2', 'report=agents&page=0',
         'report=agents&limit=10000', 'report=agents&sort=unknown', 'report=agents&direction=up',
         'report=agents&selected=bad', 'report=agents&q=' + 'a'.repeat(101),

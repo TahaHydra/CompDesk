@@ -11,7 +11,7 @@ export type PerformanceScope =
 
 type Row = AgentPerformance & { daily: { day: string; replies: number; resolved: number }[] | null };
 
-type AgentResult = { agents: AgentPerformance[]; total: number; rosterVersion: string };
+type AgentResult = { agents: AgentPerformance[]; total: number; maxActive: number; rosterVersion: string };
 
 // Only sort and select from the authorized report. Compute name hints and a
 // roster version before filtering so selections survive a search or page change.
@@ -19,15 +19,23 @@ export function pagedAgentsSql(report: Prisma.Sql, options: AgentPage) {
     const { page, limit, q, selected, sort, direction } = options;
     const column = {
         name: Prisma.sql`lower(name)`,
-        active: Prisma.sql`(active->>'OPEN')::int + (active->>'NEW')::int
-            + (active->>'PENDING_USER')::int + (active->>'PENDING_AGENT')::int`,
+        active: Prisma.sql`active_count`,
         answered: Prisma.sql`answered`, resolved: Prisma.sql`resolved`, replies: Prisma.sql`replies`,
         responseSeconds: Prisma.sql`"responseSeconds"`, resolutionSeconds: Prisma.sql`"resolutionSeconds"`,
     }[sort];
+    const activity = {
+        all: Prisma.sql`TRUE`,
+        active: Prisma.sql`active_count > 0`,
+        idle: Prisma.sql`active_count = 0`,
+        resolved: Prisma.sql`resolved > 0`,
+        quiet: Prisma.sql`replies = 0 AND resolved = 0`,
+    }[options.activity ?? 'all'];
     const order = direction === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
     return Prisma.sql`
         WITH roster AS (
-            SELECT r.*, lower(regexp_replace(trim(name), '[[:space:]]+', ' ', 'g')) AS normalized
+            SELECT r.*, lower(regexp_replace(trim(name), '[[:space:]]+', ' ', 'g')) AS normalized,
+                (active->>'OPEN')::int + (active->>'NEW')::int
+                + (active->>'PENDING_USER')::int + (active->>'PENDING_AGENT')::int AS active_count
             FROM (${report}) r
         ), named AS (
             SELECT *, CASE WHEN count(*) OVER (PARTITION BY normalized) > 1
@@ -37,13 +45,15 @@ export function pagedAgentsSql(report: Prisma.Sql, options: AgentPage) {
         ), matches AS (
             SELECT * FROM named
             WHERE ${q ? Prisma.sql`strpos(lower(name), lower(${q})) > 0` : Prisma.sql`TRUE`}
+              AND ${activity}
               AND ${selected.length ? Prisma.sql`id IN (${Prisma.join(selected)})` : Prisma.sql`TRUE`}
         )
-        SELECT (SELECT count(*)::int FROM matches) AS total,
+        SELECT count(*)::int AS total, coalesce(max(active_count), 0) AS "maxActive",
             (SELECT md5(coalesce(string_agg(id, ',' ORDER BY id), '')) FROM roster) AS "rosterVersion",
-            ARRAY(SELECT to_jsonb(m) - 'normalized'
+            ARRAY(SELECT to_jsonb(m) - 'normalized' - 'active_count'
                 FROM matches m ORDER BY ${column} ${order} NULLS LAST, name, id
                 LIMIT ${limit} OFFSET ${(page - 1) * limit}) AS agents
+        FROM matches
     `;
 }
 
@@ -74,7 +84,8 @@ export async function performanceReport(userId: string, role: Role, report: Perf
         const [result] = queueIds?.length === 0 ? [] : await prisma.$queryRaw<AgentResult[]>(pagedAgentsSql(sql, paging));
         return {
             ...common, report, buckets: [], agents: result?.agents ?? [],
-            pagination: { page: paging.page, limit: paging.limit, total: result?.total ?? 0, rosterVersion: result?.rosterVersion ?? '' },
+            pagination: { page: paging.page, limit: paging.limit, total: result?.total ?? 0,
+                maxActive: result?.maxActive ?? 0, rosterVersion: result?.rosterVersion ?? '' },
         };
     }
     const rows = queueIds?.length === 0 ? [] : await prisma.$queryRaw<Row[]>(sql);
