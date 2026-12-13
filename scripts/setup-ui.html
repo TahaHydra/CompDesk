@@ -53,6 +53,9 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             <label class="full">Public application URL<input name="applicationUrl" type="url" value="{{SETUP_PUBLIC_ORIGIN}}" required></label>
             <label>Application name<input name="applicationName" value="CompDesk" maxlength="80" required></label>
             <label>Support email<input name="supportEmail" type="email" placeholder="support@example.com"></label>
+            <label class="full">Default language<select name="defaultLanguage" required><option value="en">English</option><option value="fr">Français</option></select>
+                <small>Used for sign-in and new accounts. Everyone can choose their own language in My Profile.</small>
+            </label>
             <label>Primary color<input name="primaryColor" value="#4f46e5" pattern="#[0-9A-Fa-f]{6}" required></label>
             <label>Accent color<input name="accentColor" value="#8b5cf6" pattern="#[0-9A-Fa-f]{6}" required></label>
             <label class="choice full"><input name="reverseProxy" type="checkbox"> Trust a configured reverse proxy (review forwarded-header documentation)</label>
@@ -155,7 +158,7 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
     const data = () => ({
         deploymentMode: form.elements.deploymentMode.value,
         database:{provider:value('dbProvider'),host:value('dbHost'),port:Number(value('dbPort')),database:value('dbName'),username:value('dbUser'),password:value('dbPassword'),sslMode:value('dbSslMode'),ca:value('dbCa')},
-        identity:{applicationUrl:value('applicationUrl'),applicationName:value('applicationName'),supportEmail:value('supportEmail'),primaryColor:value('primaryColor'),accentColor:value('accentColor'),reverseProxy:checked('reverseProxy')},
+        identity:{applicationUrl:value('applicationUrl'),applicationName:value('applicationName'),defaultLanguage:value('defaultLanguage'),supportEmail:value('supportEmail'),primaryColor:value('primaryColor'),accentColor:value('accentColor'),reverseProxy:checked('reverseProxy')},
         authentication:{mode:authMode(),provider:value('ssoProvider'),adminName:value('adminName'),adminEmail:value('adminEmail'),adminPassword:value('adminPassword'),adminPasswordConfirm:value('adminPasswordConfirm'),tenantId:value('tenantId'),clientId:value('clientId'),clientSecret:value('clientSecret'),oidcIssuer:value('oidcIssuer'),oidcClientId:value('oidcClientId'),oidcClientSecret:value('oidcClientSecret'),oidcAuthMethod:value('oidcAuthMethod'),oidcPrivateKey:value('oidcPrivateKey'),oidcCertificate:value('oidcCertificate'),oidcKeyId:value('oidcKeyId'),oidcCaCertificate:value('oidcCaCertificate')},
         smtp:{enabled:checked('smtpEnabled'),host:value('smtpHost'),port:Number(value('smtpPort')),username:value('smtpUsername'),password:value('smtpPassword'),from:value('smtpFrom'),recipient:value('smtpRecipient'),secure:checked('smtpSecure'),requireTls:checked('smtpRequireTls')},
         storage:{privateAttachmentDir:value('privateAttachmentDir'),uploadMaxSizeMb:Number(value('uploadMaxSizeMb')),attachmentMaxFilesPerTicket:Number(value('attachmentMaxFilesPerTicket')),attachmentMaxMbPerTicket:Number(value('attachmentMaxMbPerTicket')),attachmentGlobalMaxGb:Number(value('attachmentGlobalMaxGb')),tempAttachmentTtlHours:Number(value('tempAttachmentTtlHours')),tempAttachmentMaxFilesPerUser:Number(value('tempAttachmentMaxFilesPerUser')),tempAttachmentMaxMbPerUser:Number(value('tempAttachmentMaxMbPerUser')),clamavEnabled:checked('clamavEnabled'),clamavHost:value('clamavHost'),clamavPort:Number(value('clamavPort'))},
@@ -218,6 +221,7 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
                     ['Deployment', state.deploymentMode],
                     ['Database', `PostgreSQL at ${state.database.host}:${state.database.port}/${state.database.database}`],
                     ['Application URL', state.identity.applicationUrl],
+                    ['Default language', state.identity.defaultLanguage === 'fr' ? 'Français' : 'English'],
                     ['Authentication', authentication],
                     ['Administrator', state.authentication.adminEmail],
                     ['SMTP', state.smtp.enabled?'Configured':'Skipped'],

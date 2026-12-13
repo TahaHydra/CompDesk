@@ -5,6 +5,15 @@ import path from 'node:path';
 import test from 'node:test';
 import * as core from './setup-core.mjs';
 
+test('only accepts supported installation languages and defaults older setups to English', () => {
+    assert.equal(core.setupLanguage(undefined), 'en');
+    assert.equal(core.setupLanguage('fr'), 'fr');
+    assert.equal(core.setupLanguage('en'), 'en');
+    for (const invalid of ['FR', 'de', '', null, ['fr']]) {
+        assert.throws(() => core.setupLanguage(invalid), { statusCode: 400 });
+    }
+});
+
 test('generates independent high-entropy secrets', () => {
     const first = core.randomSecret(32);
     const second = core.randomSecret(32);
@@ -101,6 +110,7 @@ test('does not persist setup passwords in resumable state', () => {
     try {
         const target = path.join(directory, 'state.json');
         core.saveNonSecretState(target, {
+            identity: { defaultLanguage: 'fr' },
             database: { host: 'db', port: 5432, database: 'app', username: 'app', password: 'db-secret' },
             authentication: { adminEmail: ' Admin@Example.COM ', adminPassword: 'user-secret', clientSecret: 'entra-secret' },
             smtp: { password: 'smtp-secret' },
@@ -108,6 +118,7 @@ test('does not persist setup passwords in resumable state', () => {
         const stored = fs.readFileSync(target, 'utf8');
         for (const secret of ['db-secret', 'user-secret', 'entra-secret', 'smtp-secret']) assert.equal(stored.includes(secret), false);
         assert.equal(JSON.parse(stored).authentication.adminEmail, 'admin@example.com');
+        assert.equal(JSON.parse(stored).identity.defaultLanguage, 'fr');
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
     }

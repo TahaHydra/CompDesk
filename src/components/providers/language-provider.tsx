@@ -18,6 +18,7 @@ export function LanguageProvider({
     initialLanguage: AppLanguage;
     children: React.ReactNode;
 }) {
+    const parentLanguage = useContext(LanguageContext)?.language;
     const [language, setLanguageState] = useState<AppLanguage>(normalizeLanguage(initialLanguage));
     const setLanguage = useCallback((nextLanguage: AppLanguage) => setLanguageState(normalizeLanguage(nextLanguage)), []);
     const t = useCallback(
@@ -26,8 +27,12 @@ export function LanguageProvider({
     );
 
     useEffect(() => {
+        // The root layout sets the public language on the server. An authenticated
+        // profile takes precedence until its dashboard unmounts.
+        if (!parentLanguage) return;
         document.documentElement.lang = language;
-    }, [language]);
+        return () => { document.documentElement.lang = parentLanguage; };
+    }, [language, parentLanguage]);
 
     const value = useMemo(() => ({ language, setLanguage, t }), [language, setLanguage, t]);
     return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;

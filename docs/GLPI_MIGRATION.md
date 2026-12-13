@@ -53,7 +53,7 @@ For unattended use, export the following values in the import process or pass a 
 
 | GLPI records | How they appear in CompDesk |
 | --- | --- |
-| Users | Display name, a unique valid email when available, job title, supported language, and historical timestamps. Imported users are disabled and have the regular User role. A missing, invalid, or conflicting email gets a unique address ending in `.invalid`. Existing CompDesk accounts keep their email, role, and credentials. |
+| Users | Display name, a unique valid email when available, job title, and historical timestamps. English and French preferences carry over. Other or missing languages inherit the CompDesk installation default. Imported users are disabled and have the regular User role. A missing, invalid, or conflicting email gets a unique address ending in `.invalid`. Existing CompDesk accounts keep their email, role, and credentials. |
 | Entities, categories, groups | Private departments, department categories, groups and memberships. Set department access for staff after review. Missing entity and category records get placeholders. |
 | Tickets | Original GLPI ticket number in the key, title, description, status, priority, impact as severity, due dates, and creation, update, resolution, and closure dates when available. GLPI’s trash maps to Withdrawn. |
 | Ticket participants | The first requester linked to a GLPI user becomes the CompDesk requester, with an email-only requester as fallback. Further requesters and observers become watchers, and assigned users become assignees. A valid email-only address has one disabled account across tickets. Tickets without any requester use a separate disabled account named **GLPI history**. |

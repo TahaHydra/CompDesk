@@ -208,6 +208,13 @@ export function writeFileAtomic(target, contents, { mode = 0o600, backup = true 
     }
 }
 
+export function setupLanguage(value = 'en') {
+    if (value !== 'en' && value !== 'fr') {
+        throw Object.assign(new Error('Choose English or French as the default language.'), { statusCode: 400 });
+    }
+    return value;
+}
+
 export function saveNonSecretState(target, input) {
     const safe = {
         version: SETUP_VERSION,
@@ -217,6 +224,7 @@ export function saveNonSecretState(target, input) {
         identity: {
             applicationUrl: input.identity?.applicationUrl || '',
             applicationName: input.identity?.applicationName || 'CompDesk',
+            defaultLanguage: setupLanguage(input.identity?.defaultLanguage),
             supportEmail: input.identity?.supportEmail || '',
             primaryColor: input.identity?.primaryColor || '#4f46e5',
             accentColor: input.identity?.accentColor || '#8b5cf6',

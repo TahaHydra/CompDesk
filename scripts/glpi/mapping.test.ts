@@ -5,6 +5,20 @@ import type { SourceRow, SourceTable } from './source';
 
 const created = new Date('2024-06-07T10:00:00Z');
 
+test('keeps supported GLPI profile languages and lets other accounts inherit the installation default', () => {
+    const data = fixture();
+    const users = data.get('users')!;
+    users[0].language = 'fr_FR';
+    users[1].language = 'en_GB';
+    users[2].language = 'de_DE';
+    const plan = buildMigration(data, 'office', new Map());
+    const language = (name: string) => plan.users.find((user) => user.name === name)?.preferredLanguage;
+    assert.equal(language('Jane Doe'), 'fr');
+    assert.equal(language('tech'), 'en');
+    assert.equal(language('duplicate'), undefined);
+    assert.equal(language('current-admin-email'), undefined);
+});
+
 function fixture() {
     return new Map<SourceTable, SourceRow[]>([
         ['users', [

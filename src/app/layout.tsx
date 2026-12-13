@@ -7,6 +7,8 @@ import { ThemeProvider } from '@/components/providers/theme-provider';
 import { BrandingProvider } from '@/components/providers/branding-provider';
 import { LanguageProvider } from '@/components/providers/language-provider';
 import { getBrandingStyleVariables, getPublicBranding } from '@/lib/branding';
+import { normalizeLanguage } from '@/lib/i18n';
+import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,10 +79,14 @@ const themeInitScript = `
 `;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-    const branding = await getPublicBranding();
+    const [branding, setting] = await Promise.all([
+        getPublicBranding(),
+        prisma.appSetting.findUnique({ where: { key: 'default_language' }, select: { value: true } }).catch(() => null),
+    ]);
+    const defaultLanguage = normalizeLanguage(setting?.value);
     const brandStyles = getBrandingStyleVariables(branding) as CSSProperties;
     return (
-        <html lang="en" suppressHydrationWarning style={brandStyles}>
+        <html lang={defaultLanguage} suppressHydrationWarning style={brandStyles}>
             <head>
                 <link rel="preconnect" href="https://fonts.googleapis.com" />
                 <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -92,7 +98,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </head>
             <body className="min-h-screen transition-theme">
                 <BrandingProvider branding={branding}>
-                    <LanguageProvider initialLanguage="en">
+                    <LanguageProvider initialLanguage={defaultLanguage}>
                         <ThemeProvider>
                             <QueryProvider>
                                 {children}

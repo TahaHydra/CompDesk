@@ -120,7 +120,9 @@ describe('language provider boundaries', () => {
         const rootLayout = readFileSync(path.join(process.cwd(), 'src', 'app', 'layout.tsx'), 'utf8');
         const signInPage = readFileSync(path.join(process.cwd(), 'src', 'app', 'auth', 'signin', 'page.tsx'), 'utf8');
         expect(signInPage).toContain('<ThemeToggle />');
-        expect(rootLayout).toContain('<LanguageProvider initialLanguage="en">');
-        expect(rootLayout.indexOf('<LanguageProvider initialLanguage="en">')).toBeLessThan(rootLayout.indexOf('{children}'));
+        expect(rootLayout).toContain("key: 'default_language'");
+        expect(rootLayout).toContain('<html lang={defaultLanguage}');
+        expect(rootLayout).toContain('<LanguageProvider initialLanguage={defaultLanguage}>');
+        expect(rootLayout.indexOf('<LanguageProvider initialLanguage={defaultLanguage}>')).toBeLessThan(rootLayout.indexOf('{children}'));
     });
 });

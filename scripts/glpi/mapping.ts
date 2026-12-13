@@ -122,10 +122,11 @@ export function buildMigration(data: SourceData, source: string, destinationEmai
         const email = usableAddress ?? `${userId}@glpi-migration.invalid`;
         occupiedEmails.set(email, userId);
         const createdAt = date(person?.date_creation, person?.date_mod) ?? epoch;
+        const language = text(person?.language).toLowerCase().split(/[-_]/)[0];
         users.set(userId, {
             id: userId, email, name: originalName || text(person?.name) || text(person?.nickname) || label || `GLPI user #${key}`,
             jobTitle: text(jobTitles.get(number(person?.usertitles_id))?.name) || null,
-            preferredLanguage: /^fr(?:_|-|$)/i.test(text(person?.language)) ? 'fr' : 'en',
+            ...(language === 'fr' || language === 'en' ? { preferredLanguage: language } : {}),
             role: 'USER', isActive: false, createdAt, updatedAt: date(person?.date_mod) ?? createdAt,
         });
         return userId;
