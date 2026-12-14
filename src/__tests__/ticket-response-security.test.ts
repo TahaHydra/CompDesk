@@ -16,7 +16,8 @@ const mockPrisma = {
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({
-    canAccessQueue: mockCanAccessQueue, canAccessTicket: mockCanAccessTicket,
+    canRequestInQueue: mockCanAccessQueue, canAccessTicket: mockCanAccessTicket,
+    canAccessQueue: mockCanAccessQueue, requestableQueueWhere: () => ({}),
     getQueueInboxQueueIds: jest.fn().mockResolvedValue([]),
 }));
 jest.mock('@/lib/api-clients', () => ({

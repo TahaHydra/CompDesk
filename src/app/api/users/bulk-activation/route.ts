@@ -6,7 +6,7 @@ import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
 import { prisma } from '@/lib/prisma';
 import { requestSourceIp } from '@/lib/request-ip';
-import { userListWhere } from '@/lib/user-list-filter';
+import { userDepartmentSchema, userListWhere } from '@/lib/user-list-filter';
 
 const MAX_ACCOUNTS = 10_000;
 // Imported accounts without a usable address keep a reserved `.invalid` domain until an admin fixes them.
@@ -18,6 +18,7 @@ const bodySchema = z.object({
     filter: z.object({
         q: z.string().max(100).refine((value) => !value.includes('\0')).default(''),
         status: z.enum(['all', 'active', 'inactive']).default('all'),
+        department: userDepartmentSchema.default('all'),
     }).strict().optional(),
 }).strict().refine((value) => Boolean(value.ids) !== Boolean(value.filter), { message: 'Send either ids or a filter' });
 
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
         if (!parsed.success) return NextResponse.json({ error: 'Invalid request', details: parsed.error.flatten() }, { status: 400 });
         const { isActive, ids, filter } = parsed.data;
 
-        const selection: Prisma.UserWhereInput = ids ? { id: { in: [...new Set(ids)] } } : userListWhere(filter!.q.trim(), filter!.status);
+        const selection: Prisma.UserWhereInput = ids ? { id: { in: [...new Set(ids)] } } : userListWhere(filter!.q.trim(), filter!.status, filter!.department);
         const result = await prisma.$transaction(async (tx) => {
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(1937824631)`;
             const candidates = await tx.user.findMany({

@@ -33,8 +33,10 @@ import { ListPagination } from '@/components/ui/list-pagination';
 import { useSession } from 'next-auth/react';
 import { copyText } from '@/lib/browser-clipboard';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
+import { RequestAccessMenu } from '@/components/admin/request-access-menu';
 import { useLanguage } from '@/components/providers/language-provider';
 import { activationLabel } from '@/lib/i18n';
+import { formatRole } from '@/lib/ticket-display';
 
 export default function AdminUsersPage() {
     const { toast } = useToast();
@@ -46,10 +48,11 @@ export default function AdminUsersPage() {
     const [searchQuery, setSearchQuery] = useState('');
     const [paging, setPaging] = useState({ page: 1, limit: 25, q: '' });
     const [status, setStatus] = useState<'all' | 'active' | 'inactive'>('all');
+    const [department, setDepartment] = useState('all');
     const [selected, setSelected] = useState<string[]>([]);
     const [bulkConfirm, setBulkConfirm] = useState<{ isActive: boolean; mode: 'ids' | 'filter'; count: number } | null>(null);
     // A selection only applies to the rows currently shown.
-    useEffect(() => { setSelected([]); }, [paging, status]);
+    useEffect(() => { setSelected([]); }, [paging, status, department]);
     useEffect(() => {
         if (paging.q === searchQuery.trim()) return;
         const timer = setTimeout(() => setPaging((prev) => ({ ...prev, q: searchQuery.trim(), page: 1 })), 250);
@@ -78,7 +81,7 @@ export default function AdminUsersPage() {
         enabled: isSuperAdmin,
         gcTime: 0,
         queryFn: async ({ signal }) => {
-            const params = new URLSearchParams({ page: String(paging.page), limit: String(paging.limit), q: paging.q, status });
+            const params = new URLSearchParams({ page: String(paging.page), limit: String(paging.limit), q: paging.q, status, department });
             const res = await fetch('/api/users?' + params, { signal, cache: 'no-store' });
             const payload = await res.json();
             if (!res.ok) throw new Error(payload.error || 'Failed to load users');
@@ -155,7 +158,7 @@ export default function AdminUsersPage() {
         mutationFn: async ({ isActive, mode }: { isActive: boolean; mode: 'ids' | 'filter' }) => {
             const res = await fetch('/api/users/bulk-activation', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(mode === 'ids' ? { isActive, ids: selected } : { isActive, filter: { q: paging.q, status } }),
+                body: JSON.stringify(mode === 'ids' ? { isActive, ids: selected } : { isActive, filter: { q: paging.q, status, department } }),
             });
             const payload = await res.json();
             if (!res.ok) throw new Error(payload.error || t('Request failed'));
@@ -224,7 +227,7 @@ export default function AdminUsersPage() {
             AGENT: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
             USER: 'bg-gray-100 text-gray-800 dark:bg-gray-800/30 dark:text-gray-400',
         };
-        return <Badge className={`text-xs font-medium ${colors[role] || ''}`}>{t(role.replace('_', ' '))}</Badge>;
+        return <Badge className={`text-xs font-medium ${colors[role] || ''}`}>{formatRole(role, language)}</Badge>;
     };
 
     const readError = usersError || queuesError;
@@ -261,6 +264,14 @@ export default function AdminUsersPage() {
                         <SelectItem value="inactive">{t('Disabled accounts')}</SelectItem>
                     </SelectContent>
                 </Select>
+                <Select value={department} onValueChange={(value) => { setDepartment(value); setPaging((prev) => ({ ...prev, page: 1 })); }}>
+                    <SelectTrigger className="w-full sm:w-[220px]" aria-label={t('Filter by department')}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">{t('All departments')}</SelectItem>
+                        <SelectItem value="none">{t('Without a department')}</SelectItem>
+                        {(queues ?? []).map((q: any) => <SelectItem key={q.id} value={q.id}>{q.name}</SelectItem>)}
+                    </SelectContent>
+                </Select>
             </div>
 
             {/* Bulk activation */}
@@ -283,7 +294,7 @@ export default function AdminUsersPage() {
                         ) : null}
                         {status === 'inactive' ? (
                             <Button size="sm" className="h-8 sm:ml-auto" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: true, mode: 'filter', count: total })}>
-                                {t(paging.q ? 'Enable all {count} matching accounts' : 'Enable all {count} disabled accounts', { count: total })}
+                                {t(paging.q || department !== 'all' ? 'Enable all {count} matching accounts' : 'Enable all {count} disabled accounts', { count: total })}
                             </Button>
                         ) : (
                             <span className="text-xs text-muted-foreground sm:ml-auto">{t('Show disabled accounts to enable them all at once.')}</span>
@@ -298,6 +309,7 @@ export default function AdminUsersPage() {
                 {(directory?.users ?? []).map((u: any) => {
                     const canManageUser = isSuperAdmin || u.role !== 'SUPER_ADMIN';
                     const assignedQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'agent').map((m: any) => m.queueId))];
+                    const requestQueueIds: string[] = (u.queueMemberships ?? []).filter((m: any) => m.role === 'requester').map((m: any) => m.queueId);
                     const adminQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'admin').map((m: any) => m.queueId))];
                     return (
                         <Card key={u.id} className={`border shadow-sm transition-colors ${!u.isActive ? 'border-dashed' : ''}`}>
@@ -318,6 +330,7 @@ export default function AdminUsersPage() {
                                     </div>
                                     <p className="text-sm text-muted-foreground mt-0.5">{u.email}</p>
                                     {adminQueueIds.length > 0 && <div className="mt-2 text-xs text-muted-foreground">{t('Administrator access')}: {adminQueueIds.map((id) => queues?.find((q: any) => q.id === id)?.name ?? id).join(', ')}</div>}
+                                    {u.role === 'USER' && requestQueueIds.length > 0 ? <p className="mt-2 text-xs text-muted-foreground">{t('Private departments')}: {requestQueueIds.map((id) => queues?.find((q: any) => q.id === id)?.name ?? t('Unknown')).join(', ')}</p> : null}
                                     {assignedQueueIds.length > 0 && (
                                         <div className="flex flex-wrap gap-1 mt-2">
                                             {assignedQueueIds.map((qid: string) => {
@@ -335,12 +348,12 @@ export default function AdminUsersPage() {
                                         disabled={!canManageUser || u.id === session?.user?.id}
                                         onValueChange={(role) => updateUser.mutate({ userId: u.id, role })}
                                     >
-                                        <SelectTrigger className="w-[130px] h-8 text-xs">
+                                        <SelectTrigger aria-label={t('Role of {name}', { name: u.name })} className="h-8 w-[200px] text-xs">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
                                             {roleOptions.map((r) => (
-                                                <SelectItem key={r} value={r}>{t(r.replace('_', ' '))}</SelectItem>
+                                                <SelectItem key={r} value={r}>{formatRole(r, language)}</SelectItem>
                                             ))}
                                         </SelectContent>
                                     </Select>
@@ -376,14 +389,19 @@ export default function AdminUsersPage() {
                                         </DropdownMenu>
                                     )}
 
+                                    {canManageUser && u.role === 'USER' ? (
+                                        <RequestAccessMenu name={u.name} departments={queues ?? []} granted={requestQueueIds} disabled={updateUser.isPending}
+                                            onChange={(ids) => updateUser.mutate({ userId: u.id, requestQueueIds: ids })} />
+                                    ) : null}
+
                                     {/* Action buttons */}
-                                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditDialog(u)} disabled={!canManageUser} title={t("Edit user")}>
+                                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditDialog(u)} disabled={!canManageUser} aria-label={t("Edit user")} title={t("Edit user")}>
                                         <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <ConfirmDestructiveAction title={t('Reset password')} description={t('Reset the CompDesk password for {email}? Existing sessions will be revoked. This does not change their Microsoft password.', { email: u.email })} confirmLabel={t('Reset password')} cancelLabel={t('Cancel')} pendingLabel={t('Please wait…')} pending={resetPassword.isPending} disabled={!isSuperAdmin} onConfirm={() => resetPassword.mutate(u.id)} trigger={<Button variant="outline" size="sm" className="gap-2" disabled={!isSuperAdmin || resetPassword.isPending} title={!isSuperAdmin ? t('Super Admin privileges required') : t('Reset password')}>
-                                        <RotateCcw className="h-3.5 w-3.5" />{t('Reset password')}
+                                    <ConfirmDestructiveAction title={t('Reset password')} description={t('Reset the CompDesk password for {email}? Existing sessions will be revoked. This does not change their Microsoft password.', { email: u.email })} confirmLabel={t('Reset password')} cancelLabel={t('Cancel')} pendingLabel={t('Please wait…')} pending={resetPassword.isPending} disabled={!isSuperAdmin} onConfirm={() => resetPassword.mutate(u.id)} trigger={<Button variant="ghost" size="icon" className="h-8 w-8" disabled={!isSuperAdmin || resetPassword.isPending} aria-label={t('Reset password')} title={!isSuperAdmin ? t('Super Admin privileges required') : t('Reset password')}>
+                                        <RotateCcw className="h-3.5 w-3.5" />
                                     </Button>} />
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeleteUser(u)} disabled={!canManageUser || u.id === session?.user?.id} title={t("Deactivate user")}>
+                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeleteUser(u)} disabled={!canManageUser || u.id === session?.user?.id} aria-label={t("Deactivate user")} title={t("Deactivate user")}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                 </div>
@@ -418,7 +436,7 @@ export default function AdminUsersPage() {
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     {roleOptions.map((r) => (
-                                        <SelectItem key={r} value={r}>{r.replace('_', ' ')}</SelectItem>
+                                        <SelectItem key={r} value={r}>{formatRole(r, language)}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
@@ -458,7 +476,7 @@ export default function AdminUsersPage() {
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     {roleOptions.map((r) => (
-                                        <SelectItem key={r} value={r}>{r.replace('_', ' ')}</SelectItem>
+                                        <SelectItem key={r} value={r}>{formatRole(r, language)}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>

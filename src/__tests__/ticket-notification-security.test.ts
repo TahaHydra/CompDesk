@@ -15,6 +15,7 @@ jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({
     canAccessTicket: jest.fn().mockResolvedValue(true),
     canAccessQueue: jest.fn().mockResolvedValue(true),
+    canRequestInQueue: jest.fn().mockResolvedValue(true),
     isAgentRole: () => true,
 }));
 jest.mock('@/lib/api-dto', () => ({

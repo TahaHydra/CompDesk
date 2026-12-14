@@ -6,7 +6,7 @@ import { projectTicketFormForRole } from '@/lib/api-dto';
 import logger from '@/lib/logger';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import { filterDashboardLinksForQueueAccess, parseDashboardLinks } from '@/lib/dashboard-links';
-import { getQueueInboxQueueIds } from '@/lib/permissions';
+import { getQueueInboxQueueIds, requestableQueueWhere } from '@/lib/permissions';
 import { broadestTicketView, ticketBuiltInVisibilityWhere } from '@/lib/ticket-search';
 
 // GET /api/dashboard/stats
@@ -70,7 +70,7 @@ export async function GET() {
             ? null
             : role === 'USER'
                 ? (await prisma.queue.findMany({
-                    where: { isActive: true, isPublic: true },
+                    where: requestableQueueWhere(userId),
                     select: { id: true },
                 })).map((queue) => queue.id)
                 : await getQueueInboxQueueIds(userId, role) ?? [];

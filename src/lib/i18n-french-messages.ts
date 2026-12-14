@@ -356,6 +356,25 @@ export const frenchMessages: Record<string, string> = {
     'Regular expression is invalid': 'L’expression régulière n’est pas valide',
     'Selection fields require at least one option': 'Un champ de sélection doit proposer au moins une option',
 
+    // Department access
+    'Without a department': 'Sans département',
+    'Private departments': 'Départements privés',
+    'Private': 'Privé',
+    'Role of {name}': 'Rôle de {name}',
+    'Request access': 'Accès aux demandes',
+    'Public departments only': 'Départements publics',
+    '{count} private department': '{count} département privé',
+    '{count} private departments': '{count} départements privés',
+    'Departments where {name} can open tickets': 'Départements où {name} peut créer des tickets',
+    'Public, open to everyone': 'Public, ouvert à tous',
+    'Every requester can open tickets here. When off, only requesters given access in Users can.': 'Tous les demandeurs peuvent y créer des tickets. Si ce réglage est désactivé, seuls ceux autorisés dans Utilisateurs le peuvent.',
+    'No department accepts requests from your account yet. Ask an administrator for access.': 'Aucun département n’accepte encore les demandes de votre compte. Demandez un accès à un administrateur.',
+    'Request access applies to requesters only; staff use their department assignments': 'L’accès aux demandes concerne uniquement les demandeurs ; le personnel utilise ses départements attribués',
+    'You cannot demote or deactivate your own account': 'Vous ne pouvez pas rétrograder ni désactiver votre propre compte',
+    'One or more departments do not exist or are inactive': 'Un ou plusieurs départements n’existent pas ou sont inactifs',
+
+    'Departments where you can open tickets.': 'Les départements où vous pouvez créer des tickets.',
+
     // Users
     'Jean Dupont': 'Jean Dupont',
     'Select the displayed password and copy it manually.': 'Sélectionnez le mot de passe affiché et copiez-le manuellement.',

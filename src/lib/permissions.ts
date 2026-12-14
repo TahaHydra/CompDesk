@@ -1,4 +1,4 @@
-import type { Role } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
 export function isAdminRole(role: Role): boolean {
@@ -94,6 +94,28 @@ export async function canAccessQueue(userId: string, role: Role, queueId: string
 
     const queueIds = await getAgentAccessibleQueueIds(userId);
     return queueIds.includes(queueId);
+}
+
+/**
+ * Departments where a requester may open tickets: every active public department, plus active private
+ * ones they were given access to directly or through a group. A requester membership grants nothing
+ * else: it never shows other people's tickets and never counts as working in the department.
+ */
+export function requestableQueueWhere(userId: string): Prisma.QueueWhereInput {
+    return {
+        isActive: true,
+        OR: [
+            { isPublic: true },
+            { members: { some: { userId, role: 'requester' } } },
+            { groups: { some: { role: 'requester', group: { members: { some: { userId } } } } } },
+        ],
+    };
+}
+
+/** Whether this person may open a ticket in the department, and so read its categories, form and suggestions. */
+export async function canRequestInQueue(userId: string, role: Role, queueId: string): Promise<boolean> {
+    if (role !== 'USER') return canAccessQueue(userId, role, queueId);
+    return Boolean(await prisma.queue.findFirst({ where: { AND: [{ id: queueId }, requestableQueueWhere(userId)] }, select: { id: true } }));
 }
 
 export async function canAccessTicket(

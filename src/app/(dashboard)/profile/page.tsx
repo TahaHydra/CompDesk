@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { Calendar, CheckCircle2, Mail, Shield, Ticket, AlertTriangle } from 'lucide-react';
 import { auth } from '@/lib/auth';
+import { requestableQueueWhere } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { normalizeLanguage, translate } from '@/lib/i18n';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -47,10 +48,11 @@ export default async function ProfilePage() {
         return { ...target, linked };
     }));
     const t = (key: string) => translate(language, key);
-    const assignedQueues = [...new Map([
-        ...user.queueMemberships.map((membership) => membership.queue),
+    const isRequester = user.role === 'USER';
+    const assignedQueues = isRequester ? await prisma.queue.findMany({ where: requestableQueueWhere(user.id), select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [...new Map([
+        ...user.queueMemberships.filter((membership) => membership.role !== 'requester').map((membership) => membership.queue),
         ...user.groupMemberships.flatMap((membership) =>
-            membership.group.queueAssignments.map((assignment) => assignment.queue)
+            membership.group.queueAssignments.filter((assignment) => assignment.role !== 'requester').map((assignment) => assignment.queue)
         ),
     ].map((queue) => [queue.id, queue])).values()];
 
@@ -118,7 +120,7 @@ export default async function ProfilePage() {
                     <Card className="border shadow-sm">
                         <CardHeader className="bg-muted/30 pb-4">
                             <CardTitle className="text-lg">{t('Department Access')}</CardTitle>
-                            <CardDescription>{t('The departments you are assigned to or administer.')}</CardDescription>
+                            <CardDescription>{t(isRequester ? 'Departments where you can open tickets.' : 'The departments you are assigned to or administer.')}</CardDescription>
                         </CardHeader>
                         <CardContent className="p-4">
                             {assignedQueues.length ? (
@@ -126,7 +128,7 @@ export default async function ProfilePage() {
                                     {assignedQueues.map((queue) => <Badge key={queue.id} variant="secondary" className="px-3 py-1.5 text-sm">{queue.name}</Badge>)}
                                 </div>
                             ) : (
-                                <div className="py-6 text-center text-sm text-muted-foreground">{t('You are not assigned to any departments.')}</div>
+                                <div className="py-6 text-center text-sm text-muted-foreground">{t(isRequester ? 'No department accepts requests from your account yet. Ask an administrator for access.' : 'You are not assigned to any departments.')}</div>
                             )}
                         </CardContent>
                     </Card>

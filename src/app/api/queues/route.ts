@@ -8,6 +8,7 @@ import {
     getAgentAccessibleQueueIds,
     getQueueInboxQueueIds,
     isAdminRole,
+    requestableQueueWhere,
 } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { redactPerson } from '@/lib/people-privacy';
@@ -54,8 +55,7 @@ export async function GET(req: NextRequest) {
             where.id = { in: await getAgentAccessibleQueueIds(session.user.id) };
             where.isActive = true;
         } else {
-            where.isPublic = true;
-            where.isActive = true;
+            Object.assign(where, requestableQueueWhere(session.user.id));
         }
 
         const queues = await prisma.queue.findMany({ where, include: queueInclude, orderBy: { name: 'asc' } });

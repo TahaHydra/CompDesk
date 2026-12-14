@@ -8,7 +8,7 @@ import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, projectTicketFormForRole } 
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessQueue, canAccessTicket } from '@/lib/permissions';
+import { canAccessTicket, canRequestInQueue } from '@/lib/permissions';
 import { generateTicketKey } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
 import {
@@ -186,17 +186,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
         return { ticket: projectTicketFormForRole(existing, requester.role), replayed: true };
     };
     if (source === 'web') {
-        if ((actor.role === Role.AGENT || actor.role === Role.ADMIN)
-            && !(await canAccessQueue(actor.id, actor.role, input.queueId))) {
-            throw new Error('FORBIDDEN_QUEUE');
-        }
-        if (actor.role === Role.USER) {
-            const publicQueue = await prisma.queue.findFirst({
-                where: { id: input.queueId, isActive: true, isPublic: true },
-                select: { id: true },
-            });
-            if (!publicQueue) throw new Error('FORBIDDEN_QUEUE');
-        }
+        if (!(await canRequestInQueue(actor.id, actor.role, input.queueId))) throw new Error('FORBIDDEN_QUEUE');
     }
 
     if (input.idempotencyKey) {

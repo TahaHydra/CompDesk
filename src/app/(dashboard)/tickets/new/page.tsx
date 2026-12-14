@@ -78,7 +78,7 @@ export default function NewTicketPage() {
 
     const departmentsQuery = useQuery<Department[]>({
         queryKey: ['queues', 'ticket-routing'],
-        queryFn: async () => { const response = await fetch('/api/queues'); if (!response.ok) throw new Error('Failed to load departments'); return response.json(); },
+        queryFn: async () => { const response = await fetch('/api/queues?accessible=true'); if (!response.ok) throw new Error('Failed to load departments'); return response.json(); },
     });
     const categoriesQuery = useQuery<Category[]>({
         queryKey: ['categories', queueId], enabled: Boolean(queueId),
@@ -89,6 +89,8 @@ export default function NewTicketPage() {
         routingApplied.current = true;
         if (!requestedQueueId) {
             if (requestedCategoryId) setRoutingMessage('A category preselection requires a valid department. Please choose the routing below.');
+            // Nothing to choose when only one department accepts this person's requests.
+            if (departmentsQuery.data.length === 1) setQueueId(departmentsQuery.data[0].id);
             return;
         }
         const department = departmentsQuery.data.find((item) => item.id === requestedQueueId);
@@ -224,6 +226,7 @@ export default function NewTicketPage() {
 
             {departmentsQuery.isError || categoriesQuery.isError ? <div role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">{t('Routing options could not be loaded')} <Button variant="outline" onClick={() => { void departmentsQuery.refetch(); if (queueId) void categoriesQuery.refetch(); }}>{t('Retry')}</Button></div> : null}
             {routingMessage ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{t(routingMessage)}</div> : null}
+            {departmentsQuery.data?.length === 0 ? <div role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">{t('No department accepts requests from your account yet. Ask an administrator for access.')}</div> : null}
             <Card className="border shadow-sm">
                 <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Route className="h-5 w-5 text-primary" />{t('1. Route the request')}</CardTitle></CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2">

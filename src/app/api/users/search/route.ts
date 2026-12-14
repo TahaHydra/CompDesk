@@ -8,6 +8,8 @@ import { loadPrivacyContext } from '@/lib/people-privacy-server';
 import logger from '@/lib/logger';
 
 const EMPTY_SCOPE = ['__none__'];
+/** Being allowed to request from a department does not make someone part of it. */
+const STAFF_MEMBERSHIP = { in: ['agent', 'admin'] };
 // How many email-only matches are considered before the visibility filter.
 const EMAIL_MATCH_CANDIDATES = 50;
 
@@ -70,13 +72,13 @@ export async function GET(request: NextRequest) {
         const select = {
             id: true, name: true, email: true, role: true,
             queueMemberships: {
-                where: scopeQueueIds ? { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } : {},
+                where: { role: STAFF_MEMBERSHIP, ...(scopeQueueIds ? { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } : {}) },
                 select: { queueId: true, queue: { select: { name: true } } },
             },
             groupMemberships: {
                 where: scopeQueueIds ? { group: { queueAssignments: { some: { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } } } } : {},
                 select: { group: { select: { queueAssignments: {
-                    where: scopeQueueIds ? { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } : {},
+                    where: { role: STAFF_MEMBERSHIP, ...(scopeQueueIds ? { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } : {}) },
                     select: { queueId: true, queue: { select: { name: true } } },
                 } } } },
             },

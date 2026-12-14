@@ -187,7 +187,7 @@ export default function AdminDepartmentsPage() {
                                         <div className="flex flex-wrap items-center gap-2">
                                             <h2 className="font-semibold">{department.name}</h2>
                                             <Badge variant={department.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'department', department.isActive)}</Badge>
-                                            {department.isPublic ? <Badge variant="outline">{t("Public")}</Badge> : null}
+                                            <Badge variant="outline">{department.isPublic ? t("Public") : t('Private')}</Badge>
                                         </div>
                                         <p className="mt-1 text-sm text-muted-foreground">{department.description || t("No description")}</p>
                                     </div>
@@ -255,13 +255,16 @@ export default function AdminDepartmentsPage() {
                         </div>
                         {isSuperAdmin ? (
                             <>
-                                <div className="grid gap-3 sm:grid-cols-3">
+                                <div className="grid gap-3 sm:grid-cols-2">
                                     <div className="flex items-center justify-between rounded-md border p-3">
                                         <Label htmlFor="department-active">{activationLabel(language, 'department', true)}</Label>
                                         <Switch id="department-active" variant="activation" checked={isActive} onCheckedChange={setIsActive} />
                                     </div>
-                                    <div className="flex items-center justify-between rounded-md border p-3"><Label>{t("Public")}</Label><Switch checked={isPublic} onCheckedChange={setIsPublic} /></div>
-                                    <div className="flex items-center justify-between rounded-md border p-3"><Label>{t("Auto-assign")}</Label><Switch checked={autoAssign} onCheckedChange={setAutoAssign} /></div>
+                                    <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="department-auto-assign">{t("Auto-assign")}</Label><Switch id="department-auto-assign" checked={autoAssign} onCheckedChange={setAutoAssign} /></div>
+                                    <div className="flex items-center justify-between gap-4 rounded-md border p-3 sm:col-span-2">
+                                        <div><Label htmlFor="department-public">{t("Public")}</Label><p id="department-public-help" className="text-xs text-muted-foreground">{t('Every requester can open tickets here. When off, only requesters given access in Users can.')}</p></div>
+                                        <Switch id="department-public" aria-describedby="department-public-help" checked={isPublic} onCheckedChange={setIsPublic} />
+                                    </div>
                                 </div>
                                 {editing ? (
                                     <div className="space-y-2">

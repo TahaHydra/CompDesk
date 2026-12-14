@@ -5,6 +5,7 @@ import { auditLog } from '@/lib/audit';
 import {
     canAccessQueue,
     canAdministerQueue,
+    canRequestInQueue,
     getAdministeredQueueIds,
     isAdminRole,
 } from '@/lib/permissions';
@@ -40,16 +41,8 @@ export async function GET(req: NextRequest) {
             where.queueId = queueId ?? { in: administeredQueueIds };
         } else {
             if (!queueId) return NextResponse.json({ error: 'queueId is required' }, { status: 400 });
-            if (session.user.role === 'AGENT') {
-                if (!(await canAccessQueue(session.user.id, session.user.role, queueId))) {
-                    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-                }
-            } else {
-                const queue = await prisma.queue.findFirst({
-                    where: { id: queueId, isActive: true, isPublic: true },
-                    select: { id: true },
-                });
-                if (!queue) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            if (!(await canRequestInQueue(session.user.id, session.user.role, queueId))) {
+                return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
             where.queueId = queueId;
         }

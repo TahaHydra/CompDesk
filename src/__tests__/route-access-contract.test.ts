@@ -108,7 +108,7 @@ describe('application route and access contracts', () => {
         expect(dashboardRoute).toContain("role !== 'SUPER_ADMIN'");
         expect(dashboardRoute).toContain('getQueueInboxQueueIds(userId, role)');
         expect(notificationRoute).toContain('getQueueInboxQueueIds(userId, role)');
-        expect(ticketCreation).toContain('actor.role === Role.ADMIN');
+        expect(ticketCreation).toContain('canRequestInQueue(actor.id, actor.role, input.queueId)');
     });
     it('points literal internal links at real application pages', () => {
         const missing: string[] = [];

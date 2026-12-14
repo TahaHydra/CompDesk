@@ -11,7 +11,7 @@ const mockPrisma = {
     queue: { findUnique: jest.fn() },
     $transaction: jest.fn((callback: (tx: typeof mockTx) => unknown) => callback(mockTx)),
 };
-const mockCanAccessQueue = jest.fn();
+const mockCanRequestInQueue = jest.fn();
 const mockCanAdministerQueue = jest.fn();
 
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
@@ -19,7 +19,7 @@ jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 jest.mock('@/lib/permissions', () => ({
-    canAccessQueue: (...args: unknown[]) => mockCanAccessQueue(...args),
+    canRequestInQueue: (...args: unknown[]) => mockCanRequestInQueue(...args),
     canAdministerQueue: (...args: unknown[]) => mockCanAdministerQueue(...args),
     getAdministeredQueueIds: jest.fn().mockResolvedValue([]),
     isAdminRole: (role: string) => role === 'ADMIN' || role === 'SUPER_ADMIN',
@@ -39,7 +39,8 @@ const patch = (body: unknown) => patchCategory(new NextRequest('http://localhost
 describe('help suggestions while creating a ticket', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        mockPrisma.category.findFirst.mockResolvedValue({ queueId: 'queue-it', queue: { isActive: true, isPublic: true } });
+        mockPrisma.category.findFirst.mockResolvedValue({ queueId: 'queue-it' });
+        mockCanRequestInQueue.mockResolvedValue(true);
         mockPrisma.user.findUnique.mockResolvedValue({ preferredLanguage: 'fr' });
         mockPrisma.categoryHelpArticle.findMany.mockResolvedValue([
             { article: { id: ARTICLES[0], slug: 'delegate-a-mailbox', titleEn: 'Delegate a mailbox', titleFr: 'Déléguer une boîte', summaryEn: 'Share it yourself', summaryFr: null } },
@@ -60,10 +61,12 @@ describe('help suggestions while creating a ticket', () => {
 
     it('follows who may create a ticket in the department', async () => {
         as('USER');
-        mockPrisma.category.findFirst.mockResolvedValue({ queueId: 'queue-hr', queue: { isActive: true, isPublic: false } });
+        mockPrisma.category.findFirst.mockResolvedValue({ queueId: 'queue-hr' });
+        mockCanRequestInQueue.mockResolvedValue(false);
         expect((await read()).status).toBe(403);
+        expect(mockCanRequestInQueue).toHaveBeenLastCalledWith(expect.anything(), 'USER', 'queue-hr');
         as('AGENT');
-        mockCanAccessQueue.mockResolvedValue(false);
+        mockCanRequestInQueue.mockResolvedValue(false);
         expect((await read()).status).toBe(403);
         expect(mockPrisma.categoryHelpArticle.findMany).not.toHaveBeenCalled();
     });

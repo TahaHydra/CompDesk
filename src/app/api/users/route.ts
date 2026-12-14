@@ -15,7 +15,7 @@ import { getAgentAccessibleQueueIds, getQueueInboxQueueIds, isAgentRole } from '
 import { redactPerson } from '@/lib/people-privacy';
 import { loadPrivacyContext, staffDepartmentsByUser } from '@/lib/people-privacy-server';
 import { parsePage } from '@/lib/list-pagination';
-import { parseUserStatus, userListWhere } from '@/lib/user-list-filter';
+import { parseUserStatus, userDepartmentSchema, userListWhere } from '@/lib/user-list-filter';
 
 function generatePassword(length = 20): string {
     const charset = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
@@ -27,6 +27,22 @@ function generatePassword(length = 20): string {
 
 async function lockSuperAdminInvariant(tx: Prisma.TransactionClient) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(1937824631)`;
+}
+
+type MembershipRole = 'agent' | 'requester';
+
+/** Existing memberships in inactive departments may stay; new ones must target active departments. */
+async function assertNewMemberships(tx: Prisma.TransactionClient, userId: string, role: MembershipRole, queueIds: string[]) {
+    const existing = await tx.queueMember.findMany({ where: { userId, role }, select: { queueId: true } });
+    const existingIds = new Set(existing.map((member) => member.queueId));
+    const addedIds = queueIds.filter((id) => !existingIds.has(id));
+    const active = addedIds.length ? await tx.queue.count({ where: { id: { in: addedIds }, isActive: true } }) : 0;
+    if (active !== addedIds.length) throw new Error('INVALID_QUEUE');
+}
+
+async function replaceMemberships(tx: Prisma.TransactionClient, userId: string, role: MembershipRole, queueIds: string[]) {
+    await tx.queueMember.deleteMany({ where: { userId, role } });
+    if (queueIds.length > 0) await tx.queueMember.createMany({ data: queueIds.map((queueId) => ({ userId, queueId, role })) });
 }
 
 function prismaConflict(error: unknown) {
@@ -57,15 +73,16 @@ export async function GET(request: NextRequest) {
         const params = request.nextUrl.searchParams;
         // Keep the existing directory contract for assignment pickers. Only the
         // management page can search by email or obtain a count of all accounts.
-        if (['page', 'limit', 'q', 'status'].some((key) => params.has(key))) {
+        if (['page', 'limit', 'q', 'status', 'department'].some((key) => params.has(key))) {
             if (session.user.role !== 'SUPER_ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             const paging = parsePage(params);
             const status = parseUserStatus(params.get('status'));
-            if (!paging || !status || [...params.keys()].some((key) => params.getAll(key).length !== 1)) {
+            const department = userDepartmentSchema.safeParse(params.get('department') ?? 'all');
+            if (!paging || !status || !department.success || [...params.keys()].some((key) => params.getAll(key).length !== 1)) {
                 return NextResponse.json({ error: 'Invalid pagination' }, { status: 400 });
             }
             const { page, limit, q } = paging;
-            const where = userListWhere(q, status);
+            const where = userListWhere(q, status, department.data);
             [users, total] = await prisma.$transaction(async (tx) => Promise.all([
                 tx.user.findMany({ where, select: userSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
                 tx.user.count({ where }),
@@ -179,7 +196,7 @@ export async function PATCH(req: NextRequest) {
         }
         const parsed = updateUserSchema.safeParse(await req.json());
         if (!parsed.success) return NextResponse.json({ error: 'User validation failed', details: parsed.error.flatten() }, { status: 400 });
-        const { userId, role, name, email: rawEmail, isActive, jobTitle, queueIds, resetPassword, password } = parsed.data;
+        const { userId, role, name, email: rawEmail, isActive, jobTitle, queueIds, requestQueueIds, resetPassword, password } = parsed.data;
         const normalizedEmail = rawEmail === undefined ? undefined : normalizeEmail(rawEmail);
         const generatedPassword = resetPassword ? generatePassword() : undefined;
         const nextPassword = password ?? generatedPassword;
@@ -204,17 +221,10 @@ export async function PATCH(req: NextRequest) {
                 const duplicate = await tx.user.findUnique({ where: { normalizedEmail }, select: { id: true } });
                 if (duplicate && duplicate.id !== userId) throw new Error('DUPLICATE_EMAIL');
             }
-            if (queueIds) {
-                const uniqueQueueIds = [...new Set(queueIds)];
-                if (uniqueQueueIds.length !== queueIds.length) throw new Error('DUPLICATE_QUEUE');
-                // Existing inactive agent memberships may be retained or removed.
-                // Only new assignments must target active departments.
-                const existing = await tx.queueMember.findMany({ where: { userId, role: 'agent' }, select: { queueId: true } });
-                const existingIds = new Set(existing.map((member) => member.queueId));
-                const addedIds = uniqueQueueIds.filter((id) => !existingIds.has(id));
-                const queueCount = addedIds.length ? await tx.queue.count({ where: { id: { in: addedIds }, isActive: true } }) : 0;
-                if (queueCount !== addedIds.length) throw new Error('INVALID_QUEUE');
-            }
+            const nextRole = role ?? target.role;
+            if (requestQueueIds?.length && nextRole !== Role.USER) throw new Error('REQUESTERS_ONLY');
+            if (queueIds) await assertNewMemberships(tx, userId, 'agent', queueIds);
+            if (requestQueueIds) await assertNewMemberships(tx, userId, 'requester', requestQueueIds);
 
             const revokesSessions = Boolean(
                 passwordHash
@@ -236,14 +246,13 @@ export async function PATCH(req: NextRequest) {
                 data: updateData,
                 select: { id: true, name: true, email: true, role: true, isActive: true, normalizedEmail: true, sessionVersion: true },
             });
-            if (queueIds) {
-                await tx.queueMember.deleteMany({ where: { userId, role: 'agent' } });
-                if (queueIds.length > 0) {
-                    await tx.queueMember.createMany({ data: queueIds.map((queueId) => ({ userId, queueId, role: 'agent' })) });
-                }
-            }
+            if (queueIds) await replaceMemberships(tx, userId, 'agent', queueIds);
+            if (requestQueueIds) await replaceMemberships(tx, userId, 'requester', requestQueueIds);
+            // Memberships of the previous role must not come back to life if the role changes again.
             if (role === Role.USER) {
                 await tx.queueMember.deleteMany({ where: { userId, role: { in: ['agent', 'admin'] } } });
+            } else if (role) {
+                await tx.queueMember.deleteMany({ where: { userId, role: 'requester' } });
             }
             return updated;
         });
@@ -261,8 +270,10 @@ export async function PATCH(req: NextRequest) {
                     normalizedEmail !== undefined && 'email',
                     isActive !== undefined && 'isActive',
                     queueIds !== undefined && 'queueIds',
+                    requestQueueIds !== undefined && 'requestQueueIds',
                     passwordHash && 'passwordHash',
                 ].filter(Boolean),
+                ...(requestQueueIds ? { requestQueueIds } : {}),
                 sessionsRevoked: Boolean(passwordHash || normalizedEmail !== undefined || role !== undefined || isActive !== undefined),
             },
             ipAddress: requestSourceIp(req),
@@ -283,7 +294,7 @@ export async function PATCH(req: NextRequest) {
                 SELF_SECURITY_CHANGE: ['You cannot demote or deactivate your own account', 400],
                 LAST_SUPER_ADMIN: ['At least one active super administrator is required', 409],
                 DUPLICATE_EMAIL: ['A user with this email already exists', 409],
-                DUPLICATE_QUEUE: ['Department assignments contain duplicate IDs', 400],
+                REQUESTERS_ONLY: ['Request access applies to requesters only; staff use their department assignments', 400],
                 INVALID_QUEUE: ['One or more departments do not exist or are inactive', 400],
             };
             if (expected[error.message]) return NextResponse.json({ error: expected[error.message][0] }, { status: expected[error.message][1] });
