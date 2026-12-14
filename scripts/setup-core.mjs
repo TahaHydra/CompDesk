@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { nonSecretSetupMail, setupMailProvider } from './setup-mail.mjs';
 import { nonSecretSetupAuthentication, normalizeSetupAuthentication } from './setup-sso.mjs';
 
 export const SETUP_VERSION = 1;
@@ -249,7 +250,7 @@ export function saveNonSecretState(target, input) {
             clamavPort: Number(input.storage?.clamavPort || 3310),
         },
         smtp: {
-            enabled: Boolean(input.smtp?.enabled),
+            enabled: setupMailProvider(input) === 'smtp',
             host: input.smtp?.host || '',
             port: Number(input.smtp?.port || 587),
             username: input.smtp?.username || '',
@@ -257,6 +258,7 @@ export function saveNonSecretState(target, input) {
             secure: Boolean(input.smtp?.secure),
             requireTls: input.smtp?.requireTls !== false,
         },
+        mail: nonSecretSetupMail(input),
         installDemoData: Boolean(input.installDemoData),
     };
     writeFileAtomic(target, `${JSON.stringify(safe, null, 2)}\n`, { mode: 0o600, backup: false });

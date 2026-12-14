@@ -210,9 +210,27 @@ test('completes a clean installation and permanently retires setup', async ({ pa
 
     // Step 6: generated secrets
     await page.getByRole('button', { name: 'Next' }).click();
-    await expect(page.getByRole('heading', { name: '7. SMTP and notifications' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '7. Email delivery' })).toBeVisible();
 
-    // Step 7: optional SMTP
+    // Step 7: optional email delivery
+    await expect(page.locator('input[name="mailProvider"][value="none"]')).toBeChecked();
+    await expect(page.locator('input[name="smtpHost"]')).toBeHidden();
+    await page.getByRole('radio', { name: 'SMTP server' }).check();
+    await expect(page.locator('input[name="smtpHost"]')).toBeVisible();
+    await expect(page.locator('textarea[name="smtpClientKey"]')).toBeHidden();
+    await page.getByRole('radio', { name: 'Microsoft 365 / Graph' }).check();
+    await expect(page.locator('input[name="smtpHost"]')).toBeHidden();
+    await page.getByText('Advanced: certificate instead of a client secret', { exact: true }).last().click();
+    await page.locator('select[name="graphAuthMethod"]').selectOption('certificate');
+    await expect(page.locator('input[name="graphSecret"]')).toBeHidden();
+    await page.locator('input[name="graphTenantId"]').fill('11111111-1111-4111-8111-111111111111');
+    await page.locator('input[name="graphClientId"]').fill('22222222-2222-4222-8222-222222222222');
+    await page.locator('input[name="graphSender"]').fill('desk@example.test');
+    await page.locator('textarea[name="graphCertificate"]').fill('not a certificate');
+    await page.locator('textarea[name="graphPrivateKey"]').fill('not a key');
+    await page.getByRole('button', { name: 'Check application sign-in' }).click();
+    await expect(page.locator('#graphResult')).toContainText('not a valid PEM certificate');
+    await page.getByRole('radio', { name: 'Set up later in Settings' }).check();
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(page.getByRole('heading', { name: '8. Storage and scanning' })).toBeVisible();
 

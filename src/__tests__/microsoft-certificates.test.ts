@@ -119,6 +119,26 @@ describe('application certificates', () => {
     });
 });
 
+describe('first-run setup', () => {
+    it('writes certificates in the form the running application reads', () => {
+        const { encryptEnvelope } = jest.requireActual('../../scripts/setup-core.mjs');
+        const { setupMailSettings } = jest.requireActual('../../scripts/setup-mail.mjs');
+        const { normalizeSetupAuthentication, setupSsoEnvironment } = jest.requireActual('../../scripts/setup-sso.mjs');
+        const encrypt = (value: string) => encryptEnvelope(value, process.env.APP_SETTINGS_ENCRYPTION_KEY);
+        const thumbprint = loadMicrosoftCertificate(first).thumbprint;
+
+        const graph = { tenantId: TENANT, clientId: CLIENT, sender: 'desk@example.com', authMethod: 'certificate', ...first };
+        const settings = setupMailSettings({ mail: { provider: 'graph', graph } }, encrypt);
+        expect(JSON.stringify(settings)).not.toMatch(PRIVATE_BLOCK);
+        expect(graphMailConfig(settings).credential?.thumbprint).toBe(thumbprint);
+
+        const authentication = normalizeSetupAuthentication({ mode: 'both', tenantId: TENANT, clientId: CLIENT, entraAuthMethod: 'certificate', entraCertificate: first.certificate, entraPrivateKey: first.privateKey });
+        const environment = setupSsoEnvironment(authentication, encrypt);
+        expect(JSON.stringify(environment)).not.toMatch(PRIVATE_BLOCK);
+        expect(readEntraConfig({ ...process.env, ...environment })?.credential?.thumbprint).toBe(thumbprint);
+    });
+});
+
 describe('Microsoft sign-in', () => {
     const base = { AZURE_AD_CLIENT_ID: CLIENT, AZURE_AD_TENANT_ID: TENANT };
     const certificateEnv = () => ({ ...base, AZURE_AD_CLIENT_AUTH_METHOD: 'certificate', AZURE_AD_CLIENT_CERTIFICATE: first.certificate, AZURE_AD_CLIENT_PRIVATE_KEY: first.privateKey }) as unknown as NodeJS.ProcessEnv;
