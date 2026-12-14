@@ -13,10 +13,14 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { useLanguage } from '@/components/providers/language-provider';
 import { cn } from '@/lib/utils';
 
 interface ConfirmDestructiveActionProps {
-    trigger: ReactNode;
+    /** Omit it and pass `open` when the action starts from a menu, whose items disappear once chosen. */
+    trigger?: ReactNode;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
     title: string;
     description: ReactNode;
     onConfirm: () => void;
@@ -30,21 +34,26 @@ interface ConfirmDestructiveActionProps {
 
 export function ConfirmDestructiveAction({
     trigger,
+    open,
+    onOpenChange,
     title,
     description,
     onConfirm,
-    confirmLabel = 'Yes, delete',
-    cancelLabel = 'Cancel',
-    pendingLabel = 'Deleting…',
+    confirmLabel,
+    cancelLabel,
+    pendingLabel,
     pending = false,
     disabled = false,
     actionClassName,
 }: ConfirmDestructiveActionProps) {
+    const { t } = useLanguage();
     return (
-        <AlertDialog>
-            <AlertDialogTrigger asChild disabled={disabled || pending}>
-                {trigger}
-            </AlertDialogTrigger>
+        <AlertDialog open={open} onOpenChange={onOpenChange}>
+            {trigger ? (
+                <AlertDialogTrigger asChild disabled={disabled || pending}>
+                    {trigger}
+                </AlertDialogTrigger>
+            ) : null}
             <AlertDialogContent>
                 <AlertDialogHeader>
                     <AlertDialogTitle className="flex items-center gap-2">
@@ -54,13 +63,13 @@ export function ConfirmDestructiveAction({
                     <AlertDialogDescription>{description}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                    <AlertDialogCancel disabled={pending}>{cancelLabel}</AlertDialogCancel>
+                    <AlertDialogCancel disabled={pending}>{cancelLabel ?? t('Cancel')}</AlertDialogCancel>
                     <AlertDialogAction
                         className={cn('bg-destructive text-destructive-foreground hover:bg-destructive/90', actionClassName)}
                         disabled={pending}
                         onClick={onConfirm}
                     >
-                        {pending ? pendingLabel : confirmLabel}
+                        {pending ? pendingLabel ?? t('Deleting…') : confirmLabel ?? t('Yes, delete')}
                     </AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>

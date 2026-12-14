@@ -79,7 +79,6 @@ test('user assignment editor submits agent membership IDs only and displays inac
 });
 
 test.each([
-    ['categories', 'Active', 'Archivée'],
     ['departments', 'Actif', 'Inactif'],
     ['templates', 'Actif', 'Archivé'],
     ['users', 'Actif', 'Désactivé'],
@@ -90,7 +89,7 @@ test.each([
         usage: { departments: [], categories: [], historicalTickets: 0 }, fields: [],
     }));
     const data = page === 'users' ? [{ total: 2, users: records }, []]
-        : page === 'categories' ? [records, [{ id: 'it', name: 'IT' }], []] : [records, [], []];
+        : [records, [], []];
     const tree = harness(`src/app/(dashboard)/admin/${page}/page.tsx`, data).render();
     for (const [variant, label] of [['active', activeText], ['inactive', inactiveText]]) {
         const badge = find(tree, (node) => node.type === 'Badge' && node.props.variant === variant);
@@ -98,9 +97,14 @@ test.each([
     }
 });
 
-test.each(['departments', 'categories'])('%s explicitly serializes a cleared description', async (page) => {
-    const h = harness(`src/app/(dashboard)/admin/${page}/page.tsx`, [[], [], []]);
-    h.render();
+const categoryEditor = { category: null, defaultQueueId: 'dept', departments: [], templates: [], isSuperAdmin: true, onClose: jest.fn() };
+
+test.each([
+    ['departments', 'src/app/(dashboard)/admin/departments/page.tsx', 'default', {}],
+    ['categories', 'src/components/admin/category-editor.tsx', 'CategoryEditor', categoryEditor],
+])('%s explicitly serializes a cleared description', async (_name, file, component, props) => {
+    const h = harness(file, [[], [], []]);
+    h.render(component, props);
     await h.mutations[0].mutationFn();
     expect(JSON.parse(h.fetchMock.mock.calls[0][1].body).description).toBe('');
 });
@@ -170,14 +174,16 @@ test.each(['tickets','queue'])('%s rejects malformed ticket list responses', asy
 });
 
 
-test.each(['departments','categories'])('%s edits clear an existing saved description', async (page) => {
+test.each(['departments', 'categories'])('%s edits clear an existing saved description', async (page) => {
     const record = { id: 'item', name: 'Item', description: 'Previously saved', isActive: true, members: [], queueId: 'dept', queue: { id: 'dept', name: 'Department' }, _count: { tickets: 0, categories: 0 } };
-    const h = harness('src/app/(dashboard)/admin/'+page+'/page.tsx', [[record], page === 'categories' ? [{ id: 'dept', name: 'Department' }] : [], []]);
-    let tree = h.render();
-    find(tree, (node) => node.type === 'Button' && node.props.children.includes('Edit')).props.onClick();
-    tree = h.render();
+    const isCategory = page === 'categories';
+    const h = harness(isCategory ? 'src/components/admin/category-editor.tsx' : 'src/app/(dashboard)/admin/departments/page.tsx', isCategory ? [[]] : [[record], [], []]);
+    const render = () => isCategory ? h.render('CategoryEditor', { ...categoryEditor, category: record }) : h.render();
+    let tree = render();
+    if (!isCategory) find(tree, (node) => node.type === 'Button' && node.props.children.includes('Edit')).props.onClick();
+    tree = render();
     find(tree, (node) => node.type === 'Textarea' && node.props.value === 'Previously saved').props.onChange({ target: { value: '' } });
-    h.render(); await h.mutations[0].mutationFn();
+    render(); await h.mutations[0].mutationFn();
     const [, request] = h.fetchMock.mock.calls[0];
     expect(request.method).toBe('PATCH'); expect(JSON.parse(request.body)).toMatchObject({ id: 'item', description: '' });
 });

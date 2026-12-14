@@ -172,6 +172,10 @@ export function auditSource(file, text, { isServer = false } = {}) {
                 const value = ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
                 if (value) for (const literal of literalTexts(value)) report(node, literal);
             }
+            // Default values such as ({ cancelLabel = 'Cancel' }) are shown when the prop is omitted.
+            if (ts.isBindingElement(node) && node.initializer && VISIBLE_NAMES.has(propertyName(node.propertyName ?? node.name) ?? '')) {
+                for (const literal of literalTexts(node.initializer)) report(node, literal);
+            }
             if (ts.isPropertyAssignment(node) && VISIBLE_NAMES.has(propertyName(node.name) ?? '')) {
                 // Tables outside a component hold keys; the component translates them when it renders.
                 if (insideFunction(node)) for (const literal of literalTexts(node.initializer)) report(node, literal);

@@ -25,7 +25,7 @@ describe('destructive action confirmation contract', () => {
 
     it('requires an explicit affirmative label for shared destructive actions', () => {
         const confirmation = source('src/components/ui/confirm-destructive-action.tsx');
-        expect(confirmation).toContain("confirmLabel = 'Yes, delete'");
+        expect(confirmation).toContain("confirmLabel ?? t('Yes, delete')");
         expect(confirmation).toContain('<AlertDialogCancel');
     });
 
