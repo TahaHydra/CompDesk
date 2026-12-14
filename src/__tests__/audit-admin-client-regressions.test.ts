@@ -68,14 +68,26 @@ test.each(['tickets', 'queue'])('%s preserves page deep links and follows incomi
     expect(new URL(h.replace.mock.calls.at(-1)![0], 'http://localhost').searchParams.get('page')).toBeNull();
 });
 
-test('user assignment editor submits agent membership IDs only and displays inactive removals', () => {
-    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 1, users: [{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'admin-dept', role: 'admin' }, { queueId: 'agent-dept', role: 'agent' }] }] }, [{ id: 'admin-dept', name: 'Management', isActive: true }, { id: 'agent-dept', name: 'Archived', isActive: false }]]);
-    const tree = h.render();
-    const admin = find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Management'));
-    const archived = find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Archived'));
-    expect(admin.props.checked).toBe(false);
-    expect(archived.props.checked).toBe(true);
+test('the user list sums up agent access and leaves administration and covered categories out of it', () => {
+    const category = (id: string, queueId: string) => ({ category: { id, name: id, queueId } });
+    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 1, users: [{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true,
+        queueMemberships: [{ queueId: 'dual', role: 'admin' }, { queueId: 'dual', role: 'agent' }, { queueId: 'archive', role: 'agent' }, { queueId: 'admin-dept', role: 'admin' }],
+        categoryMemberships: [category('vpn', 'it'), category('email', 'it'), category('covered', 'dual')] }] },
+    [{ id: 'dual', name: 'Dual', isActive: true }, { id: 'archive', name: 'Archive', isActive: false }, { id: 'admin-dept', name: 'Management' }, { id: 'it', name: 'IT' }]]);
+    const open = () => find(h.render(), (node) => node.type === 'Button' && String(node.props['aria-label']).startsWith('Ticket access of'));
+    expect(open().props.children).toEqual(['{count} departments, {count} categories']);
+    expect(find(h.render(), (node) => node.type === 'StaffAccessDialog')).toBeUndefined();
+    open().props.onClick();
+    expect(find(h.render(), (node) => node.type === 'StaffAccessDialog').props.user).toEqual({ id: 'staff', name: 'Staff' });
     expect(h.queries[1].queryKey).not.toEqual(['queues']);
+});
+
+test('changing the department filter loads another list of users', () => {
+    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 0, users: [] }, [{ id: 'it', name: 'IT' }]]);
+    const key = () => { h.render(); return JSON.stringify(h.queries[0].queryKey); };
+    const before = key();
+    find(h.render(), (node) => node.type === 'Select' && node.props.value === 'all' && JSON.stringify(node.props.children).includes('Filter by department')).props.onValueChange('it');
+    expect(key()).not.toBe(before);
 });
 
 test.each([
@@ -148,13 +160,6 @@ test('help detail keeps cached content alongside a refresh error', () => {
     h.queryErrors[0] = new Error('Offline');
     const tree = h.render(); expect(find(tree, (node) => node.props?.role === 'alert')).toBeDefined();
     expect(find(tree, (node) => node.type === 'MarkdownArticle' && node.props.content === 'Instructions')).toBeDefined();
-});
-
-test('dual memberships submit deduplicated agent assignments and allow archived removal', () => {
-    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 1, users: [{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'dual', role: 'admin' }, { queueId: 'dual', role: 'agent' }, { queueId: 'archive', role: 'agent' }] }] }, [{ id: 'dual', name: 'Dual', isActive: true }, { id: 'archive', name: 'Archive', isActive: false }]]);
-    const tree = h.render();
-    find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Archive')).props.onCheckedChange(false);
-    expect(h.mutations[1].mutateSpy).toHaveBeenCalledWith({ userId: 'staff', queueIds: ['dual'] });
 });
 
 test('saving language invalidates localized list and article caches', async () => {

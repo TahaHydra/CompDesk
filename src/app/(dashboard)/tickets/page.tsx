@@ -18,6 +18,7 @@ import { UserSearchCombobox } from '@/components/tickets/user-search-combobox';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
 import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
+import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { formatTicketValue } from '@/lib/ticket-display';
 import { TagChip } from '@/components/tags/tag-chip';
@@ -188,7 +189,7 @@ export default function TicketsPage() {
                         <SelectContent>
                             <SelectItem value="all">{t("All permitted departments")}</SelectItem>
                             {unlistedDepartment && <SelectItem disabled value={queueId}>{tickets[0]?.queue?.name ?? (ticketsQuery.isLoading ? t('Loading…') : t('Unavailable department'))}</SelectItem>}
-                            {(queuesQuery.data ?? []).map((queue) => <SelectItem key={queue.id} value={queue.id}>{queue.name}</SelectItem>)}
+                            <DepartmentOptions departments={queuesQuery.data ?? []} />
                         </SelectContent>
                     </Select>
                 </Filter> : null}

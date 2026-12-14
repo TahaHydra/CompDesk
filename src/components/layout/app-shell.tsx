@@ -31,6 +31,7 @@ import {
     Inbox,
     Settings,
     Users,
+    Building2,
     FolderKanban,
     Tags,
     Tag,
@@ -81,6 +82,7 @@ const navItems: NavigationItem[] = [
 ];
 
 const adminItems: NavigationItem[] = [
+    { href: '/admin/organizations', label: 'Organizations', icon: Building2, roles: ['SUPER_ADMIN'] },
     { href: '/admin/departments', label: 'Departments', icon: FolderKanban, roles: ['ADMIN', 'SUPER_ADMIN'] },
     { href: '/admin/categories', label: 'Categories', icon: Tags, roles: ['ADMIN', 'SUPER_ADMIN'] },
     { href: '/admin/templates', label: 'Ticket Templates', icon: FileText, roles: ['ADMIN', 'SUPER_ADMIN'] },
@@ -107,10 +109,12 @@ export default function AppShell({
     children,
     initialSession,
     version,
+    organizationsEnabled = false,
 }: {
     children: React.ReactNode;
     initialSession: Session;
     version: string;
+    organizationsEnabled?: boolean;
 }) {
     const { data: clientSession, status } = useSession();
     const branding = useBranding();
@@ -272,7 +276,7 @@ export default function AppShell({
                                 {t('Administration')}
                             </p>
                             <nav className="space-y-1">
-                                {adminItems.filter((item) => item.roles?.includes(userRole)).map((item) => (
+                                {adminItems.filter((item) => item.roles?.includes(userRole) && (organizationsEnabled || item.href !== '/admin/organizations')).map((item) => (
                                     <NavLink key={item.href} item={{ ...item, label: t(item.label) }} active={isActive(item.href)} />
                                 ))}
                             </nav>

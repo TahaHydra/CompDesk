@@ -13,6 +13,7 @@ import { Inbox, Search, AlertTriangle, SlidersHorizontal, X } from 'lucide-react
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
 import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
+import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { formatDate } from '@/lib/dates';
 import { formatTicketValue } from '@/lib/ticket-display';
@@ -163,9 +164,7 @@ export default function QueueInboxPage() {
                             <SelectTrigger className="w-48 h-9"><SelectValue placeholder={t("All Departments")} /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">{t("All Departments")}</SelectItem>
-                                {(queues ?? []).map((q: any) => (
-                                    <SelectItem key={q.id} value={q.id}>{q.name}</SelectItem>
-                                ))}
+                                <DepartmentOptions departments={queues ?? []} />
                             </SelectContent>
                         </Select>
 

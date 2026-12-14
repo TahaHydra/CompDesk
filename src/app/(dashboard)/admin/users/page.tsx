@@ -13,12 +13,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuCheckboxItem,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
     AlertDialog,
     AlertDialogAction,
     AlertDialogCancel,
@@ -33,7 +27,9 @@ import { ListPagination } from '@/components/ui/list-pagination';
 import { useSession } from 'next-auth/react';
 import { copyText } from '@/lib/browser-clipboard';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
+import { DepartmentOptions } from '@/components/department-options';
 import { RequestAccessMenu } from '@/components/admin/request-access-menu';
+import { StaffAccessDialog } from '@/components/admin/staff-access-dialog';
 import { useLanguage } from '@/components/providers/language-provider';
 import { activationLabel } from '@/lib/i18n';
 import { formatRole } from '@/lib/ticket-display';
@@ -61,6 +57,7 @@ export default function AdminUsersPage() {
     const [createOpen, setCreateOpen] = useState(false);
     const [editUser, setEditUser] = useState<any>(null);
     const [deleteUser, setDeleteUser] = useState<any>(null);
+    const [accessUser, setAccessUser] = useState<{ id: string; name: string } | null>(null);
     const [generatedPassword, setGeneratedPassword] = useState('');
     const [passwordCopied, setPasswordCopied] = useState(false);
 
@@ -77,7 +74,7 @@ export default function AdminUsersPage() {
     const [editActive, setEditActive] = useState(true);
 
     const { data: directory, isLoading, isFetching, error: usersError, refetch: retryUsers } = useQuery({
-        queryKey: ['users', 'management', session?.user.id, paging, status],
+        queryKey: ['users', 'management', session?.user.id, paging, status, department],
         enabled: isSuperAdmin,
         gcTime: 0,
         queryFn: async ({ signal }) => {
@@ -269,7 +266,7 @@ export default function AdminUsersPage() {
                     <SelectContent>
                         <SelectItem value="all">{t('All departments')}</SelectItem>
                         <SelectItem value="none">{t('Without a department')}</SelectItem>
-                        {(queues ?? []).map((q: any) => <SelectItem key={q.id} value={q.id}>{q.name}</SelectItem>)}
+                        <DepartmentOptions departments={queues ?? []} />
                     </SelectContent>
                 </Select>
             </div>
@@ -309,6 +306,8 @@ export default function AdminUsersPage() {
                 {(directory?.users ?? []).map((u: any) => {
                     const canManageUser = isSuperAdmin || u.role !== 'SUPER_ADMIN';
                     const assignedQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'agent').map((m: any) => m.queueId))];
+                    const assignedCategories: Array<{ id: string; name: string; queueId: string }> = (u.categoryMemberships ?? []).map((m: any) => m.category).filter((category: any) => !assignedQueueIds.includes(category.queueId));
+                    const organizationNames: string[] = (u.organizationMemberships ?? []).map((m: any) => m.organization.name);
                     const requestQueueIds: string[] = (u.queueMemberships ?? []).filter((m: any) => m.role === 'requester').map((m: any) => m.queueId);
                     const adminQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'admin').map((m: any) => m.queueId))];
                     return (
@@ -329,14 +328,17 @@ export default function AdminUsersPage() {
                                         </Badge>
                                     </div>
                                     <p className="text-sm text-muted-foreground mt-0.5">{u.email}</p>
-                                    {adminQueueIds.length > 0 && <div className="mt-2 text-xs text-muted-foreground">{t('Administrator access')}: {adminQueueIds.map((id) => queues?.find((q: any) => q.id === id)?.name ?? id).join(', ')}</div>}
+                                    {adminQueueIds.length + organizationNames.length > 0 && <div className="mt-2 text-xs text-muted-foreground">{t('Administrator access')}: {[...organizationNames, ...adminQueueIds.map((id) => queues?.find((q: any) => q.id === id)?.name ?? id)].join(', ')}</div>}
                                     {u.role === 'USER' && requestQueueIds.length > 0 ? <p className="mt-2 text-xs text-muted-foreground">{t('Private departments')}: {requestQueueIds.map((id) => queues?.find((q: any) => q.id === id)?.name ?? t('Unknown')).join(', ')}</p> : null}
-                                    {assignedQueueIds.length > 0 && (
+                                    {assignedQueueIds.length + assignedCategories.length > 0 && (
                                         <div className="flex flex-wrap gap-1 mt-2">
                                             {assignedQueueIds.map((qid: string) => {
                                                 const qName = queues?.find((q: any) => q.id === qid)?.name || t('Unknown');
                                                 return <Badge key={qid} variant="outline" className="text-xs bg-accent">{qName}</Badge>;
                                             })}
+                                            {[...new Set(assignedCategories.map((category) => category.queueId))].map((queueId) => (
+                                                <Badge key={queueId} variant="outline" className="text-xs">{queues?.find((q: any) => q.id === queueId)?.name ?? t('Unknown')} · {assignedCategories.filter((category) => category.queueId === queueId).map((category) => category.name).join(', ')}</Badge>
+                                            ))}
                                         </div>
                                     )}
                                 </div>
@@ -360,33 +362,12 @@ export default function AdminUsersPage() {
 
                                     {/* Department assignment (for agents+) */}
                                     {canManageUser && (u.role === 'AGENT' || u.role === 'ADMIN' || u.role === 'SUPER_ADMIN') && (
-                                        <DropdownMenu>
-                                            <DropdownMenuTrigger asChild>
-                                                <Button variant="outline" size="sm" className="h-8 text-xs">
-                                                    {assignedQueueIds.length === 0 ? t("No Dept") : t(assignedQueueIds.length === 1 ? '{count} department' : '{count} departments', { count: assignedQueueIds.length })}
-                                                </Button>
-                                            </DropdownMenuTrigger>
-                                            <DropdownMenuContent className="w-[200px]" align="end">
-                                                {(queues ?? []).filter((q: any) => q.isActive !== false || assignedQueueIds.includes(q.id)).map((q: any) => {
-                                                    const isAssigned = assignedQueueIds.includes(q.id);
-                                                    return (
-                                                        <DropdownMenuCheckboxItem
-                                                            key={q.id}
-                                                            checked={isAssigned}
-                                                            disabled={updateUser.isPending}
-                                                            onCheckedChange={(checked) => {
-                                                                const newIds = checked
-                                                                    ? [...new Set([...assignedQueueIds, q.id])]
-                                                                    : assignedQueueIds.filter((id: string) => id !== q.id);
-                                                                updateUser.mutate({ userId: u.id, queueIds: newIds });
-                                                            }}
-                                                        >
-                                                            {q.name}{q.isActive === false && <Badge variant="inactive" className="ml-2">{t('Inactive')}</Badge>}
-                                                        </DropdownMenuCheckboxItem>
-                                                    );
-                                                })}
-                                            </DropdownMenuContent>
-                                        </DropdownMenu>
+                                        <Button variant="outline" size="sm" className="h-8 text-xs" aria-label={t('Ticket access of {name}', { name: u.name })} onClick={() => setAccessUser({ id: u.id, name: u.name })}>
+                                            {[
+                                                assignedQueueIds.length ? t(assignedQueueIds.length === 1 ? '{count} department' : '{count} departments', { count: assignedQueueIds.length }) : null,
+                                                assignedCategories.length ? t(assignedCategories.length === 1 ? '{count} category' : '{count} categories', { count: assignedCategories.length }) : null,
+                                            ].filter(Boolean).join(', ') || t('No Dept')}
+                                        </Button>
                                     )}
 
                                     {canManageUser && u.role === 'USER' ? (
@@ -413,6 +394,8 @@ export default function AdminUsersPage() {
 
             <ListPagination page={paging.page} limit={paging.limit} total={total} busy={isFetching}
                 onChange={(page, limit) => setPaging({ ...paging, page, limit })} />
+
+            {accessUser ? <StaffAccessDialog user={accessUser} departments={queues ?? []} onClose={() => setAccessUser(null)} /> : null}
 
             {/* Create User Dialog */}
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>

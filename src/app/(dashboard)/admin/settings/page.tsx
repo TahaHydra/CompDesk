@@ -3,7 +3,7 @@ import { GraphMailSettings } from '@/components/admin/graph-mail-settings';
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,6 +24,7 @@ import { WorkspaceLanguageSettings } from '@/components/admin/workspace-language
 import { parseSettingsSection, SettingsNavigation, type SettingsSectionId } from '@/components/admin/settings-navigation';
 import { TicketLevelSettings } from '@/components/admin/ticket-level-settings';
 import { useLanguage } from '@/components/providers/language-provider';
+import { FEATURE_FLAGS } from '@/lib/feature-flag-defaults';
 import { Switch } from '@/components/ui/switch';
 import { useState, useEffect } from 'react';
 import { copyText } from '@/lib/browser-clipboard';
@@ -313,6 +314,7 @@ function SecuritySettingsTab() {
 }
 
 function FeatureFlagsTab() {
+    const router = useRouter();
     const { t } = useLanguage();
     const { toast } = useToast();
     const queryClient = useQueryClient();
@@ -343,13 +345,20 @@ function FeatureFlagsTab() {
             label: t('Webhooks'),
             desc: t('Send outbound event webhooks to configured endpoints.'),
         },
-    ];
+        {
+            key: 'feature_organizations_enabled',
+            label: t('Organizations'),
+            desc: t('Group departments under organizations with their own administrators. Leave it off if departments are enough.'),
+        },
+    ] as const;
 
     const toggleMutation = useMutation({
         mutationFn: async (payload: Record<string, string>) => updateSettings(payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['settings'] });
             toast({ title: t('Feature flag updated') });
+            // The navigation is rendered by the server.
+            router.refresh();
         },
         onError: (error: Error) => toast({ title: t('Failed to update feature flag'), description: t(error.message), variant: 'destructive' }),
     });
@@ -361,7 +370,7 @@ function FeatureFlagsTab() {
             </CardHeader>
             <CardContent className="space-y-4">
                 {flags.map((flag) => {
-                    const enabled = settings?.[flag.key] !== 'false';
+                    const enabled = (settings?.[flag.key] ?? String(FEATURE_FLAGS[flag.key])) !== 'false';
                     return (
                         <div key={flag.key} className="flex items-center justify-between p-4 rounded-lg border">
                             <div className="space-y-1 pr-4">

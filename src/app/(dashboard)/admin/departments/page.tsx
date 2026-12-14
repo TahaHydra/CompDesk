@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { useLanguage } from '@/components/providers/language-provider';
+import { groupByOrganization } from '@/lib/department-groups';
 import { activationLabel } from '@/lib/i18n';
 
 interface Template { id: string; name: string; isSystemDefault: boolean; archivedAt: string | null }
@@ -31,6 +32,7 @@ interface Department {
     autoAssign: boolean;
     defaultTemplateId: string | null;
     defaultTemplate: { id: string; name: string } | null;
+    organization: { id: string; name: string } | null;
     members: DepartmentMember[];
     _count: { tickets: number; categories: number };
 }
@@ -153,7 +155,10 @@ export default function AdminDepartmentsPage() {
     const toggleAdministrator = (userId: string, checked: boolean) => {
         setAdministratorIds((current) => checked ? [...new Set([...current, userId])] : current.filter((id) => id !== userId));
     };
-    const departments = departmentsQuery.data ?? [];
+    const [organizationId, setOrganizationId] = useState('all');
+    const organizations = groupByOrganization(departmentsQuery.data ?? []).filter((group) => group.name);
+    const filter = organizations.some((group) => group.id === organizationId) || (organizationId === 'none' && organizations.length) ? organizationId : 'all';
+    const departments = (departmentsQuery.data ?? []).filter((department) => filter === 'all' || (department.organization?.id ?? 'none') === filter);
 
     const readQueries = [departmentsQuery, templatesQuery, administratorsQuery];
     const readError = readQueries.find((query) => query.error)?.error;
@@ -173,6 +178,17 @@ export default function AdminDepartmentsPage() {
                 {isSuperAdmin ? <Button onClick={openCreate}><Plus className="mr-1 h-4 w-4" /> {t("Add department")}</Button> : null}
             </PageHeader>
 
+            {organizations.length ? (
+                <Select value={filter} onValueChange={setOrganizationId}>
+                    <SelectTrigger aria-label={t('Filter by organization')} className="sm:w-72"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">{t('All organizations')}</SelectItem>
+                        {organizations.map((group) => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}
+                        <SelectItem value="none">{t('No organization')}</SelectItem>
+                    </SelectContent>
+                </Select>
+            ) : null}
+
             {!hasContent ? null : departments.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
                     {isSuperAdmin ? t("No departments have been created.") : t("You are not assigned as an administrator of any department. Ask a super administrator to assign you.")}
@@ -188,6 +204,7 @@ export default function AdminDepartmentsPage() {
                                             <h2 className="font-semibold">{department.name}</h2>
                                             <Badge variant={department.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'department', department.isActive)}</Badge>
                                             <Badge variant="outline">{department.isPublic ? t("Public") : t('Private')}</Badge>
+                                            {department.organization ? <Badge variant="secondary">{department.organization.name}</Badge> : null}
                                         </div>
                                         <p className="mt-1 text-sm text-muted-foreground">{department.description || t("No description")}</p>
                                     </div>

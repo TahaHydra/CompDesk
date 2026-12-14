@@ -71,6 +71,7 @@ export async function GET(
         const actor = { id: session.user.id, role: session.user.role };
         const isStaffViewer = isAgentOrAbove(session.user.role);
         const canModerate = await canModerateTicketConversation(actor, ticket);
+        const canLeaveUncategorized = isStaffViewer && await canHandleTicketsAt(actor.id, actor.role, { queueId: ticket.queueId, categoryId: null });
         const deleterIds = isStaffViewer
             ? [...new Set(ticket.timeline.flatMap((event) => event.deletedAt && event.deletedById ? [event.deletedById] : []))]
             : [];
@@ -244,6 +245,7 @@ export async function GET(
                 visible: ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, session.user.role),
                 editable: isAgentOrAbove(session.user.role) && ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, session.user.role, true),
             },
+            ...(isStaffViewer ? { canLeaveUncategorized } : {}),
             historicalForm: snapshot ? {
                 templateId: snapshot.templateId,
                 templateName: snapshot.templateName,

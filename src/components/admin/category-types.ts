@@ -2,6 +2,7 @@ export interface CategoryDepartment {
     id: string;
     name: string;
     isActive?: boolean;
+    organization?: { id: string; name: string } | null;
     defaultTemplateId?: string | null;
     defaultTemplate?: { id: string; name: string } | null;
 }

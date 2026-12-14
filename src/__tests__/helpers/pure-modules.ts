@@ -1,6 +1,7 @@
 import * as categoryTypes from '@/components/admin/category-types';
 import * as builtInText from '@/lib/ticket-form/built-in-text';
 import * as dates from '@/lib/dates';
+import * as departmentGroups from '@/lib/department-groups';
 import * as ticketDisplay from '@/lib/ticket-display';
 import * as ticketHistory from '@/lib/ticket-history';
 import * as ticketLevels from '@/lib/ticket-levels';
@@ -9,6 +10,7 @@ import * as ticketLevels from '@/lib/ticket-levels';
 export const pureModules: Record<string, unknown> = {
     '@/components/admin/category-types': categoryTypes,
     '@/lib/dates': dates,
+    '@/lib/department-groups': departmentGroups,
     '@/lib/ticket-display': ticketDisplay,
     '@/lib/ticket-form/built-in-text': builtInText,
     '@/lib/ticket-history': ticketHistory,

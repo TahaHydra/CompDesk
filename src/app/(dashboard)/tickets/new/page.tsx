@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { DynamicTicketForm } from '@/components/ticket-form/dynamic-ticket-form';
 import { HelpSuggestionsPanel } from '@/components/help/help-suggestions-panel';
+import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { createBrowserUuid } from '@/lib/browser-uuid';
 import { localizedFieldText, localizedTemplateText } from '@/lib/ticket-form/built-in-text';
@@ -21,7 +22,7 @@ import { missingRequiredTicketFields, ticketFormSubmissionValues } from '@/lib/t
 import type { Role } from '@prisma/client';
 import type { TicketFormFieldDefinition, TicketFormTemplateDefinition, TemplateResolutionSource } from '@/lib/ticket-form/types';
 
-interface Department { id: string; name: string; description?: string | null }
+interface Department { id: string; name: string; description?: string | null; organization?: { id: string; name: string } | null; /** False when only some of its categories are open to this person. */ wholeDepartment?: boolean }
 interface Category { id: string; name: string; description?: string | null }
 interface TagOption { id: string; name: string; color?: string }
 interface ResolvedResponse {
@@ -111,7 +112,9 @@ export default function NewTicketPage() {
         }
         setCategoryId(category.id);
     }, [categoriesQuery.data, queueId, requestedCategoryId]);
-    const routeComplete = Boolean(queueId && categoriesQuery.data && (categoriesQuery.data.length === 0 || categoryId));
+    const department = departmentsQuery.data?.find((item) => item.id === queueId);
+    const noUsableCategory = categoriesQuery.data?.length === 0 && department?.wholeDepartment === false;
+    const routeComplete = Boolean(queueId && categoriesQuery.data && !noUsableCategory && (categoriesQuery.data.length === 0 || categoryId));
     // Only tags that fit the chosen department and category are offered (the server enforces the same rule).
     const tagsQuery = useQuery<TagOption[]>({
         queryKey: ['tags', 'new-ticket', queueId, categoryId], enabled: routeComplete,
@@ -232,12 +235,12 @@ export default function NewTicketPage() {
                 <CardContent className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                         <Label htmlFor="ticket-department">{t('Department')} <span className="text-destructive">*</span></Label>
-                        <Select value={queueId} onValueChange={changeDepartment} disabled={departmentsQuery.isLoading}><SelectTrigger id="ticket-department"><SelectValue placeholder={t('Select a department')} /></SelectTrigger><SelectContent>{(departmentsQuery.data ?? []).map((department) => <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>)}</SelectContent></Select>
+                        <Select value={queueId} onValueChange={changeDepartment} disabled={departmentsQuery.isLoading}><SelectTrigger id="ticket-department"><SelectValue placeholder={t('Select a department')} /></SelectTrigger><SelectContent><DepartmentOptions departments={departmentsQuery.data ?? []} /></SelectContent></Select>
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="ticket-category">{t('Category')}{(categoriesQuery.data?.length ?? 0) > 0 ? <span className="text-destructive"> *</span> : null}</Label>
                         <Select value={categoryId} onValueChange={changeCategory} disabled={!queueId || categoriesQuery.isLoading || categoriesQuery.data?.length === 0}><SelectTrigger id="ticket-category"><SelectValue placeholder={!queueId ? t('Select a department first') : categoriesQuery.data?.length === 0 ? t('No categories in this department') : t('Select a category')} /></SelectTrigger><SelectContent>{(categoriesQuery.data ?? []).map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}</SelectContent></Select>
-                        {queueId && categoriesQuery.data?.length === 0 ? <p className="text-xs text-muted-foreground">{t('This department has no active categories. Its default ticket template will be used.')}</p> : null}
+                        {queueId && categoriesQuery.data?.length === 0 ? <p className="text-xs text-muted-foreground">{t(noUsableCategory ? 'None of your categories in this department accepts new tickets.' : 'This department has no active categories. Its default ticket template will be used.')}</p> : null}
                     </div>
                 </CardContent>
             </Card>

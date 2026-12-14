@@ -69,6 +69,7 @@ export function CategorySection({ department, categories, total, systemTemplate,
                     >
                         <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', collapsed && '-rotate-90')} aria-hidden="true" />
                         <span className="truncate">{department.name}</span>
+                        {department.organization ? <span className="hidden shrink-0 text-xs font-normal text-muted-foreground sm:inline">{department.organization.name}</span> : null}
                         {department.isActive === false ? <Badge variant="inactive" className="shrink-0">{t('Inactive department')}</Badge> : null}
                         <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">
                             {categories.length === total

@@ -13,6 +13,7 @@ const PASSWORD = `E2e-${crypto.randomBytes(12).toString('base64url')}!7`;
 const people = {
     superAdmin: { name: 'Sonia Super', email: 'super@example.test', role: 'SUPER_ADMIN' },
     admin: { name: 'Adam Admin', email: 'admin@example.test', role: 'ADMIN' },
+    agent: { name: 'Anna Agent', email: 'agent@example.test', role: 'AGENT' },
     requester: { name: 'Rosa Requester', email: 'requester@example.test', role: 'USER' },
 } as const satisfies Record<string, { name: string; email: string; role: Role }>;
 
@@ -118,6 +119,15 @@ async function openAs(browser: Browser, person: keyof typeof people, language: '
     return page;
 }
 
+/** Files a ticket as the requester, so that a test does not depend on the ones before it. */
+async function fileTicket(browser: Browser, title: string, category: string, priority = 'NORMAL'): Promise<string> {
+    const requester = await openAs(browser, 'requester');
+    const { id } = await prisma.category.findFirstOrThrow({ where: { name: category, queueId: queues.it } });
+    const response = await requester.request.post('/api/tickets', { data: { title, description: 'Please help.', priority, queueId: queues.it, categoryId: id }, headers: { Origin: origin } });
+    expect(response.status(), await response.text()).toBe(201);
+    return (await response.json()).id;
+}
+
 async function signIn(page: Page, email: string) {
     await page.goto('/auth/signin');
     await page.locator('#email').fill(email);
@@ -128,6 +138,8 @@ async function signIn(page: Page, email: string) {
 
 /** Fails on the WCAG A and AA rules that can be checked automatically. */
 async function expectAccessible(page: Page) {
+    // A half-faded dialog has no meaningful contrast yet.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity).map((animation) => animation.finished)));
     await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'));
     const violations = await page.evaluate(async () => {
         const { axe } = window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: Array<{ id: string; nodes: Array<{ html: string }> }> }> } };
@@ -225,6 +237,94 @@ test('each role only reaches its own administration, in the interface and the AP
     expect(await prisma.category.count({ where: { name: 'Payroll', isActive: true } })).toBe(1);
 });
 
+test('an agent limited to one category only meets that category', async ({ browser }) => {
+    const filed = { Hardware: await fileTicket(browser, 'Hardware request', 'Hardware'), Software: await fileTicket(browser, 'Software request', 'Software') };
+
+    const page = await openAs(browser, 'superAdmin', 'fr');
+    await page.goto('/admin/users');
+    await page.getByRole('button', { name: 'Accès aux tickets de Anna Agent' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Accès aux tickets de Anna Agent' });
+    await expect(dialog).toContainText('Aucun département ni catégorie pour le moment.');
+    await dialog.getByRole('combobox', { name: 'Accès direct à IT Support' }).click();
+    await page.getByRole('option', { name: 'Catégories choisies' }).click();
+    // Nothing is chosen yet, so there is nothing to save.
+    await expect(dialog.getByRole('button', { name: 'Enregistrer l’accès' })).toBeDisabled();
+    await dialog.getByRole('checkbox', { name: 'Software' }).press('Space');
+    await expect(dialog.getByRole('region', { name: 'Peut ouvrir les tickets de' })).toContainText('IT Support · Software');
+    await expectAccessible(page);
+    await dialog.getByRole('button', { name: 'Enregistrer l’accès' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('main')).toContainText('IT Support · Software');
+
+    // The department filter finds people through a category too.
+    await page.getByRole('combobox', { name: 'Filtrer par département' }).click();
+    await page.getByRole('option', { name: 'Human Resources' }).click();
+    await expect(page.getByText('Anna Agent')).toBeHidden();
+    await page.getByRole('combobox', { name: 'Filtrer par département' }).click();
+    await page.getByRole('option', { name: 'IT Support' }).click();
+    await expect(page.getByText('Anna Agent')).toBeVisible();
+
+    const agent = await openAs(browser, 'agent');
+    await agent.goto('/tickets?view=all');
+    await expect(agent.locator('main')).toContainText('Software request');
+    await expect(agent.locator('main')).not.toContainText('Hardware request');
+    expect((await agent.request.get(`/api/tickets/${filed.Hardware}`)).status()).toBe(403);
+    await agent.goto(`/tickets/${filed.Hardware}`);
+    await expect(agent.locator('main')).not.toContainText('Hardware request');
+    await agent.goto(`/tickets/${filed.Software}`);
+    await expect(agent.getByRole('heading', { name: 'Software request' })).toBeVisible();
+
+    await agent.goto('/tickets/new');
+    await expect(agent.getByRole('combobox', { name: 'Department' })).toHaveText('IT Support');
+    await agent.getByRole('combobox', { name: 'Category' }).click();
+    await expect(agent.getByRole('option')).toHaveText(['Software']);
+});
+
+test('organizations appear only once enabled, and departments move after a review', async ({ browser }) => {
+    const page = await openAs(browser, 'superAdmin');
+    await page.goto('/admin/settings?tab=features');
+    const navigation = page.getByRole('complementary');
+    await expect(navigation.getByRole('link', { name: 'Departments' })).toBeVisible();
+    await expect(navigation.getByRole('link', { name: 'Organizations' })).toBeHidden();
+    const toggle = page.getByRole('switch', { name: 'Organizations' });
+    await expect(toggle).not.toBeChecked();
+    await toggle.press('Space');
+    await navigation.getByRole('link', { name: 'Organizations' }).click();
+
+    await page.getByRole('button', { name: 'Add organization' }).click();
+    await page.getByLabel('Name').fill('North branch');
+    await page.getByRole('button', { name: 'Create organization' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit organization' });
+    await editor.getByText('Choose departments').click();
+    await page.getByRole('option', { name: 'Human Resources' }).click();
+    await page.keyboard.press('Escape');
+    await editor.getByText('Choose administrators').click();
+    await page.getByRole('option', { name: /Adam Admin/ }).click();
+    await page.keyboard.press('Escape');
+    await editor.getByRole('button', { name: 'Save organization' }).click();
+    const review = page.getByRole('alertdialog', { name: 'Move these departments?' });
+    await expect(review).toContainText('Gains access: Adam Admin');
+    expect(await prisma.queue.count({ where: { organizationId: { not: null } } })).toBe(0);
+    await expectAccessible(page);
+    await review.getByRole('button', { name: 'Move departments' }).click();
+    await expect(page.getByRole('listitem').filter({ hasText: 'North branch' })).toContainText('Departments: Human Resources');
+    await expectAccessible(page);
+
+    const admin = await openAs(browser, 'admin');
+    await admin.goto('/admin/categories');
+    await expect(admin.getByRole('region', { name: 'Human Resources' })).toBeVisible();
+    await expect(admin.getByRole('region', { name: 'IT Support' })).toBeHidden();
+    await admin.goto('/admin/organizations');
+    await expect(admin).not.toHaveURL(/organizations/);
+
+    // Still in use, so it stays on.
+    await page.goto('/admin/settings?tab=features');
+    await page.getByRole('switch', { name: 'Organizations' }).press('Space');
+    await expect(page.getByText('Remove every department and administrator from your organizations')).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('switch', { name: 'Organizations' })).toBeChecked();
+});
+
 test('categories are searched, selected with the keyboard, archived and copied as separate objects', async ({ browser }) => {
     const page = await openAs(browser, 'superAdmin', 'fr');
     await page.goto('/admin/categories');
@@ -262,13 +362,14 @@ test('categories are searched, selected with the keyboard, archived and copied a
 });
 
 test('ticket filters and role options read in French', async ({ browser }) => {
+    await fileTicket(browser, 'Imprimante en panne', 'Hardware', 'HIGH');
     const page = await openAs(browser, 'superAdmin', 'fr');
     await page.goto('/tickets?view=all');
     await page.getByRole('combobox', { name: /^Priorité/ }).click();
     await expect(page.getByRole('option')).toHaveText(['Toutes les priorités', 'Faible', 'Normale', 'Haute', 'Urgente']);
     await page.getByRole('option', { name: 'Haute' }).click();
     await expect(page.getByRole('combobox', { name: /^Priorité/ })).toHaveText('Haute');
-    await expect(page.locator('main')).toContainText('Wi-Fi fr');
+    await expect(page.locator('main')).toContainText('Imprimante en panne');
     await expect(page.locator('main')).not.toContainText(/\b(HIGH|NORMAL|URGENT|S[1-4]|PENDING_USER|SUPER_ADMIN)\b/);
     await page.goto('/admin/users');
     await expect(page.locator('main')).toContainText('Super administrateur');

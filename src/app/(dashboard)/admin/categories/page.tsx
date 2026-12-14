@@ -13,9 +13,11 @@ import { useToast } from '@/components/ui/use-toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { CategoryCopyDialog } from '@/components/admin/category-copy-dialog';
 import { CategoryEditor } from '@/components/admin/category-editor';
+import { DepartmentOptions } from '@/components/department-options';
 import { CategoryListHeader, CategorySection, type CategoryActions } from '@/components/admin/category-list';
 import { groupCategories, type AdminCategory, type CategoryDepartment, type CategoryStatusFilter, type CategoryTemplate } from '@/components/admin/category-types';
 import { useLanguage } from '@/components/providers/language-provider';
+import { groupByOrganization } from '@/lib/department-groups';
 import { localizedTemplateText } from '@/lib/ticket-form/built-in-text';
 
 const VIEW_KEY = 'compdesk-categories-view';
@@ -75,7 +77,7 @@ export default function AdminCategoriesPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const departments = useMemo(() => queuesQuery.data ?? [], [queuesQuery.data]);
+    const departments = useMemo(() => groupByOrganization(queuesQuery.data ?? []).flatMap((group) => group.departments), [queuesQuery.data]);
     const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
     const templates = (templatesQuery.data ?? []).filter((template) => !template.archivedAt);
     // A remembered department may have been deleted or left the administrator's scope.
@@ -183,7 +185,7 @@ export default function AdminCategoriesPage() {
                             <SelectTrigger aria-label={t('Filter by department')} className="sm:w-56"><SelectValue /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">{isSuperAdmin ? t('All departments') : t('All managed departments')}</SelectItem>
-                                {departments.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+                                <DepartmentOptions departments={departments} />
                             </SelectContent>
                         </Select>
                     ) : null}

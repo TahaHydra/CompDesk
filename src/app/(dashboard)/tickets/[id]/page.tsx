@@ -846,6 +846,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                     <UserSearchCombobox
                                         kind="assignee"
                                         queueId={ticket.queueId}
+                                        categoryId={ticket.categoryId ?? null}
                                         value={assignmentCandidateId}
                                         placeholder={t("Search to add an assignee")}
                                         disabled={assignmentMutation.isPending}
@@ -885,7 +886,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                     >
                                         <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="none">{t("No category")}</SelectItem>
+                                            {ticket.canLeaveUncategorized || !ticket.categoryId ? <SelectItem value="none">{t("No category")}</SelectItem> : null}
+                                            {/* The current category may be archived, or no longer offered for other tickets. */}
+                                            {ticket.category && !(categories ?? []).some((cat: any) => cat.id === ticket.categoryId) ? <SelectItem value={ticket.categoryId}>{ticket.category.name}</SelectItem> : null}
                                             {(categories ?? []).map((cat: any) => (
                                                 <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
                                             ))}

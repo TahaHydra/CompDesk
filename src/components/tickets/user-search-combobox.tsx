@@ -23,6 +23,8 @@ interface Props {
     onValueChange: (value: string) => void;
     kind: 'requester' | 'assignee';
     queueId?: string;
+    /** With a department: only people who can take a ticket of this category, or one without a category (null). */
+    categoryId?: string | null;
     selectedUser?: Pick<ScopedUserOption, 'id' | 'name' | 'email'> | null;
     allowUnassigned?: boolean;
     allowAny?: boolean;
@@ -30,7 +32,7 @@ interface Props {
     placeholder?: string;
 }
 
-export function UserSearchCombobox({ value, onValueChange, kind, queueId, selectedUser, allowUnassigned, allowAny, disabled, placeholder }: Props) {
+export function UserSearchCombobox({ value, onValueChange, kind, queueId, categoryId, selectedUser, allowUnassigned, allowAny, disabled, placeholder }: Props) {
     const { t, language } = useLanguage();
     const [open, setOpen] = useState(false);
     const [input, setInput] = useState('');
@@ -49,6 +51,7 @@ export function UserSearchCombobox({ value, onValueChange, kind, queueId, select
         setLoading(true);
         const params = new URLSearchParams({ kind, q: query, limit: '20' });
         if (queueId) params.set('queueId', queueId);
+        if (queueId && categoryId !== undefined) params.set('categoryId', categoryId ?? '');
         fetch(`/api/users/search?${params}`, { signal: controller.signal })
             .then(async (response) => {
                 const payload = await response.json();
@@ -58,7 +61,7 @@ export function UserSearchCombobox({ value, onValueChange, kind, queueId, select
             .catch((error) => { if (error.name !== 'AbortError') setOptions([]); })
             .finally(() => { if (!controller.signal.aborted) setLoading(false); });
         return () => controller.abort();
-    }, [kind, open, query, queueId]);
+    }, [categoryId, kind, open, query, queueId]);
 
     const current = options.find((option) => option.id === value) ?? (selectedUser?.id === value ? selectedUser : null);
     const anyLabel = t(kind === 'requester' ? 'Any requester' : 'Any assignee');
