@@ -3,7 +3,7 @@ import { canEditManagedEnvironment, MANAGED_ENV_NAMES, OIDC_SETTING_FIELDS, read
 import { isOidcRuntimeConfigured, readOidcConfig, type OidcRuntimeConfig, type OidcSlot } from '@/lib/oidc-provider';
 import { encryptSettingSecret } from '@/lib/settings-secret';
 import { normalizeSettingValue, SettingsValidationError } from '@/lib/settings-validation';
-import { describeCertificate, normalizePem, parseCertificates, parsePrivateKey } from '@/lib/tls-material';
+import { describeCertificate, normalizePem, parseCertificates, parseCertificatesToSave, parsePrivateKey } from '@/lib/tls-material';
 
 /**
  * SSO credential settings live in the managed runtime environment file (they configure Auth.js at
@@ -47,7 +47,7 @@ export function normalizeOidcSetting(key: string, raw: unknown): SettingValue {
     if (PEM_FIELDS.has(field)) {
         const pem = normalizePem(raw);
         if (field === 'client_private_key') parsePrivateKey(pem, 'OIDC client private key');
-        else parseCertificates(pem, field === 'ca_certificate' ? 'OIDC CA certificate' : 'OIDC client certificate');
+        else parseCertificatesToSave(pem, field === 'ca_certificate' ? 'OIDC CA certificate' : 'OIDC client certificate');
         return pem;
     }
     return normalizeSettingValue(`oidc_${field}`, raw);

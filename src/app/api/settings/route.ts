@@ -16,7 +16,7 @@ import { normalizeSettingValue, SettingsValidationError, validateSmtpSecurityCom
 import { decryptSettingSecret, encryptSettingSecret, getEnvironmentSmtpPassword, hasIgnoredEnvironmentSmtpPlaceholder, hasSettingsEncryptionKey, isEncryptedSettingSecret, SettingsSecretError } from '@/lib/settings-secret';
 import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, normalizeEntraSetting, normalizeOidcSetting, OIDC_KEYS, prefixOf, ssoSettingsSummary, type SettingValue } from '@/lib/sso-settings';
 import { defaultSsoButtonText, isDefaultSsoButtonText, parseSsoProvider, SSO_OIDC_SLOT_KEY } from '@/lib/sso-presets';
-import { assertKeyMatchesCertificate, normalizePem, parseCertificates, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
+import { assertKeyMatchesCertificate, normalizePem, parseCertificates, parseCertificatesToSave, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
 import { AuthenticationPolicyError } from '../../../../scripts/auth-policy.mjs';
 import { lockOrganizations, ORGANIZATIONS_IN_USE, OrganizationError, organizationsInUse } from '@/lib/organizations';
 import { MicrosoftCredentialError } from '../../../../scripts/microsoft-credential.mjs';
@@ -101,7 +101,7 @@ function normalizeSmtpPem(key: string, raw: unknown): SettingValue {
         throw new SettingsValidationError(`Send null to remove ${key}; an empty value is ambiguous.`);
     }
     if (key === 'smtp_client_key') parsePrivateKey(pem, 'SMTP client key');
-    else parseCertificates(pem, key === 'smtp_ca_certificate' ? 'SMTP CA certificate' : 'SMTP client certificate');
+    else parseCertificatesToSave(pem, key === 'smtp_ca_certificate' ? 'SMTP CA certificate' : 'SMTP client certificate');
     return pem;
 }
 
