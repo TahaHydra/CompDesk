@@ -81,14 +81,15 @@ export function migrationId(source: string, type: string, id: string | number) {
     return uuid(`${source}/${type}/${id}`, namespace);
 }
 
-export function buildMigration(data: SourceData, source: string, destinationEmails: ReadonlyMap<string, string>) {
+export function createMigrationMapper(data: SourceData, source: string, destinationEmails: ReadonlyMap<string, string>) {
     const rows = (table: SourceTable) => data.get(table) ?? [];
     const id = (type: string, key: number | string) => migrationId(source, type, key);
     const ticketKey = (key: number) => `GLPI-${source.toUpperCase()}-${key}`;
     const named = (row: SourceRow | undefined, defaultName: string) => text(row?.completename) || text(row?.name) || defaultName;
     const indexed = (table: SourceTable) => new Map(rows(table).map(row => [row.id, row]));
     const counts: Record<string, number> = {};
-    const warn = (label: string) => { counts[label] = (counts[label] ?? 0) + 1; };
+    let preview = true;
+    const warn = (label: string) => { if (preview) counts[label] = (counts[label] ?? 0) + 1; };
     const people = indexed('users');
     const emails = by(rows('useremails'), 'users_id');
     const jobTitles = indexed('usertitles');
@@ -181,162 +182,189 @@ export function buildMigration(data: SourceData, source: string, destinationEmai
     }
     for (const row of categoryRows.values()) category(number(row.entities_id), row.id);
 
-    const participants = by(rows('tickets_users'), 'tickets_id');
-    const followups = by(rows('itilfollowups'), 'items_id');
-    const tasks = by(rows('tickettasks'), 'tickets_id');
-    const solutions = by(rows('itilsolutions'), 'items_id');
-    const logs = by(rows('logs'), 'items_id');
-    const validations = by(rows('ticketvalidations'), 'tickets_id');
-    const linksFrom = by(rows('tickets_tickets'), 'tickets_id_1');
-    const linksTo = by(rows('tickets_tickets'), 'tickets_id_2');
-    const relations = (Object.entries(relatedTables) as [keyof typeof relatedTables, string][]).map(([table, label]) => ({
-        table, label, entries: by(rows(table), ['itils_projects', 'pendingreasons_items', 'knowbaseitems_items'].includes(table)
-            ? 'items_id' : 'tickets_id'),
-    }));
-    const documents = indexed('documents');
-    const directDocuments = by(rows('documents').filter(row => number(row.tickets_id) > 0), 'tickets_id');
-    const documentLinks = new Map<string, SourceRow[]>();
-    for (const row of rows('documents_items')) {
-        const key = `${text(row.itemtype)}/${number(row.items_id)}`;
-        const bucket = documentLinks.get(key);
-        if (bucket) bucket.push(row);
-        else documentLinks.set(key, [row]);
-    }
+    function mapTickets(batch: SourceData) {
+        const rows = (table: SourceTable) => batch.get(table) ?? [];
+        const participants = by(rows('tickets_users'), 'tickets_id');
+        const followups = by(rows('itilfollowups'), 'items_id');
+        const tasks = by(rows('tickettasks'), 'tickets_id');
+        const solutions = by(rows('itilsolutions'), 'items_id');
+        const logs = by(rows('logs'), 'items_id');
+        const validations = by(rows('ticketvalidations'), 'tickets_id');
+        const linksFrom = by(rows('tickets_tickets'), 'tickets_id_1');
+        const linksTo = by(rows('tickets_tickets'), 'tickets_id_2');
+        const relations = (Object.entries(relatedTables) as [keyof typeof relatedTables, string][]).map(([table, label]) => ({
+            table, label, entries: by(rows(table), ['itils_projects', 'pendingreasons_items', 'knowbaseitems_items'].includes(table)
+                ? 'items_id' : 'tickets_id'),
+        }));
+        const documents = new Map(rows('documents').map(row => [row.id, row]));
+        const directDocuments = by(rows('documents').filter(row => number(row.tickets_id) > 0), 'tickets_id');
+        const documentLinks = new Map<string, SourceRow[]>();
+        for (const row of rows('documents_items')) {
+            const key = `${text(row.itemtype)}/${number(row.items_id)}`;
+            const bucket = documentLinks.get(key);
+            if (bucket) bucket.push(row);
+            else documentLinks.set(key, [row]);
+        }
 
-    const tickets = rows('tickets').map(row => {
-        const sourceId = row.id;
-        const ticketId = id('ticket', sourceId);
-        const createdAt = date(row.date, row.date_creation, row.date_mod) ?? epoch;
-        const entity = number(row.entities_id);
-        const title = text(row.name) || `GLPI ticket #${sourceId}`;
-        const timeline: Prisma.TimelineEventCreateManyInput[] = [];
-        const attachments = new Map<number, GlpiDocument>();
-        const ticketUsers = participants.get(sourceId) ?? [];
-        const seenActors = (type: number) => ticketUsers.filter(entry => number(entry.type) === type).sort(
-            (a, b) => Number(number(b.users_id) > 0) - Number(number(a.users_id) > 0),
-        ).flatMap(entry => {
-            if (number(entry.users_id) > 0) return [actor(entry.users_id)];
-            const rawEmail = text(entry.alternative_email).toLowerCase();
-            if ((type !== 1 && type !== 3) || !rawEmail) return [];
-            const email = emailSchema.safeParse(rawEmail).success ? rawEmail : '';
-            return [user(`external/${email || entry.id}`, `GLPI email participant #${entry.id}`, { actorId: entry.id, email })];
+        return rows('tickets').map(row => {
+            const sourceId = row.id;
+            const ticketId = id('ticket', sourceId);
+            const createdAt = date(row.date, row.date_creation, row.date_mod) ?? epoch;
+            const entity = number(row.entities_id);
+            const title = text(row.name) || `GLPI ticket #${sourceId}`;
+            const timeline: Prisma.TimelineEventCreateManyInput[] = [];
+            const attachments = new Map<number, GlpiDocument>();
+            const ticketUsers = participants.get(sourceId) ?? [];
+            const seenActors = (type: number) => ticketUsers.filter(entry => number(entry.type) === type).sort(
+                (a, b) => Number(number(b.users_id) > 0) - Number(number(a.users_id) > 0),
+            ).flatMap(entry => {
+                if (number(entry.users_id) > 0) return [actor(entry.users_id)];
+                const rawEmail = text(entry.alternative_email).toLowerCase();
+                if ((type !== 1 && type !== 3) || !rawEmail) return [];
+                const email = emailSchema.safeParse(rawEmail).success ? rawEmail : '';
+                return [user(`external/${email || entry.id}`, `GLPI email participant #${entry.id}`, { actorId: entry.id, email })];
+            });
+            const requesters = [...new Set(seenActors(1))];
+            const requesterId = requesters[0] ?? historyUser();
+            if (!requesters.length) warn('Tickets without a requester assigned to the history account');
+            if (requesters.length > 1) warn('Tickets with additional requesters recorded as watchers');
+            if (createdAt === epoch) warn('Tickets without a source timestamp (recorded as 1970-01-01 UTC)');
+            if (!text(row.name)) warn('Tickets with generated titles');
+            if (!statuses[number(row.status)] && !row.is_deleted) warn('Tickets with unknown status (set to New)');
+            if (!priorities[number(row.priority)]) warn('Tickets without a recognized priority (set to Normal)');
+
+            function event(kind: string, value: SourceRow, type: TimelineEventType, content: string, authorId: string,
+                timestamp: Date | undefined, extra?: Prisma.InputJsonObject) {
+                timeline.push({
+                    id: id('event', `${sourceId}/${kind}/${value.id}`), ticketId, userId: authorId, type, content,
+                    createdAt: timestamp ?? createdAt, metadata: { ...metadata(value, extra), source: 'glpi', recordType: kind },
+                });
+            }
+
+            function attach(documentId: number, link: SourceRow | undefined, isInternal: boolean) {
+                const document = documents.get(documentId);
+                const previous = attachments.get(documentId);
+                const internal = isInternal || Boolean(previous?.isInternal) || Boolean(row.is_deleted);
+                attachments.set(documentId, {
+                    id: id('attachment', `${sourceId}/${documentId}`), sourceId: documentId,
+                    filename: text(document?.filename) || text(document?.name) || `GLPI document #${documentId}`,
+                    relativePath: text(document?.filepath), mime: text(document?.mime).toLowerCase(), sha1: text(document?.sha1sum),
+                    isInternal: internal, isUnavailable: !document || Boolean(document.is_deleted || document.is_blacklisted),
+                    uploaderId: actor(link?.users_id || document?.users_id), createdAt: date(link?.date, link?.date_creation, document?.date_creation) ?? createdAt,
+                });
+            }
+
+            function linkedDocuments(type: string, itemId: number, internal: boolean) {
+                for (const link of documentLinks.get(`${type}/${itemId}`) ?? []) attach(number(link.documents_id), link, internal);
+            }
+
+            const technicians = new Set(seenActors(2));
+            const opened = date(row.date, row.date_creation);
+            const resolvedAt = date(row.solvedate);
+            const confirmedStaff = (item: SourceRow) => {
+                const key = number(item.users_id);
+                const userId = id('user', key);
+                return !row.is_deleted && key > 0 && people.has(key) && technicians.has(userId) && !requesters.includes(userId);
+            };
+            let firstPublicResponseAt: Date | undefined;
+            const creatorId = number(row.users_id_recipient) > 0 ? actor(row.users_id_recipient) : requesterId;
+            event('created', { id: sourceId }, 'CREATED', `Imported GLPI ticket #${sourceId}`, creatorId, createdAt);
+            event('ticket details', row, 'INTERNAL_NOTE', [
+                `GLPI ticket #${sourceId}`,
+                `Source status: ${row.status ?? 'unknown'}. Priority: ${row.priority ?? 'unknown'}. Urgency: ${row.urgency ?? 'unknown'}. Impact: ${row.impact ?? 'unknown'}.`,
+                `Source entity #${entity}. Category #${number(row.itilcategories_id)}. Request type #${number(row.requesttypes_id)}.`,
+                ...ticketUsers.map(entry => `Participant: GLPI user #${entry.users_id ?? 0}, type ${entry.type ?? 0}${text(entry.alternative_email) ? `, email ${text(entry.alternative_email)}` : ''}.`),
+            ].join('\n'), historyUser(), createdAt);
+            for (const item of followups.get(sourceId) ?? []) {
+                const internal = item.is_private !== 0;
+                const timestamp = date(item.date, item.date_creation);
+                const staffReply = Boolean(!internal && opened && timestamp && timestamp >= opened && confirmedStaff(item));
+                if (staffReply && timestamp && (!firstPublicResponseAt || timestamp < firstPublicResponseAt)) firstPublicResponseAt = timestamp;
+                const unattributed = !internal && !staffReply && !requesters.includes(actor(item.users_id));
+                if (unattributed) warn('Unattributed public follow-ups');
+                event('follow-up', item, internal ? 'INTERNAL_NOTE' : 'COMMENT', plain(item.content), actor(item.users_id), timestamp,
+                    { staffReply, unattributed });
+                linkedDocuments('ITILFollowup', item.id, internal);
+            }
+            for (const item of tasks.get(sourceId) ?? []) {
+                const internal = item.is_private !== 0;
+                event('task', item, internal ? 'INTERNAL_NOTE' : 'COMMENT', `GLPI task\n${plain(item.content)}`.trim(), actor(item.users_id),
+                    date(item.date, item.date_creation));
+                linkedDocuments('TicketTask', item.id, internal);
+            }
+            const solutionsForTicket = solutions.get(sourceId) ?? [];
+            // GLPI 11 solutions are waiting (2), accepted (3) or refused (4). A closure alone has no known resolver.
+            const final = row.status === 5 || row.status === 6;
+            const matches = final && opened && resolvedAt && resolvedAt >= opened
+                ? solutionsForTicket.filter(item => date(item.date_creation)?.getTime() === resolvedAt.getTime()) : [];
+            const solution = matches.length === 1 && [2, 3].includes(number(matches[0].status))
+                && confirmedStaff(matches[0]) ? matches[0] : undefined;
+            if (final && !row.is_deleted && !solution) warn('Resolved or closed tickets without a verified resolver');
+            for (const item of solutionsForTicket) {
+                event('solution', item, 'INTERNAL_NOTE', `GLPI solution\n${plain(item.content)}`.trim(), actor(item.users_id), date(item.date_creation),
+                    { confirmedResolution: item === solution });
+                linkedDocuments('ITILSolution', item.id, true);
+            }
+            for (const item of logs.get(sourceId) ?? []) {
+                event('change log', item, 'INTERNAL_NOTE', [
+                    `GLPI change #${item.id} · ${text(item.user_name) || 'Unknown actor'}`,
+                    `Field #${item.id_search_option ?? 0} · Action #${item.linked_action ?? 0}`,
+                    [plain(item.old_value), plain(item.new_value)].join(' → '),
+                ].join('\n'), historyUser(), date(item.date_mod));
+            }
+            for (const item of validations.get(sourceId) ?? []) {
+                event('approval request', item, 'INTERNAL_NOTE', `GLPI approval request\n${plain(item.comment_submission)}`.trim(),
+                    actor(item.users_id), date(item.submission_date));
+                if (date(item.validation_date) || text(item.comment_validation)) {
+                    event('approval response', item, 'INTERNAL_NOTE', `GLPI approval response (status ${item.status ?? '?'})\n${plain(item.comment_validation)}`.trim(),
+                        actor(item.users_id_validate), date(item.validation_date));
+                }
+                linkedDocuments('TicketValidation', item.id, true);
+            }
+            for (const item of [...linksFrom.get(sourceId) ?? [], ...linksTo.get(sourceId) ?? []]) {
+                const other = number(item.tickets_id_1) === sourceId ? item.tickets_id_2 : item.tickets_id_1;
+                event('ticket link', item, 'INTERNAL_NOTE', `Linked ticket: ${ticketKey(number(other))} (GLPI link type ${item.link})`, historyUser(), undefined);
+            }
+            for (const { table, label, entries } of relations) {
+                for (const item of entries.get(sourceId) ?? []) {
+                    const details = Object.entries(item).filter(([field, value]) => field !== 'id' && field !== 'tickets_id'
+                        && value !== null && value !== undefined).map(([field, value]) => `${field.replaceAll('_', ' ')}: ${value instanceof Date
+                        ? date(value)?.toISOString() ?? '' : plain(String(value))}`);
+                    event(table, item, 'INTERNAL_NOTE', [`GLPI ${label} #${item.id}`, ...details].join('\n'),
+                        historyUser(), date(item.date_answered, item.date_begin, item.begin_date));
+                }
+            }
+            linkedDocuments('Ticket', sourceId, false);
+            for (const document of directDocuments.get(sourceId) ?? []) {
+                if (!attachments.has(document.id)) attach(document.id, undefined, true);
+            }
+            if (attachments.size) {
+                event('source documents', { id: sourceId }, 'INTERNAL_NOTE', ['GLPI document references',
+                    ...[...attachments.values()].map(document => `#${document.sourceId} · ${document.filename}`)].join('\n'),
+                historyUser(), createdAt);
+            }
+
+            const assignments = [...technicians].map(userId => ({
+                id: id('assignment', `${sourceId}/${userId}`), ticketId, userId, assignedById: historyUser(),
+                assignedAt: date(row.takeintoaccountdate) ?? createdAt,
+            }));
+            const watchers = [...new Set([...requesters.slice(1), ...seenActors(3)])].filter(userId => userId !== requesterId).map(userId => ({
+                id: id('watcher', `${sourceId}/${userId}`), ticketId, userId,
+            }));
+            return {
+                sourceId, timeline, assignments, watchers, documents: [...attachments.values()],
+                data: {
+                    id: ticketId, key: ticketKey(sourceId), title, description: plain(row.content) || null,
+                    status: row.is_deleted ? 'WITHDRAWN' : statuses[number(row.status)] ?? 'NEW',
+                    priority: priorities[number(row.priority)] ?? 'NORMAL', severity: severities[number(row.impact)] ?? null,
+                    queueId: queue(entity), categoryId: category(entity, number(row.itilcategories_id)), requesterId,
+                    createdAt, updatedAt: date(row.date_mod) ?? createdAt,
+                    dueAt: date(row.time_to_resolve, row.internal_time_to_resolve),
+                    firstPublicResponseAt, resolvedAt, closedAt: date(row.closedate), firstAssignedAt: date(row.takeintoaccountdate),
+                } satisfies Omit<Prisma.TicketCreateManyInput, 'resolvedTemplateId' | 'resolvedTemplateVersion' | 'formSchemaSnapshot'>,
+            };
         });
-        const requesters = [...new Set(seenActors(1))];
-        const requesterId = requesters[0] ?? historyUser();
-        if (!requesters.length) warn('Tickets without a requester assigned to the history account');
-        if (requesters.length > 1) warn('Tickets with additional requesters recorded as watchers');
-        if (createdAt === epoch) warn('Tickets without a source timestamp (recorded as 1970-01-01 UTC)');
-        if (!text(row.name)) warn('Tickets with generated titles');
-        if (!statuses[number(row.status)] && !row.is_deleted) warn('Tickets with unknown status (set to New)');
-        if (!priorities[number(row.priority)]) warn('Tickets without a recognized priority (set to Normal)');
-
-        function event(kind: string, value: SourceRow, type: TimelineEventType, content: string, authorId: string,
-            timestamp: Date | undefined, extra?: Prisma.InputJsonObject) {
-            timeline.push({
-                id: id('event', `${sourceId}/${kind}/${value.id}`), ticketId, userId: authorId, type, content,
-                createdAt: timestamp ?? createdAt, metadata: { ...metadata(value, extra), source: 'glpi', recordType: kind },
-            });
-        }
-
-        function attach(documentId: number, link: SourceRow | undefined, isInternal: boolean) {
-            const document = documents.get(documentId);
-            const previous = attachments.get(documentId);
-            const internal = isInternal || Boolean(previous?.isInternal) || Boolean(row.is_deleted);
-            attachments.set(documentId, {
-                id: id('attachment', `${sourceId}/${documentId}`), sourceId: documentId,
-                filename: text(document?.filename) || text(document?.name) || `GLPI document #${documentId}`,
-                relativePath: text(document?.filepath), mime: text(document?.mime).toLowerCase(), sha1: text(document?.sha1sum),
-                isInternal: internal, isUnavailable: !document || Boolean(document.is_deleted || document.is_blacklisted),
-                uploaderId: actor(link?.users_id || document?.users_id), createdAt: date(link?.date, link?.date_creation, document?.date_creation) ?? createdAt,
-            });
-        }
-
-        function linkedDocuments(type: string, itemId: number, internal: boolean) {
-            for (const link of documentLinks.get(`${type}/${itemId}`) ?? []) attach(number(link.documents_id), link, internal);
-        }
-
-        const creatorId = number(row.users_id_recipient) > 0 ? actor(row.users_id_recipient) : requesterId;
-        event('created', { id: sourceId }, 'CREATED', `Imported GLPI ticket #${sourceId}`, creatorId, createdAt);
-        event('ticket details', row, 'INTERNAL_NOTE', [
-            `GLPI ticket #${sourceId}`,
-            `Source status: ${row.status ?? 'unknown'}. Priority: ${row.priority ?? 'unknown'}. Urgency: ${row.urgency ?? 'unknown'}. Impact: ${row.impact ?? 'unknown'}.`,
-            `Source entity #${entity}. Category #${number(row.itilcategories_id)}. Request type #${number(row.requesttypes_id)}.`,
-            ...ticketUsers.map(entry => `Participant: GLPI user #${entry.users_id ?? 0}, type ${entry.type ?? 0}${text(entry.alternative_email) ? `, email ${text(entry.alternative_email)}` : ''}.`),
-        ].join('\n'), historyUser(), createdAt);
-        for (const item of followups.get(sourceId) ?? []) {
-            const internal = item.is_private !== 0;
-            event('follow-up', item, internal ? 'INTERNAL_NOTE' : 'COMMENT', plain(item.content), actor(item.users_id), date(item.date, item.date_creation));
-            linkedDocuments('ITILFollowup', item.id, internal);
-        }
-        for (const item of tasks.get(sourceId) ?? []) {
-            const internal = item.is_private !== 0;
-            event('task', item, internal ? 'INTERNAL_NOTE' : 'COMMENT', `GLPI task\n${plain(item.content)}`.trim(), actor(item.users_id),
-                date(item.date, item.date_creation));
-            linkedDocuments('TicketTask', item.id, internal);
-        }
-        for (const item of solutions.get(sourceId) ?? []) {
-            event('solution', item, 'INTERNAL_NOTE', `GLPI solution\n${plain(item.content)}`.trim(), actor(item.users_id), date(item.date_creation));
-            linkedDocuments('ITILSolution', item.id, true);
-        }
-        for (const item of logs.get(sourceId) ?? []) {
-            event('change log', item, 'INTERNAL_NOTE', [
-                `GLPI change #${item.id} · ${text(item.user_name) || 'Unknown actor'}`,
-                `Field #${item.id_search_option ?? 0} · Action #${item.linked_action ?? 0}`,
-                [plain(item.old_value), plain(item.new_value)].join(' → '),
-            ].join('\n'), historyUser(), date(item.date_mod));
-        }
-        for (const item of validations.get(sourceId) ?? []) {
-            event('approval request', item, 'INTERNAL_NOTE', `GLPI approval request\n${plain(item.comment_submission)}`.trim(),
-                actor(item.users_id), date(item.submission_date));
-            if (date(item.validation_date) || text(item.comment_validation)) {
-                event('approval response', item, 'INTERNAL_NOTE', `GLPI approval response (status ${item.status ?? '?'})\n${plain(item.comment_validation)}`.trim(),
-                    actor(item.users_id_validate), date(item.validation_date));
-            }
-            linkedDocuments('TicketValidation', item.id, true);
-        }
-        for (const item of [...linksFrom.get(sourceId) ?? [], ...linksTo.get(sourceId) ?? []]) {
-            const other = number(item.tickets_id_1) === sourceId ? item.tickets_id_2 : item.tickets_id_1;
-            event('ticket link', item, 'INTERNAL_NOTE', `Linked ticket: ${ticketKey(number(other))} (GLPI link type ${item.link})`, historyUser(), undefined);
-        }
-        for (const { table, label, entries } of relations) {
-            for (const item of entries.get(sourceId) ?? []) {
-                const details = Object.entries(item).filter(([field, value]) => field !== 'id' && field !== 'tickets_id'
-                    && value !== null && value !== undefined).map(([field, value]) => `${field.replaceAll('_', ' ')}: ${value instanceof Date
-                    ? date(value)?.toISOString() ?? '' : plain(String(value))}`);
-                event(table, item, 'INTERNAL_NOTE', [`GLPI ${label} #${item.id}`, ...details].join('\n'),
-                    historyUser(), date(item.date_answered, item.date_begin, item.begin_date));
-            }
-        }
-        linkedDocuments('Ticket', sourceId, false);
-        for (const document of directDocuments.get(sourceId) ?? []) {
-            if (!attachments.has(document.id)) attach(document.id, undefined, true);
-        }
-        if (attachments.size) {
-            event('source documents', { id: sourceId }, 'INTERNAL_NOTE', ['GLPI document references',
-                ...[...attachments.values()].map(document => `#${document.sourceId} · ${document.filename}`)].join('\n'),
-            historyUser(), createdAt);
-        }
-
-        const assignments = [...new Set(seenActors(2))].map(userId => ({
-            id: id('assignment', `${sourceId}/${userId}`), ticketId, userId, assignedById: historyUser(),
-            assignedAt: date(row.takeintoaccountdate) ?? createdAt,
-        }));
-        const watchers = [...new Set([...requesters.slice(1), ...seenActors(3)])].filter(userId => userId !== requesterId).map(userId => ({
-            id: id('watcher', `${sourceId}/${userId}`), ticketId, userId,
-        }));
-        return {
-            sourceId, timeline, assignments, watchers, documents: [...attachments.values()],
-            data: {
-                id: ticketId, key: ticketKey(sourceId), title, description: plain(row.content) || null,
-                status: row.is_deleted ? 'WITHDRAWN' : statuses[number(row.status)] ?? 'NEW',
-                priority: priorities[number(row.priority)] ?? 'NORMAL', severity: severities[number(row.impact)] ?? null,
-                queueId: queue(entity), categoryId: category(entity, number(row.itilcategories_id)), requesterId,
-                createdAt, updatedAt: date(row.date_mod) ?? createdAt,
-                dueAt: date(row.time_to_resolve, row.internal_time_to_resolve),
-                resolvedAt: date(row.solvedate), closedAt: date(row.closedate), firstAssignedAt: date(row.takeintoaccountdate),
-            } satisfies Omit<Prisma.TicketCreateManyInput, 'resolvedTemplateId' | 'resolvedTemplateVersion' | 'formSchemaSnapshot'>,
-        };
-    });
+    }
 
     const translations = by(rows('knowbaseitemtranslations'), 'knowbaseitems_id');
     const articleCategories = by(rows('knowbaseitems_knowbaseitemcategories'), 'knowbaseitems_id');
@@ -363,9 +391,20 @@ export function buildMigration(data: SourceData, source: string, destinationEmai
         };
     });
 
-    return { users: [...users.values()], groups, groupMembers, queues: [...queues.values()], categories: [...categories.values()],
-        tickets, collections: [...collections.values()], articles, warnings: counts, identities };
+    function finishPreview() {
+        preview = false;
+        return { users: [...users.values()], groups, groupMembers, queues: [...queues.values()], categories: [...categories.values()],
+            collections: [...collections.values()], articles, warnings: counts, identities };
+    }
+    return { mapTickets, finishPreview };
 }
 
-export type Migration = ReturnType<typeof buildMigration>;
-export type MigrationTicket = Migration['tickets'][number];
+export function buildMigration(data: SourceData, source: string, destinationEmails: ReadonlyMap<string, string>) {
+    const mapper = createMigrationMapper(data, source, destinationEmails);
+    const tickets = mapper.mapTickets(data);
+    return { ...mapper.finishPreview(), tickets };
+}
+
+export type Migration = ReturnType<ReturnType<typeof createMigrationMapper>['finishPreview']>;
+export type MigrationTicket = ReturnType<typeof buildMigration>['tickets'][number];
+export type TicketPages = () => AsyncIterable<MigrationTicket[]>;

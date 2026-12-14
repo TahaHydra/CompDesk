@@ -59,6 +59,55 @@ async function select(connection: Connection, sql: string, values: number[] = []
     return rows;
 }
 
+const references = new Set<SourceTable>(['users', 'useremails', 'usertitles', 'entities', 'itilcategories', 'groups',
+    'groups_users', 'knowbaseitems', 'knowbaseitemtranslations', 'knowbaseitemcategories', 'knowbaseitems_knowbaseitemcategories']);
+const attachmentParents = [
+    ['Ticket', 'tickets'], ['ITILFollowup', 'itilfollowups'], ['TicketTask', 'tickettasks'],
+    ['ITILSolution', 'itilsolutions'], ['TicketValidation', 'ticketvalidations'],
+] as const;
+
+// Re-read the same consistent snapshot after confirmation. Only one ticket page and its history live in memory.
+async function* ticketPages(connection: Connection, queries: Map<SourceTable, string>) {
+    let after = -1;
+    for (;;) {
+        const tickets = await select(connection, queries.get('tickets') + ' WHERE id > ? ORDER BY id LIMIT 100', [after]);
+        if (!tickets.length) return;
+        after = tickets[tickets.length - 1].id;
+        const range = [tickets[0].id, after];
+        const page: SourceData = new Map([['tickets', tickets]]);
+        for (const [label, query] of queries) {
+            if (references.has(label) || ['tickets', 'documents', 'documents_items'].includes(label)) continue;
+            const both = label === 'tickets_tickets';
+            const condition = both ? 'tickets_id_1 BETWEEN ? AND ? OR tickets_id_2 BETWEEN ? AND ?'
+                : ticketsOnly.has(label) ? "itemtype = 'Ticket' AND items_id BETWEEN ? AND ?" : 'tickets_id BETWEEN ? AND ?';
+            page.set(label, await select(connection, query + ' WHERE ' + condition + ' ORDER BY id', both ? [...range, ...range] : range));
+        }
+
+        const links: SourceRow[] = [];
+        async function byIds(table: 'documents_items' | 'documents', filter: string, ids: number[]) {
+            const result: SourceRow[] = [];
+            for (let i = 0; i < ids.length; i += pageSize) {
+                const batch = ids.slice(i, i + pageSize);
+                const placeholders = batch.map(() => '?').join(',');
+                const rows = await select(connection, queries.get(table) + ' WHERE ' + filter + ' IN (' + placeholders + ') ORDER BY id', batch);
+                result.push(...rows);
+            }
+            return result;
+        }
+        for (const [type, table] of attachmentParents) {
+            const parents = page.get(table) ?? [];
+            const matches = await byIds('documents_items', "itemtype = '" + type + "' AND items_id", parents.map(row => row.id));
+            for (const match of matches) links.push(match);
+        }
+        page.set('documents_items', links.sort((a, b) => a.id - b.id));
+        const direct = await select(connection, queries.get('documents') + ' WHERE tickets_id BETWEEN ? AND ? ORDER BY id', range);
+        const ids = new Set(links.map(row => Number(row.documents_id)).filter(Number.isSafeInteger));
+        for (const row of direct) ids.delete(row.id);
+        page.set('documents', direct.concat(await byIds('documents', 'id', [...ids])));
+        yield page;
+    }
+}
+
 export async function readGlpi(options: ConnectionOptions, progress: (message: string) => void) {
     const connection = await createConnection({ ...options, multipleStatements: false, timezone: 'Z',
         charset: 'utf8mb4', connectTimeout: 10_000 });
@@ -86,6 +135,7 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
             available.get(name)?.add(String(column.column_name));
         }
 
+        const queries = new Map<SourceTable, string>();
         const data: SourceData = new Map();
         const warnings: string[] = [];
         if (!identity) warnings.push('GLPI has no installation identifier. Retries must use the exact same database snapshot.');
@@ -100,32 +150,38 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
             const selected = ['id', ...projection.split(' ')];
             const missing = selected.filter(column => !actual.has(column));
             const requiredForPrivacy = ['itemtype', 'items_id', 'tickets_id', 'documents_id', 'is_private'];
+            if (label === 'tickets_tickets' && missing.length) {
+                warnings.push('Skipped ticket links with an incomplete schema.');
+                continue;
+            }
             if (missing.some(column => requiredForPrivacy.includes(column))) {
                 throw new Error(`Cannot safely map ${table}. Missing ${missing.join(', ')}.`);
             }
             if (missing.length) warnings.push(`${table} lacks ${missing.join(', ')}. Missing values use the documented defaults.`);
+            const query = 'SELECT ' + selected.map(column => actual.has(column)
+                ? quote(column) : 'NULL AS ' + quote(column)).join(', ') + ' FROM ' + quote(table);
+            queries.set(label, query);
+            // Older installations without a UUID used a full ordered hash. Stream it in its original order.
+            if (identity && !references.has(label)) continue;
+            if (!identity) fingerprint.update(label + '\n');
             const filter = ticketsOnly.has(label) ? "AND itemtype = 'Ticket'"
                 : label === 'documents_items' ? `AND itemtype IN (${documentTypes})` : '';
             const rows: SourceRow[] = [];
             let after = -1;
             for (;;) {
-                const batch = await select(connection, `SELECT ${selected.map(column => actual.has(column)
-                    ? quote(column) : `NULL AS ${quote(column)}`).join(', ')}
-                    FROM ${quote(table)} WHERE id > ? ${filter} ORDER BY id LIMIT ${pageSize}`, [after]);
-                rows.push(...batch);
+                const batch = await select(connection, query + ' WHERE id > ? ' + filter + ' ORDER BY id LIMIT ' + pageSize, [after]);
+                if (!identity) for (const row of batch) fingerprint.update(JSON.stringify(row) + '\n');
+                if (references.has(label)) rows.push(...batch);
                 if (batch.length < pageSize) break;
                 after = batch[batch.length - 1].id;
             }
-            data.set(label, rows);
-            if (!identity) {
-                fingerprint.update(`${label}\n`);
-                for (const row of rows) fingerprint.update(`${JSON.stringify(row)}\n`);
-            }
+            if (references.has(label)) data.set(label, rows);
             if (rows.length && progressLabels[label]) progress(`Loaded ${progressLabels[label]} (${rows.length.toLocaleString()}).`);
         }
-        await connection.rollback();
-        return { version, data, warnings, fingerprint: fingerprint.digest('hex') };
-    } finally {
+        return { version, data, warnings, fingerprint: fingerprint.digest('hex'),
+            pages: () => ticketPages(connection, queries), close: () => connection.end() };
+    } catch (error) {
         await connection.end();
+        throw error;
     }
 }

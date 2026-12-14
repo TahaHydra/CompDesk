@@ -1,4 +1,4 @@
-import { resolutionSlaBreached } from '@/lib/sla-deadline';
+import { hasUncertainImportedResponse, resolutionSlaBreached } from '@/lib/sla-deadline';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -91,6 +91,7 @@ export async function GET(
             }] as const;
         }));
 
+        const uncertainResponse = !ticket.firstPublicResponseAt && hasUncertainImportedResponse(ticket.timeline);
         // Filter internal notes and historical form fields for the requesting role.
         if (session.user.role === 'USER') {
             ticket.timeline = ticket.timeline.filter((event) => event.type !== 'INTERNAL_NOTE');
@@ -147,7 +148,7 @@ export async function GET(
             slaInfo = {
                 firstResponseMinutes: sla.firstResponseMinutes,
                 resolutionMinutes: sla.resolutionMinutes,
-                firstResponseBreached: !ticket.firstPublicResponseAt && minutesSinceCreation > sla.firstResponseMinutes,
+                firstResponseBreached: !ticket.firstPublicResponseAt && !uncertainResponse && minutesSinceCreation > sla.firstResponseMinutes,
                 resolutionBreached: resolutionSlaBreached(ticket, sla.resolutionMinutes, now.getTime()),
                 dueAt: ticket.dueAt,
             };

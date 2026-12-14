@@ -90,3 +90,10 @@ ci-e2e-artifacts/
 
 # Release handouts generated for the website team (shared as zip files, not versioned)
 /handout/
+
+# Private migration reports and local connection settings
+/glpi-*.json
+/glpi-*.env
+/.env.glpi*
+/AGENTS.md
+/.agents/

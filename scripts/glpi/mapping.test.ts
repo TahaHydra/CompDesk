@@ -1,9 +1,66 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildMigration } from './mapping';
+import { hasUncertainImportedResponse } from '../../src/lib/sla-deadline';
 import type { SourceRow, SourceTable } from './source';
 
 const created = new Date('2024-06-07T10:00:00Z');
+
+test('only dated public follow-ups by a known assigned non-requester establish a staff response', () => {
+    const data = fixture();
+    const reply = new Date(+created + 25 * 60000);
+    data.get('tickets_users')!.push({ id: 8, tickets_id: 70, type: 2, users_id: 3 });
+    const base = { items_id: 70, is_private: 0, date: created };
+    data.get('itilfollowups')!.push(
+        { ...base, id: 10, users_id: 3 }, // secondary requester, also assigned
+        { ...base, id: 11, users_id: 2, date: new Date(+created - 1) },
+        { ...base, id: 12, users_id: 2, date: null },
+        { ...base, id: 13, users_id: 4 },
+        { ...base, id: 14, users_id: 99 },
+    );
+    data.set('tickettasks', [{ ...base, tickets_id: 70, id: 11, users_id: 2 }]);
+    const ticket = () => buildMigration(data, 'office', new Map()).tickets[0];
+    assert.equal(ticket().data.firstPublicResponseAt, undefined);
+    assert.ok(hasUncertainImportedResponse(ticket().timeline));
+    data.get('itilfollowups')!.push(
+        { ...base, id: 15, users_id: 2, date: new Date(+reply + 500) },
+        { ...base, id: 16, users_id: 2, date: reply },
+    );
+    assert.equal(ticket().data.firstPublicResponseAt, reply);
+    assert.equal(hasUncertainImportedResponse([{ type: 'COMMENT', metadata: {} }]), false);
+    assert.equal(hasUncertainImportedResponse(buildMigration(fixture(), 'office', new Map()).tickets[0].timeline), false);
+});
+
+test('a solution stays private and only a unique final, non-refused match gives resolution credit', () => {
+    const data = fixture();
+    const ticket = data.get('tickets')![0];
+    const solved = new Date(+created + 60000);
+    Object.assign(ticket, { status: 5, solvedate: solved });
+    const solution = { id: 8, items_id: 70, users_id: 2, date_creation: solved, status: 3 };
+    data.set('itilsolutions', [solution]);
+    const confirmed = () => buildMigration(data, 'office', new Map()).tickets[0].timeline.filter(event => {
+        const meta = event.metadata as { recordType: string; glpi: { confirmedResolution: boolean } };
+        if (meta.recordType !== 'solution') return false;
+        assert.equal(event.type, 'INTERNAL_NOTE');
+        return meta.glpi.confirmedResolution;
+    }).length;
+    assert.equal(confirmed(), 1);
+    solution.status = 4;
+    assert.equal(confirmed(), 0);
+    solution.status = 2;
+    ticket.status = 2;
+    assert.equal(confirmed(), 0);
+    ticket.status = 6;
+    assert.equal(confirmed(), 1);
+    solution.users_id = 1;
+    assert.equal(confirmed(), 0);
+    solution.users_id = 2;
+    ticket.solvedate = null;
+    assert.equal(confirmed(), 0);
+    ticket.solvedate = solved;
+    data.get('itilsolutions')!.push({ ...solution, id: 9 });
+    assert.equal(confirmed(), 0);
+});
 
 test('keeps supported GLPI profile languages and lets other accounts inherit the installation default', () => {
     const data = fixture();

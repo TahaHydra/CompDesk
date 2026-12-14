@@ -10,7 +10,7 @@ import { parseEnvFile } from '../orchestrator-core.mjs';
 import { resolveRuntimeEnvFiles } from '@/lib/runtime-paths';
 import { verifyFileRoots } from './files';
 import { applyMigration, inspectDestination, previewMigration, verifySourceBinding, type AttachmentIssue } from './destination';
-import { buildMigration } from './mapping';
+import { createMigrationMapper } from './mapping';
 import { readGlpi } from './source';
 
 const help = `GLPI 11 → CompDesk
@@ -100,6 +100,7 @@ async function main() {
     } });
     const ui = terminal ? createInterface({ input: stdin, output, terminal }) : undefined;
     const db = new PrismaClient();
+    let snapshot: Awaited<ReturnType<typeof readGlpi>> | undefined;
     const interrupt = new AbortController();
     const confirmInterrupt = () => { process.exitCode = 130; interrupt.abort(); ui?.close(); };
     ui?.on('SIGINT', confirmInterrupt);
@@ -160,17 +161,24 @@ async function main() {
         console.log('\nChecking the CompDesk destination and reading the GLPI snapshot.');
         const target = await inspectDestination(db, source);
         const progress = (message: string) => console.log(`  ${message}`);
-        const snapshot = await readGlpi(mysql, progress);
+        snapshot = await readGlpi(mysql, progress);
         verifySourceBinding(target, snapshot.fingerprint);
-        const plan = buildMigration(snapshot.data, source, target.emails);
-        const preview = await previewMigration(plan, target, files, progress);
+        const mapper = createMigrationMapper(snapshot.data, source, target.emails);
+        const sourcePages = snapshot.pages;
+        async function* pages() {
+            for await (const batch of sourcePages()) yield mapper.mapTickets(batch);
+        }
+        const preview = await previewMigration(db, pages, target, files, progress);
+        const plan = mapper.finishPreview();
+        const newUsers = plan.users.filter(user => user.id && !target.userIds.has(user.id)).length;
         const summary = {
             source, glpiVersion: snapshot.version,
-            newUsers: preview.newUsers, existingUsers: plan.users.length - preview.newUsers,
-            newTickets: plan.tickets.length - preview.existingTickets, existingTickets: preview.existingTickets,
+            newUsers, existingUsers: plan.users.length - newUsers,
+            newTickets: preview.totalTickets - preview.existingTickets, existingTickets: preview.existingTickets,
             departments: plan.queues.length, categories: plan.categories.length,
             groups: plan.groups.length, knowledgeArticles: plan.articles.length,
-            historyEntries: plan.tickets.reduce((total, ticket) => total + ticket.timeline.length, 0),
+            historyEntries: preview.historyEntries,
+            initialMemberships: target.binding ? 0 : plan.groupMembers.length,
             attachmentsReady: preview.hashes.size, attachmentsNeedingAttention: preview.issues.length,
             attachmentBytes: preview.attachmentBytes,
             warnings: plan.warnings, schemaWarnings: snapshot.warnings,
@@ -178,6 +186,7 @@ async function main() {
         console.log(`\nMigration preview for ${target.target.replace(/[\x00-\x1f\x7f]/g, '')} · GLPI ${snapshot.version}\n`);
         for (const [label, count] of Object.entries({
             'New users (disabled pending review)': summary.newUsers, 'Previously imported users': summary.existingUsers,
+            'Initial group memberships': summary.initialMemberships,
             'New tickets': summary.newTickets, 'Previously imported tickets': summary.existingTickets,
             'Departments': summary.departments, 'Categories': summary.categories, 'Groups': summary.groups,
             'Knowledge articles (drafts)': summary.knowledgeArticles, 'Source timeline entries': summary.historyEntries,
@@ -186,6 +195,7 @@ async function main() {
         })) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
         for (const [label, count] of Object.entries(plan.warnings)) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
         for (const warning of snapshot.warnings) console.log(`  ${warning}`);
+        if (target.binding) console.log('  Retry with existing source label. Group memberships and removals will be preserved.');
         printIssues(preview.issues);
 
         const apply = !interrupt.signal.aborted && !values['dry-run'] && (values.yes || (ui
@@ -194,13 +204,13 @@ async function main() {
         ui?.close();
         const identityReview = plan.identities;
         if (apply) {
-            const result = await applyMigration(db, plan, target, files, preview, { label: source, fingerprint: snapshot.fingerprint }, progress);
+            const result = await applyMigration(db, plan, pages, target, files, preview, { label: source, fingerprint: snapshot.fingerprint }, progress);
             console.log(`\nImported ${result.createdTickets.toLocaleString()} tickets and ${result.copiedAttachments.toLocaleString()} files.`);
             if (result.issues.length > preview.issues.length) printIssues(result.issues.slice(preview.issues.length));
             if (report) await writeFile(report, JSON.stringify({ ...summary, mode: 'import', ...result, identityReview }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
             console.log('Review a few tickets and their private history in CompDesk. Enable accounts and set their roles after checking their identities.');
             if (result.issues.length) {
-                console.log(`${result.issues.length} attachments still need attention. Correct their source files and rerun using the same label.`);
+                console.log(`${result.issues.length} attachments still need attention. Review the report and your backups before retrying with the same label.`);
                 process.exitCode = 2;
             }
         } else {
@@ -210,7 +220,7 @@ async function main() {
         if (report) console.log('Migration report saved.');
     } finally {
         ui?.close();
-        await db.$disconnect();
+        await Promise.all([snapshot?.close(), db.$disconnect()]);
     }
 }
 

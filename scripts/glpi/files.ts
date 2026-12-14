@@ -31,12 +31,21 @@ function missing(error: unknown) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
-export async function storedGlpiFileState(reference: string, ticketId: string, size: number) {
+export async function storedGlpiFileState(reference: string, ticketId: string, size: number, sha256: string | null) {
     const file = resolveStoredAttachmentPath(reference, ticketId);
-    if (!file) return 'unavailable';
+    if (!file || !sha256 || !reference.startsWith('private/')) return 'unavailable';
     try {
         const info = await lstat(file);
-        return info.isFile() && info.size === size ? 'present' : 'unavailable';
+        if (!info.isFile() || !isWithin(await realpath(attachmentStorageRoot()), await realpath(file))) return 'unavailable';
+        if (info.size !== size) return 'corrupt';
+        const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+        try {
+            const hash = createHash('sha256');
+            for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
+            return hash.digest('hex') === sha256 ? 'present' : 'corrupt';
+        } finally {
+            await handle.close();
+        }
     } catch (error) {
         return missing(error) ? 'missing' : 'unavailable';
     }

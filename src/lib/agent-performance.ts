@@ -102,7 +102,8 @@ export async function performanceReport(userId: string, role: Role, report: Perf
 function publicReply(alias: 'event' | 'previous') {
     const row = alias === 'event' ? Prisma.sql`event` : Prisma.sql`previous`;
     return Prisma.sql`${row}.type = 'COMMENT' AND ${row}.deleted_at IS NULL
-        AND (${row}.metadata->>'source' IS DISTINCT FROM 'glpi' OR ${row}.metadata->>'recordType' = 'follow-up')`;
+        AND (${row}.metadata->>'source' IS DISTINCT FROM 'glpi'
+            OR (${row}.metadata->>'recordType' = 'follow-up' AND ${row}.metadata->'glpi'->>'staffReply' = 'true'))`;
 }
 
 export function performanceSql(scope: PerformanceScope, start: Date, now: Date) {
@@ -156,9 +157,14 @@ export function performanceSql(scope: PerformanceScope, start: Date, now: Date) 
                     THEN EXTRACT(EPOCH FROM COALESCE(t.resolved_at, t.closed_at) - t.created_at)::double precision END
             FROM scoped t CROSS JOIN LATERAL (
                 SELECT e.user_id FROM timeline_events e
-                WHERE e.ticket_id = t.id AND e.type = 'STATUS_CHANGE' AND e.deleted_at IS NULL
-                  AND e.metadata->>'to' = CASE WHEN t.resolved_at IS NULL THEN 'CLOSED' ELSE 'RESOLVED' END
-                ORDER BY e.created_at DESC, e.id DESC LIMIT 1
+                WHERE e.ticket_id = t.id AND e.deleted_at IS NULL AND (
+                    (e.type = 'STATUS_CHANGE'
+                      AND e.metadata->>'to' = CASE WHEN t.resolved_at IS NULL THEN 'CLOSED' ELSE 'RESOLVED' END)
+                    OR (e.type = 'INTERNAL_NOTE' AND e.created_at = t.resolved_at
+                      AND e.metadata->>'source' = 'glpi' AND e.metadata->>'recordType' = 'solution'
+                      AND e.metadata->'glpi'->>'confirmedResolution' = 'true')
+                )
+                ORDER BY (e.type = 'STATUS_CHANGE') DESC, e.created_at DESC, e.id DESC LIMIT 1
             ) resolver
             WHERE t.status IN ('RESOLVED','CLOSED') AND COALESCE(t.resolved_at, t.closed_at) BETWEEN ${from}::timestamp AND ${through}::timestamp
               AND ${actor(Prisma.sql`resolver.user_id`)}
