@@ -1,0 +1,303 @@
+import { PrismaClient, type Role } from '@prisma/client';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import bcrypt from 'bcryptjs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+// Runs the production build against its own database, beside the one the installer test fills.
+const PASSWORD = `E2e-${crypto.randomBytes(12).toString('base64url')}!7`;
+const people = {
+    superAdmin: { name: 'Sonia Super', email: 'super@example.test', role: 'SUPER_ADMIN' },
+    admin: { name: 'Adam Admin', email: 'admin@example.test', role: 'ADMIN' },
+    requester: { name: 'Rosa Requester', email: 'requester@example.test', role: 'USER' },
+} as const satisfies Record<string, { name: string; email: string; role: Role }>;
+
+let application: ChildProcess;
+let origin: string;
+let output = '';
+let directory: string;
+let prisma: PrismaClient;
+let adminUrl: URL;
+let databaseName: string;
+const queues: Record<'it' | 'hr', string> = { it: '', hr: '' };
+
+const freePort = () => new Promise<number>((resolve, reject) => {
+    const server = net.createServer().once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+        const { port } = server.address() as net.AddressInfo;
+        server.close(() => resolve(port));
+    });
+});
+
+async function administerDatabase(statement: string) {
+    const client = new PrismaClient({ datasourceUrl: adminUrl.toString() });
+    try { await client.$executeRawUnsafe(statement); } finally { await client.$disconnect(); }
+}
+
+async function seed() {
+    const passwordHash = await bcrypt.hash(PASSWORD, 10);
+    for (const person of Object.values(people)) await prisma.user.create({ data: { ...person, passwordHash, preferredLanguage: 'en' } });
+    queues.it = (await prisma.queue.create({ data: { name: 'IT Support', isPublic: false } })).id;
+    queues.hr = (await prisma.queue.create({ data: { name: 'Human Resources', isPublic: false } })).id;
+    const requester = await prisma.user.findUniqueOrThrow({ where: { email: people.requester.email } });
+    await prisma.queueMember.create({ data: { queueId: queues.it, userId: requester.id, role: 'requester' } });
+    await prisma.category.createMany({
+        data: [
+            ...['Hardware', 'Network', 'Software'].map((name) => ({ name, queueId: queues.it })),
+            { name: 'Payroll', queueId: queues.hr },
+        ],
+    });
+}
+
+test.beforeAll(async () => {
+    test.skip(!process.env.E2E_DATABASE_URL, 'E2E_DATABASE_URL is required for the workspace tests.');
+    test.setTimeout(120_000);
+    adminUrl = new URL(process.env.E2E_DATABASE_URL!);
+    adminUrl.searchParams.delete('schema');
+    databaseName = `compdesk_workspace_${crypto.randomBytes(4).toString('hex')}`;
+    await administerDatabase(`CREATE DATABASE "${databaseName}"`);
+    const databaseUrl = new URL(adminUrl);
+    databaseUrl.pathname = `/${databaseName}`;
+    databaseUrl.searchParams.set('schema', 'public');
+
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'compdesk-playwright-workspace-'));
+    const port = await freePort();
+    origin = `http://127.0.0.1:${port}`;
+    const env = {
+        ...process.env,
+        NODE_ENV: 'production' as const,
+        DATABASE_URL: databaseUrl.toString(),
+        AUTH_URL: origin,
+        AUTH_TRUST_HOST: 'true',
+        AUTH_SECRET: crypto.randomBytes(32).toString('base64'),
+        APP_SETTINGS_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
+        ATTACHMENT_STORAGE_DIR: path.join(directory, 'attachments'),
+        COMPDESK_ENV_FILE: path.join(directory, 'compdesk.env'),
+        PORT: String(port),
+        HOSTNAME: '127.0.0.1',
+    };
+    execFileSync(process.execPath, [path.join('node_modules', 'prisma', 'build', 'index.js'), 'migrate', 'deploy'], { env, stdio: 'pipe' });
+    prisma = new PrismaClient({ datasourceUrl: databaseUrl.toString() });
+    await seed();
+
+    application = spawn(process.execPath, [path.join('.next', 'standalone', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    for (const stream of [application.stdout, application.stderr]) stream?.on('data', (chunk) => { output += chunk.toString(); });
+    await expect(async () => {
+        if (application.exitCode !== null) throw new Error(`The application exited early: ${output}`);
+        expect((await fetch(`${origin}/auth/signin`)).status).toBe(200);
+    }).toPass({ timeout: 30_000 });
+});
+
+test.afterAll(async () => {
+    if (application && application.exitCode === null) {
+        const exited = new Promise((resolve) => application.once('exit', resolve));
+        application.kill();
+        await exited;
+    }
+    await prisma?.$disconnect();
+    if (databaseName) await administerDatabase(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    if (directory) fs.rmSync(directory, { recursive: true, force: true });
+});
+
+const sessions = new Map<string, Awaited<ReturnType<BrowserContext['storageState']>>>();
+
+/** Opens the workspace as one person. The saved session is reused; the language is set for each test. */
+async function openAs(browser: Browser, person: keyof typeof people, language: 'en' | 'fr' = 'en', viewport = { width: 1280, height: 800 }): Promise<Page> {
+    const { email } = people[person];
+    await prisma.user.update({ where: { email }, data: { preferredLanguage: language, languageChosenAt: new Date() } });
+    const context = await browser.newContext({ baseURL: origin, viewport, storageState: sessions.get(person) });
+    const page = await context.newPage();
+    if (!sessions.has(person)) {
+        await signIn(page, email);
+        sessions.set(person, await context.storageState());
+    }
+    return page;
+}
+
+async function signIn(page: Page, email: string) {
+    await page.goto('/auth/signin');
+    await page.locator('#email').fill(email);
+    await page.locator('#password').fill(PASSWORD);
+    await page.locator('button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+/** Fails on the WCAG A and AA rules that can be checked automatically. */
+async function expectAccessible(page: Page) {
+    await page.evaluate(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'));
+    const violations = await page.evaluate(async () => {
+        const { axe } = window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: Array<{ id: string; nodes: Array<{ html: string }> }> }> } };
+        const result = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] });
+        return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.html.slice(0, 160)).join('\n    ')}`);
+    });
+    expect(violations).toEqual([]);
+}
+
+test('a language choice applies at once, survives a reload and follows the person to another browser', async ({ browser }) => {
+    const page = await openAs(browser, 'requester');
+    await page.goto('/profile');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await page.getByRole('button', { name: 'Français' }).click();
+    await page.getByRole('button', { name: 'Save preference' }).click();
+
+    const navigation = page.getByRole('complementary');
+    await expect(navigation.getByRole('link', { name: 'Tableau de bord' })).toBeVisible();
+    await expect(page.getByText('Langue de l’interface')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+    await page.reload();
+    await expect(navigation.getByRole('link', { name: 'Tableau de bord' })).toBeVisible();
+
+    const elsewhere = await browser.newContext({ baseURL: origin });
+    const second = await elsewhere.newPage();
+    await signIn(second, people.requester.email);
+    await expect(second.getByRole('complementary').getByRole('link', { name: 'Tableau de bord' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'English' }).click();
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).and(page.locator(':enabled')).click();
+    await expect(navigation.getByRole('link', { name: 'Dashboard' })).toBeVisible();
+});
+
+for (const { language, text } of [
+    { language: 'en', text: { heading: 'New Ticket', title: /^Title/, required: 'Title is required', submit: 'Submit Ticket', category: 'Category', priority: /^Priority/, levels: ['Low', 'Normal', 'High', 'Urgent'], chosen: 'High' } },
+    { language: 'fr', text: { heading: 'Nouveau ticket', title: /^Titre/, required: 'Le champ Titre est obligatoire', submit: 'Envoyer le ticket', category: 'Catégorie', priority: /^Priorité/, levels: ['Faible', 'Normale', 'Haute', 'Urgente'], chosen: 'Haute' } },
+] as const) {
+    test(`a requester submits the built-in form in ${language} from their only department`, async ({ browser }) => {
+        const page = await openAs(browser, 'requester', language);
+        await page.goto('/tickets/new');
+        await expect(page.getByRole('heading', { level: 1, name: text.heading })).toBeVisible();
+
+        // The only accessible department is chosen, and nothing of the other one is offered.
+        await expect(page.getByRole('combobox').first()).toHaveText('IT Support');
+        await page.getByRole('combobox', { name: text.category }).click();
+        await expect(page.getByRole('option')).toHaveText(['Hardware', 'Network', 'Software']);
+        await page.getByRole('option', { name: 'Network' }).click();
+
+        const title = page.getByRole('textbox', { name: text.title });
+        await expect(title).toBeVisible();
+        await page.getByRole('button', { name: text.submit }).click();
+        await expect(page.getByText(text.required)).toBeVisible();
+
+        const subject = `Wi-Fi ${language} ${Date.now()}`;
+        await title.fill(subject);
+        const priority = page.getByRole('combobox', { name: text.priority });
+        await priority.click();
+        await expect(page.getByRole('option')).toHaveText([...text.levels]);
+        await page.getByRole('option', { name: text.chosen }).click();
+        await expectAccessible(page);
+        for (const editor of await page.locator('[contenteditable="true"], textarea').all()) await editor.fill('No signal on the second floor.');
+        await page.getByRole('button', { name: text.submit }).click();
+        await page.waitForURL(/\/tickets\/(?!new)/);
+        await expect(page.getByText(text.chosen, { exact: true }).first()).toBeVisible();
+
+        // The interface language never reaches the stored values.
+        expect(await prisma.ticket.findFirstOrThrow({ where: { title: subject } })).toMatchObject({ priority: 'HIGH', queueId: queues.it });
+    });
+}
+
+test('each role only reaches its own administration, in the interface and the API', async ({ browser }) => {
+    const requester = await openAs(browser, 'requester');
+    for (const route of ['/admin/settings', '/admin/categories', '/admin/users']) {
+        await requester.goto(route);
+        await expect(requester).not.toHaveURL(new RegExp(route));
+    }
+    const category = await prisma.category.findFirstOrThrow({ where: { name: 'Payroll' } });
+    const archive = { data: { action: 'archive', ids: [category.id] }, headers: { Origin: origin } };
+    const copy = { data: { categoryIds: [category.id], queueIds: [queues.it] }, headers: { Origin: origin } };
+    const ticket = (queueId: string, categoryId: string) => ({ data: { title: 'Salary question', description: 'Please check my payslip.', priority: 'NORMAL', queueId, categoryId }, headers: { Origin: origin } });
+    expect((await requester.request.post('/api/tickets', ticket(queues.hr, category.id))).status()).toBe(403);
+    const own = await prisma.category.findFirstOrThrow({ where: { name: 'Software' } });
+    const accepted = await requester.request.post('/api/tickets', ticket(queues.it, own.id));
+    expect(accepted.status(), await accepted.text()).toBe(201);
+    expect(await (await requester.request.get('/api/categories')).text()).not.toContain('Payroll');
+
+    const admin = await openAs(browser, 'admin');
+    await admin.goto('/admin/settings');
+    await expect(admin).not.toHaveURL(/admin\/settings/);
+    for (const page of [requester, admin]) {
+        expect((await page.request.post('/api/categories/bulk', archive)).status()).toBe(403);
+        expect((await page.request.post('/api/categories/copy', copy)).status()).toBe(403);
+        expect((await page.request.get('/api/settings/mail')).status()).toBe(403);
+    }
+    expect(await prisma.category.count({ where: { name: 'Payroll', isActive: true } })).toBe(1);
+});
+
+test('categories are searched, selected with the keyboard, archived and copied as separate objects', async ({ browser }) => {
+    const page = await openAs(browser, 'superAdmin', 'fr');
+    await page.goto('/admin/categories');
+    const support = page.getByRole('region', { name: 'IT Support' });
+    await expect(support.getByRole('listitem')).toHaveCount(3);
+    await expectAccessible(page);
+
+    const toggle = support.getByRole('button', { name: /IT Support/ });
+    await toggle.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(support.getByRole('listitem')).toHaveCount(0);
+    await page.getByRole('searchbox', { name: 'Rechercher une catégorie…' }).fill('soft');
+    await expect(support.getByRole('listitem')).toHaveCount(1);
+    await page.getByRole('searchbox').fill('');
+    await toggle.press('Enter');
+
+    await support.getByRole('checkbox', { name: 'Sélectionner Network' }).press('Space');
+    const bulk = page.getByRole('region', { name: 'Actions groupées' });
+    await bulk.getByRole('button', { name: 'Archiver' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Archiver' }).click();
+    await expect.poll(() => prisma.category.count({ where: { name: 'Network', isActive: false } })).toBe(1);
+    await expect(bulk.getByRole('button', { name: 'Restaurer' }).or(support.getByRole('listitem').first())).toBeVisible();
+
+    if (await bulk.isVisible()) await bulk.getByRole('button', { name: 'Effacer la sélection' }).click();
+    await support.getByRole('checkbox', { name: 'Sélectionner Hardware' }).check();
+    await bulk.getByRole('button', { name: 'Copier vers des départements' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Copier des catégories vers des départements' });
+    await dialog.getByText('Choisir des départements').click();
+    await page.getByRole('option', { name: 'Human Resources' }).click();
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Créer 1 catégorie' }).click();
+    await expect(page.getByRole('region', { name: 'Human Resources' }).getByText('Hardware')).toBeVisible();
+    const copies = await prisma.category.findMany({ where: { name: 'Hardware' } });
+    expect(new Set(copies.map((category) => category.queueId))).toEqual(new Set([queues.it, queues.hr]));
+});
+
+test('ticket filters and role options read in French', async ({ browser }) => {
+    const page = await openAs(browser, 'superAdmin', 'fr');
+    await page.goto('/tickets?view=all');
+    await page.getByRole('combobox', { name: /^Priorité/ }).click();
+    await expect(page.getByRole('option')).toHaveText(['Toutes les priorités', 'Faible', 'Normale', 'Haute', 'Urgente']);
+    await page.getByRole('option', { name: 'Haute' }).click();
+    await expect(page.getByRole('combobox', { name: /^Priorité/ })).toHaveText('Haute');
+    await expect(page.locator('main')).toContainText('Wi-Fi fr');
+    await expect(page.locator('main')).not.toContainText(/\b(HIGH|NORMAL|URGENT|S[1-4]|PENDING_USER|SUPER_ADMIN)\b/);
+    await page.goto('/admin/users');
+    await expect(page.locator('main')).toContainText('Super administrateur');
+    await expectAccessible(page);
+});
+
+test('settings keep deep links and unsaved edits, and fit a phone', async ({ browser }) => {
+    const page = await openAs(browser, 'superAdmin', 'fr');
+    await page.goto('/admin/settings?tab=levels');
+    const sections = page.getByRole('navigation', { name: 'Sections des paramètres' });
+    await expect(sections.getByRole('link', { name: 'Priorité et gravité' })).toHaveAttribute('aria-current', 'page');
+
+    await page.getByRole('button', { name: /Modifier la couleur de Urgente/ }).click();
+    await page.getByRole('group', { name: 'Urgente' }).getByText('Violet').click();
+    await page.keyboard.press('Escape');
+    await sections.getByRole('link', { name: 'Envoi des e-mails' }).click();
+    await expect(page).toHaveURL(/tab=smtp/);
+    await page.goBack();
+    await expect(page.getByRole('button', { name: /Modifier la couleur de Urgente. Couleur actuelle : Violet/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Enregistrer les couleurs' }).click();
+    await expect.poll(async () => (await prisma.appSetting.findUnique({ where: { key: 'ticket_level_colors' } }))?.value ?? '').toContain('violet');
+    await expectAccessible(page);
+
+    const phone = await openAs(browser, 'superAdmin', 'fr', { width: 390, height: 800 });
+    for (const tab of ['branding', 'smtp', 'sso']) {
+        await phone.goto(`/admin/settings?tab=${tab}`);
+        await expect(phone.getByRole('combobox', { name: 'Section des paramètres' })).toHaveValue(tab);
+        expect(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    }
+    await phone.getByRole('combobox', { name: 'Section des paramètres' }).selectOption('updates');
+    await expect(phone).toHaveURL(/tab=updates/);
+});

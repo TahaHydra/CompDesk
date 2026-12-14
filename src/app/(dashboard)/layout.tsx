@@ -6,6 +6,7 @@ import AppShell from '@/components/layout/app-shell';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { LanguageProvider } from '@/components/providers/language-provider';
 import { LevelColorsProvider } from '@/components/providers/level-colors-provider';
+import { Toaster } from '@/components/ui/toaster';
 import { LEVEL_COLORS_SETTING, parseLevelColors } from '@/lib/ticket-levels';
 import { APP_VERSION } from '@/lib/version';
 
@@ -31,6 +32,7 @@ export default async function DashboardLayout({
             <LanguageProvider initialLanguage={initialLanguage}>
                 <LevelColorsProvider initialColors={parseLevelColors(levelColors?.value)}>
                     <AppShell initialSession={session} version={APP_VERSION}>{children}</AppShell>
+                    <Toaster />
                 </LevelColorsProvider>
             </LanguageProvider>
         </AuthProvider>

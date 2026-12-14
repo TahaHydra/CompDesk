@@ -142,6 +142,7 @@ export const frenchMessages: Record<string, string> = {
     'The article may have been removed or is temporarily unavailable.': 'L’article a peut-être été supprimé ou est temporairement indisponible.',
     'Unknown error': 'Erreur inconnue',
     'Close': 'Fermer',
+    'Notification': 'Notification',
     'Reset': 'Réinitialiser',
     'Saving…': 'Enregistrement…',
     'Creating…': 'Création…',

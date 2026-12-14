@@ -5,7 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { MultiSelect } from '@/components/ui/multi-select';
+import { MULTI_SELECT_OPEN_ATTRIBUTE, MultiSelect } from '@/components/ui/multi-select';
 import { useToast } from '@/components/ui/use-toast';
 import { useLanguage } from '@/components/providers/language-provider';
 import type { AdminCategory, CategoryDepartment } from '@/components/admin/category-types';
@@ -83,7 +83,8 @@ export function CategoryCopyDialog({ initialCategoryIds, categories, departments
 
     return (
         <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-            <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+            <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto"
+                onEscapeKeyDown={(event) => { if (document.querySelector(`[${MULTI_SELECT_OPEN_ATTRIBUTE}]`)) event.preventDefault(); }}>
                 <DialogHeader>
                     <DialogTitle>{t('Copy categories to departments')}</DialogTitle>
                     <DialogDescription>{t('Each department gets its own copy with the same description, ticket form and suggested articles. Later changes to one copy do not affect the others. Tickets are not copied.')}</DialogDescription>

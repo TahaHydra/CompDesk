@@ -205,7 +205,7 @@ export default function TicketsPage() {
     </div>;
 }
 
-function Filter({ label, children }: { label: string; children: React.ReactNode }) { return <div className="space-y-1"><Label className="text-xs text-muted-foreground">{label}</Label>{children}</div>; }
+function Filter({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block space-y-1"><span className="block text-xs font-medium leading-none text-muted-foreground">{label}</span>{children}</label>; }
 function Th({ children }: { children: React.ReactNode }) { return <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">{children}</th>; }
 /** Up to three tags under a title; the rest are listed on hover so the row height stays predictable. */
 function TicketTagChips({ tags }: { tags: ListTag[] }) {

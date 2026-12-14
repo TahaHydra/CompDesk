@@ -293,6 +293,7 @@ function SecuritySettingsTab() {
                         </p>
                     </div>
                     <Switch
+                        aria-label={t('Allow local password login')}
                         checked={localEnabled}
                         onCheckedChange={(checked) => toggleMutation.mutate(checked)}
                         disabled={toggleMutation.isPending}
@@ -368,6 +369,7 @@ function FeatureFlagsTab() {
                                 <p className="text-sm text-muted-foreground">{flag.desc}</p>
                             </div>
                             <Switch
+                                aria-label={flag.label}
                                 checked={enabled}
                                 onCheckedChange={(checked) => toggleMutation.mutate({ [flag.key]: String(checked) })}
                                 disabled={toggleMutation.isPending}

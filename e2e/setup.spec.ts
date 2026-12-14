@@ -305,7 +305,7 @@ test('completes a clean installation and permanently retires setup', async ({ pa
     });
 
     await test.step('Save an update preference with the keyboard and reload it', async () => {
-        const updates = page.getByRole('tab', { name: 'Updates', exact: true });
+        const updates = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Updates', exact: true });
         const automatic = page.getByRole('switch', { name: 'Check for updates automatically' });
         await updates.click();
         await expect(automatic).toBeEnabled();
@@ -313,7 +313,7 @@ test('completes a clean installation and permanently retires setup', async ({ pa
         await automatic.press('Space');
         await expect(page.getByText('Update preference saved', { exact: true })).toBeVisible();
         await page.reload();
-        await updates.click();
+        await expect(updates).toHaveAttribute('aria-current', 'page');
         await expect(automatic).toBeEnabled();
         await expect(automatic).toBeChecked({ checked: !wasChecked });
     });
