@@ -44,15 +44,16 @@ The token expires after 30 minutes. A fresh installation binds to localhost by d
 
 Demo data is optional, disabled by default, and uses generated credentials shown once. For local development, follow [SETUP.md](SETUP.md).
 
-## Current release — v0.9.0-beta.6.1
+## Current release — v0.9.0-beta.7
 
-[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6.1) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.6.1.md)
+[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.7) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.7.md)
 
-This security update patches the CompDesk runtime and fixes keyboard navigation in the account menu. Escape closes the About dialog, and closing it returns focus to the account button. Upgrading from beta.6 uses the same database schema and configuration.
+CompDesk adds a guided GLPI 11 import, personal performance reports and department comparisons with Excel and CSV exports. Super administrators can track queued ticket emails, choose English or French during setup and change the workspace language later. Each user can change their own language in their profile.
 
 <details>
 <summary>Previous public betas</summary>
 
+- [v0.9.0-beta.6.1](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6.1) — [release notes](docs/releases/v0.9.0-beta.6.1.md)
 - [v0.9.0-beta.6](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6) — [release notes](docs/releases/v0.9.0-beta.6.md)
 - [v0.9.0-beta.5.1](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.5.1) — [release notes](docs/releases/v0.9.0-beta.5.1.md)
 - [v0.9.0-beta.5](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.5) — [release notes](docs/releases/v0.9.0-beta.5.md)
