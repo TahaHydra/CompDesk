@@ -17,7 +17,11 @@ function boundedPem(value: string, label: string): string {
     return pem;
 }
 
+/** A certificate field is saved and shown as entered, so a key pasted into it would be stored unencrypted. */
+const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+
 export function parseCertificates(value: string, label = 'Certificate'): crypto.X509Certificate[] {
+    if (PRIVATE_KEY_BLOCK.test(value)) throw new TlsMaterialError(`${label} contains a private key. Paste only the certificate here and the key in its own field.`);
     const blocks = boundedPem(value, label).match(CERTIFICATE_BLOCK) ?? [];
     if (blocks.length === 0) throw new TlsMaterialError(`${label} must contain at least one PEM "BEGIN CERTIFICATE" block.`);
     try { return blocks.map((block) => new crypto.X509Certificate(block)); }

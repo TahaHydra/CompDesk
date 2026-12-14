@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 
 const MAX_PEM_BYTES = 64 * 1024;
 const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/;
+const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 const ASSERTION_SECONDS = 300;
 
@@ -25,6 +26,10 @@ export function loadMicrosoftCertificate({ certificate, privateKey }, now = Date
     if (!certificatePem || !keyPem) throw new MicrosoftCredentialError('Provide both the application certificate and its private key.');
     if (Buffer.byteLength(certificatePem) > MAX_PEM_BYTES || Buffer.byteLength(keyPem) > MAX_PEM_BYTES) {
         throw new MicrosoftCredentialError('The application certificate and its private key must each be 64 KB or smaller.');
+    }
+    // The certificate is stored as entered and shown again, unlike the key, which is encrypted.
+    if (PRIVATE_KEY_BLOCK.test(certificatePem)) {
+        throw new MicrosoftCredentialError('The application certificate contains a private key. Paste only the certificate here and the key in its own field.');
     }
     let x509;
     try { x509 = new crypto.X509Certificate(certificatePem.match(CERTIFICATE_BLOCK)?.[0] ?? ''); }

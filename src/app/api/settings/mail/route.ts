@@ -60,6 +60,10 @@ export async function PATCH(req: NextRequest) {
     try {
         const body = input.parse(await req.json());
         const values = await getMailSettings();
+        // A key alone would be checked against a certificate from the environment and then never used.
+        if (body.privateKey && (body.certificate === null || (!body.certificate && !values.mail_graph_certificate))) {
+            throw new MicrosoftCredentialError('Upload the application certificate together with its private key.');
+        }
         const entries: Record<string, string> = { mail_provider: body.provider, mail_graph_tenant_id: body.tenantId, mail_graph_client_id: body.clientId, mail_graph_sender: body.sender };
         if (body.authMethod) entries.mail_graph_auth_method = body.authMethod;
         if (body.secret) entries.mail_graph_secret = encryptSettingSecret(body.secret);

@@ -102,6 +102,8 @@ describe('application certificates', () => {
             [{ certificate: first.certificate, privateKey: 'nonsense' }, undefined, 'not a valid PEM private key'],
             [{ certificate: first.certificate, privateKey: '-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----' }, undefined, 'passphrase'],
             [elliptic, undefined, 'RSA key'],
+            // A combined file would store the key in the plain, visible certificate field.
+            [{ certificate: `${first.certificate}\n${first.privateKey}`, privateKey: first.privateKey }, undefined, 'contains a private key'],
             [first, Date.now() + 3 * DAY, 'expired'],
             [first, Date.now() - 3 * DAY, 'not valid yet'],
         ];
@@ -299,6 +301,16 @@ describe('Microsoft 365 mail', () => {
         expect(mockPrisma.$transaction).not.toHaveBeenCalled();
         expect((await patch({ authMethod: 'certificate', certificate: '', privateKey: '' })).status).toBe(200);
         expect(mockPrisma.appSetting.upsert.mock.calls.map(([args]) => args.where.key)).not.toContain('mail_graph_private_key');
+    });
+
+    it('will not save a key without its certificate', async () => {
+        store({});
+        const alone = await patch({ authMethod: 'certificate', privateKey: first.privateKey });
+        expect(alone.status).toBe(400);
+        expect((await alone.json()).error).toContain('together with its private key');
+        store(settings());
+        expect((await patch({ certificate: null, privateKey: second.privateKey })).status).toBe(400);
+        expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('will not remove the certificate while it is in use', async () => {

@@ -34,6 +34,8 @@ export function normalizeSetupAuthentication(raw = {}) {
 }
 
 function parseCertificates(value, label) {
+    // Certificates are stored as entered; a key pasted here would bypass the key's encryption.
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem(value))) throw badRequest(`${label} contains a private key. Paste only the certificate here and the key in its own field.`);
     const blocks = pem(value).match(CERTIFICATE_BLOCK) ?? [];
     if (!blocks.length) throw badRequest(`${label} must contain a PEM "BEGIN CERTIFICATE" block.`);
     try { return blocks.map((block) => new crypto.X509Certificate(block)); }

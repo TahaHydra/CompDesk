@@ -71,7 +71,7 @@ This certificate identifies the CompDesk application to Microsoft. It is not the
 3. In **Settings → Single sign-on**, open **Advanced: certificate instead of a client secret**, choose **Certificate**, then paste or load the certificate and its private key. During a new installation, the same fields are in step 5 of the [first-run setup](FIRST_RUN_SETUP.md).
 4. Save, restart CompDesk, then use **Test configuration**. Microsoft checks the certificate, so a missing upload or a wrong application ID is reported before anyone signs in.
 
-CompDesk refuses a certificate that has expired, is not valid yet or does not match its key, and a key with a passphrase. The private key is encrypted with `APP_SETTINGS_ENCRYPTION_KEY` before it is stored, and no settings page or API returns it.
+CompDesk refuses a certificate that has expired, is not valid yet or does not match its key, a key with a passphrase, and a certificate field that also contains the private key: put each part in its own field. The private key is encrypted with `APP_SETTINGS_ENCRYPTION_KEY` before it is stored, and no settings page or API returns it.
 
 **Renew before it expires.** The settings page shows the expiry date. Upload the new certificate in Entra first; an application can have several. Replace both fields in CompDesk together, save, restart and test. Remove the old certificate from Entra last.
 

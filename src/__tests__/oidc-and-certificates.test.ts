@@ -173,6 +173,9 @@ describe('TLS material validation', () => {
         expect(() => parseCertificates('not a certificate')).toThrow('BEGIN CERTIFICATE');
         expect(() => parseCertificates('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----')).toThrow('invalid PEM certificate');
         expect(() => parseCertificates('A'.repeat(70 * 1024))).toThrow('64 KB');
+        // A combined certificate and key file would store the key as plain, visible text.
+        const key = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+        expect(() => parseCertificates(`${certificatePem}\n${key}`, 'SMTP client certificate')).toThrow('SMTP client certificate contains a private key');
         expect(() => parsePrivateKey('-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----')).toThrow('not a valid PEM private key');
     });
 });
