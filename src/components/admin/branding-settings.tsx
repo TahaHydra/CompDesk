@@ -238,14 +238,16 @@ export function BrandingSettings() {
                 </CardContent>
             </Card>
 
+            <ToggleSetting label={t('Show the logo in the navigation header')} description={t('The application name stays visible. The sign-in page, emails and favicon keep their own images.')} checked={form.showNavigationLogo} onChange={(checked) => update('showNavigationLogo', checked)} />
+
             <Card className="border-0 shadow-sm">
                 <CardHeader><CardTitle>{t('Login page')}</CardTitle><CardDescription>{t('Choose the copy and sign-in methods visible before authentication.')}</CardDescription></CardHeader>
                 <CardContent className="space-y-5">
                     <TextSetting label={t('Login heading')} value={form.loginHeading} error={fieldErrors.loginHeading} onChange={(value) => update('loginHeading', value)} />
                     <div className="space-y-2"><Label htmlFor="login-description">{t('Login description')}</Label><Textarea id="login-description" value={form.loginDescription} aria-invalid={Boolean(fieldErrors.loginDescription)} onChange={(event) => update('loginDescription', event.target.value)} /><FieldError message={fieldErrors.loginDescription} /></div>
                     <ToggleSetting label={t('Show local email/password login')} description={t('The server also enforces this switch.')} checked={form.showLocalLogin} onChange={(checked) => update('showLocalLogin', checked)} />
-                    <p className="text-xs text-muted-foreground">{t('The single sign-on button, its provider and its text are managed in the Single sign-on tab.')}</p>
-                    <p className="text-xs text-muted-foreground">{t('Demo login information is managed in the Demo data tab.')}</p>
+                    <p className="text-xs text-muted-foreground">{t('The single sign-on button, its provider and its text are managed in the Single sign-on section.')}</p>
+                    <p className="text-xs text-muted-foreground">{t('Demo login information is managed in the Demo data section.')}</p>
                 </CardContent>
             </Card>
 
