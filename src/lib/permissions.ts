@@ -108,8 +108,18 @@ export function ticketScopeWhere(scope: StaffScope): Prisma.TicketWhereInput {
     if (!scope.categories.length) return departments;
     return { OR: [
         departments,
-        { categoryId: { in: scope.categories.map(({ id }) => id) }, queueId: { in: unique(scope.categories.map(({ queueId }) => queueId)) } },
+        ...[...categoriesByDepartment(scope)].map(([queueId, categoryIds]) => ({ queueId, categoryId: { in: categoryIds } })),
     ] };
+}
+
+/**
+ * Granted categories per department. A category only matches tickets filed in its own department,
+ * so a ticket whose category and department disagree is never opened through the category.
+ */
+function categoriesByDepartment(scope: StaffScope): Map<string, string[]> {
+    const byDepartment = new Map<string, string[]>();
+    for (const { id, queueId } of scope.categories) byDepartment.set(queueId, [...(byDepartment.get(queueId) ?? []), id]);
+    return byDepartment;
 }
 
 /** {@link scopeCovers} for raw PostgreSQL, where `t` is the tickets table. */
@@ -117,8 +127,8 @@ export function ticketScopeSql(scope: StaffScope): Prisma.Sql {
     if (scope.global) return Prisma.sql`TRUE`;
     const conditions = [
         ...(scope.departmentIds.length ? [Prisma.sql`t.queue_id IN (${Prisma.join(scope.departmentIds)})`] : []),
-        ...(scope.categories.length ? [Prisma.sql`(t.category_id IN (${Prisma.join(scope.categories.map(({ id }) => id))})
-            AND t.queue_id IN (${Prisma.join(unique(scope.categories.map(({ queueId }) => queueId)))}))`] : []),
+        ...[...categoriesByDepartment(scope)].map(([queueId, categoryIds]) =>
+            Prisma.sql`(t.queue_id = ${queueId} AND t.category_id IN (${Prisma.join(categoryIds)}))`),
     ];
     return conditions.length ? Prisma.sql`(${Prisma.join(conditions, ' OR ')})` : Prisma.sql`FALSE`;
 }
@@ -209,20 +219,30 @@ function agentGrants(queue: Prisma.QueueWhereInput, category: Prisma.CategoryWhe
     ];
 }
 
-function staffGrants(queue: Prisma.QueueWhereInput, category: Prisma.CategoryWhereInput): Prisma.UserWhereInput {
+/** ADMIN accounts administering a matching department, directly, through a group or through its organization. */
+function adminGrants(queue: Prisma.QueueWhereInput): Prisma.UserWhereInput {
     const organization: Prisma.OrganizationWhereInput = { departments: { some: queue } };
+    return { role: 'ADMIN', OR: [
+        { queueMemberships: { some: { role: 'admin', queue } } },
+        { organizationMemberships: { some: { role: 'admin', organization } } },
+        { groupMemberships: { some: { group: { OR: [
+            { queueAssignments: { some: { role: 'admin', queue } } },
+            { organizationAssignments: { some: { role: 'admin', organization } } },
+        ] } } } },
+    ] };
+}
+
+function staffGrants(queue: Prisma.QueueWhereInput, category: Prisma.CategoryWhereInput): Prisma.UserWhereInput {
     return { OR: [
         { role: 'SUPER_ADMIN' },
         { role: { in: ['AGENT', 'ADMIN'] }, OR: agentGrants(queue, category) },
-        { role: 'ADMIN', OR: [
-            { queueMemberships: { some: { role: 'admin', queue } } },
-            { organizationMemberships: { some: { role: 'admin', organization } } },
-            { groupMemberships: { some: { group: { OR: [
-                { queueAssignments: { some: { role: 'admin', queue } } },
-                { organizationAssignments: { some: { role: 'admin', organization } } },
-            ] } } } },
-        ] },
+        adminGrants(queue),
     ] };
+}
+
+/** Active ADMIN accounts that administer this department: {@link canAdministerQueue} from the other side. */
+export function departmentAdministratorsWhere(queueId: string): Prisma.UserWhereInput {
+    return { isActive: true, ...adminGrants({ id: queueId }) };
 }
 
 /** An id that matches nothing, for a ticket without a category. */

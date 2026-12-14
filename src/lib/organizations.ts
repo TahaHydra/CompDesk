@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { staffAtWhere } from '@/lib/permissions';
+import { departmentAdministratorsWhere } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 
 export class OrganizationError extends Error {
@@ -38,8 +38,10 @@ export const organizationSelect = {
 
 type Update = z.infer<typeof updateOrganizationSchema>;
 
+// Administration, not ticket access: an ADMIN who is already an agent of the department still
+// gains or loses the administrator powers there, and the review must show it.
 const administratorsOf = async (tx: Prisma.TransactionClient, queueId: string) =>
-    (await tx.user.findMany({ where: { AND: [staffAtWhere({ queueId, categoryId: null }), { role: 'ADMIN' }] }, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }));
+    (await tx.user.findMany({ where: departmentAdministratorsWhere(queueId), select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }));
 
 /**
  * Applies the change, then compares who can open each moved department's tickets before and after.

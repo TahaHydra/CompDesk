@@ -303,7 +303,7 @@ test('organizations appear only once enabled, and departments move after a revie
     await page.keyboard.press('Escape');
     await editor.getByRole('button', { name: 'Save organization' }).click();
     const review = page.getByRole('alertdialog', { name: 'Move these departments?' });
-    await expect(review).toContainText('Gains access: Adam Admin');
+    await expect(review).toContainText('Becomes administrator: Adam Admin');
     expect(await prisma.queue.count({ where: { organizationId: { not: null } } })).toBe(0);
     await expectAccessible(page);
     await review.getByRole('button', { name: 'Move departments' }).click();

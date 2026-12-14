@@ -59,10 +59,14 @@ describe('staff scope', () => {
     });
 
     it('says the same to Prisma and to PostgreSQL', () => {
-        expect(ticketScopeWhere(scope)).toEqual({ OR: [{ queueId: { in: ['hr'] } }, { categoryId: { in: ['vpn'] }, queueId: { in: ['it'] } }] });
-        expect(ticketScopeSql(scope).values).toEqual(['hr', 'vpn', 'it']);
+        expect(ticketScopeWhere(scope)).toEqual({ OR: [{ queueId: { in: ['hr'] } }, { queueId: 'it', categoryId: { in: ['vpn'] } }] });
+        expect(ticketScopeSql(scope).values).toEqual(['hr', 'it', 'vpn']);
         expect(ticketScopeWhere(GLOBAL_SCOPE)).toEqual({});
         expect(ticketScopeSql(GLOBAL_SCOPE).sql).toBe('TRUE');
+        // Each category matches only in its own department, never a sibling department's category.
+        const crossed = { ...scope, departmentIds: [], categories: [{ id: 'vpn', queueId: 'it' }, { id: 'payroll', queueId: 'hr' }] };
+        expect(ticketScopeWhere(crossed)).toEqual({ OR: [{ queueId: { in: [] } }, { queueId: 'it', categoryId: { in: ['vpn'] } }, { queueId: 'hr', categoryId: { in: ['payroll'] } }] });
+        expect(scopeCovers(crossed, { queueId: 'hr', categoryId: 'vpn' })).toBe(false);
         const nothing = { ...scope, departmentIds: [], categories: [] };
         expect(ticketScopeWhere(nothing)).toEqual({ queueId: { in: [] } });
         expect(ticketScopeSql(nothing)).toEqual(Prisma.sql`FALSE`);

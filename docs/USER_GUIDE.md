@@ -154,7 +154,7 @@ Organizations group departments when several branches or companies share one Com
 2. Choose its **Departments**. A department belongs to one organization at most.
 3. Choose its **Administrators** among people with the Department admin role. They administer every department of the organization, including those added later.
 
-When departments change organization, CompDesk first shows who gains and who loses access, with the number of tickets in each department. Nothing changes until you confirm. Agents and requesters keep their access.
+When departments change organization, CompDesk first shows which administrators gain or lose the department, with the number of tickets in it. Nothing changes until you confirm. Agents and requesters keep their access.
 
 Once departments belong to organizations, lists and filters group them under the organization's name. An organization can be deleted when it has no departments or administrators left. Organizations can be turned off again once none is in use.
 

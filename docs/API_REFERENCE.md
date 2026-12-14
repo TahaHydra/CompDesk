@@ -73,7 +73,7 @@ Super Admin only. Send `{ "isActive": true, "ids": [uuid, …] }` (up to 1,000) 
 
 ### `PATCH /api/users`
 
-Super Admin only. `queueIds` replaces a staff member's department assignments. `requestQueueIds` replaces the private departments where a requester can open tickets; it is refused with 400 for any other role. New assignments must target active departments. Each change is audited.
+Super Admin only. `queueIds` replaces a staff member's whole-department agent assignments; it is kept for older clients, and `PUT /api/users/[id]/access` is the preferred way to change them. A department where the person already has selected categories is refused with 400. `requestQueueIds` replaces the private departments where a requester can open tickets; it is refused with 400 for any other role. New assignments must target active departments. Each change is audited.
 
 ### `GET` / `PUT /api/users/[id]/access`
 
@@ -239,10 +239,10 @@ Super Admin only. Creating one requires `feature_organizations_enabled`.
 
 - `GET /api/organizations` lists organizations with their departments, administrators and groups.
 - `POST /api/organizations` takes `{ "name": "North branch", "description": "Optional" }`.
-- `PATCH /api/organizations` takes `id` and any of `name`, `description`, `administratorIds` and `departmentIds`. The two lists replace the current ones. Administrators must be active users with the `ADMIN` role.
+- `PATCH /api/organizations` takes `id` and any of `name`, `description`, `administratorIds` and `departmentIds`. The two lists replace the current ones. Administrators must be active users with the `ADMIN` role. While Organizations is turned off, only requests that empty `administratorIds` or `departmentIds` are accepted; anything else answers 409.
 - `DELETE /api/organizations?id=uuid` answers 409 while the organization has departments, administrators or groups.
 
-If `departmentIds` moves departments, the first answer is 409 with `code: "REVIEW_REQUIRED"` and a `review`: for each department its ticket count, its old and new organization, and the administrators gaining and losing access. Nothing is saved. Repeat the request with `reviewToken` set to `review.token` to confirm it. If the outcome changed in between, a new review is returned.
+If `departmentIds` moves departments, the first answer is 409 with `code: "REVIEW_REQUIRED"` and a `review`: for each department its ticket count, its old and new organization, and the administrators who gain or lose its administration, including those who could already open its tickets as agents. Nothing is saved. Repeat the request with `reviewToken` set to `review.token` to confirm it. If the outcome changed in between, a new review is returned.
 
 Turning `feature_organizations_enabled` off through `PATCH /api/settings` answers 409 while an organization is in use.
 

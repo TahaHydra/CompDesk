@@ -11,7 +11,7 @@ import { normalizeEmail } from '@/lib/email-identity';
 import { clearLoginFailures } from '@/lib/login-throttle';
 import { createUserSchema, deactivateUserSchema, updateUserSchema } from '@/lib/user-validation';
 import { requestSourceIp } from '@/lib/request-ip';
-import { colleaguesWhere, isAgentRole, loadStaffScope } from '@/lib/permissions';
+import { colleaguesWhere, isAgentRole, loadStaffScope, navigableQueueIds, type StaffScope } from '@/lib/permissions';
 import { redactPerson } from '@/lib/people-privacy';
 import { loadPrivacyContext, staffDepartmentsByUser } from '@/lib/people-privacy-server';
 import { parsePage } from '@/lib/list-pagination';
@@ -73,6 +73,7 @@ export async function GET(request: NextRequest) {
         } as const;
         let users;
         let total: number | undefined;
+        let viewerScope: StaffScope | null = null;
         const params = request.nextUrl.searchParams;
         // Keep the existing directory contract for assignment pickers. Only the
         // management page can search by email or obtain a count of all accounts.
@@ -93,11 +94,11 @@ export async function GET(request: NextRequest) {
         } else if (session.user.role === 'SUPER_ADMIN') {
             users = await prisma.user.findMany({ select: userSelect, orderBy: { name: 'asc' } });
         } else {
-            const scope = await loadStaffScope(session.user.id, session.user.role);
+            viewerScope = await loadStaffScope(session.user.id, session.user.role);
             users = await prisma.user.findMany({
                 where: { OR: [
                     { id: session.user.id },
-                    { AND: [colleaguesWhere(scope), { NOT: { role: 'SUPER_ADMIN', isActive: false } }] },
+                    { AND: [colleaguesWhere(viewerScope), { NOT: { role: 'SUPER_ADMIN', isActive: false } }] },
                 ] },
                 select: userSelect,
                 orderBy: { name: 'asc' },
@@ -116,7 +117,12 @@ export async function GET(request: NextRequest) {
             };
             if (!privacy) return listed;
             // How access is granted concerns Super Admins only.
-            const { categoryMemberships: _categories, organizationMemberships: _organizations, ...visible } = listed;
+            const visible: Omit<typeof listed, 'categoryMemberships' | 'organizationMemberships'> & Partial<typeof listed> = { ...listed };
+            delete visible.categoryMemberships;
+            delete visible.organizationMemberships;
+            // Only memberships in departments the viewer can reach, never the rest of a colleague's grants.
+            const reachable = viewerScope ? navigableQueueIds(viewerScope) : [];
+            visible.queueMemberships = user.queueMemberships.filter((membership) => user.id === session.user.id || reachable.includes(membership.queueId));
             const context = (departments?.get(user.id) ?? []).map((department) => department.id);
             return redactPerson(visible, privacy.policy, privacy.viewer, context);
         });
@@ -210,6 +216,11 @@ export async function PATCH(req: NextRequest) {
             if (requestQueueIds?.length && nextRole !== Role.USER) throw new Error('REQUESTERS_ONLY');
             if (queueIds?.length && nextRole === Role.USER) throw new Error('STAFF_ONLY');
             if (queueIds) await assertNewMemberships(tx, userId, 'agent', queueIds);
+            // Kept for older clients. The access editor is the main path; this one must not create
+            // a whole-department grant beside selected categories of the same department.
+            if (queueIds?.length && await tx.categoryMember.count({ where: { userId, category: { queueId: { in: queueIds } } } })) {
+                throw new Error('DEPARTMENT_AND_CATEGORIES');
+            }
             if (requestQueueIds) await assertNewMemberships(tx, userId, 'requester', requestQueueIds);
 
             const revokesSessions = Boolean(
@@ -254,6 +265,7 @@ export async function PATCH(req: NextRequest) {
                     requestQueueIds !== undefined && 'requestQueueIds',
                     passwordHash && 'passwordHash',
                 ].filter(Boolean),
+                ...(queueIds ? { queueIds } : {}),
                 ...(requestQueueIds ? { requestQueueIds } : {}),
                 sessionsRevoked: Boolean(passwordHash || normalizedEmail !== undefined || role !== undefined || isActive !== undefined),
             },
@@ -278,6 +290,7 @@ export async function PATCH(req: NextRequest) {
                 REQUESTERS_ONLY: ['Request access applies to requesters only; staff use their department assignments', 400],
                 STAFF_ONLY: ['Department assignments apply to staff only; requesters use request access', 400],
                 INVALID_QUEUE: ['One or more departments do not exist or are inactive', 400],
+                DEPARTMENT_AND_CATEGORIES: ['Choose either a whole department or some of its categories', 400],
             };
             if (expected[error.message]) return NextResponse.json({ error: expected[error.message][0] }, { status: expected[error.message][1] });
         }

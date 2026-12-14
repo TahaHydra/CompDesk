@@ -100,9 +100,18 @@ function AccessForm({ access, categories, departments, onClose, onConflict }: {
         return [...new Set([...(modes[department.id] === 'some' ? chosenIn(department.id).map(({ id }) => id) : []), ...others.flatMap((grant) => grant.categoryIds ?? [])])];
     };
 
+    // Saving replaces every direct grant, so grants in departments this editor did not list are sent back unchanged.
+    const listed = new Set(departments.map(({ id }) => id));
+    const unlisted = (categoryId: string) => !listed.has(categories.find(({ id }) => id === categoryId)?.queueId ?? '');
     const grants: Grants = {
-        departmentIds: departments.filter(({ id }) => modes[id] === 'all').map(({ id }) => id),
-        categoryIds: departments.filter(({ id }) => modes[id] === 'some').flatMap(({ id }) => chosenIn(id).map((category) => category.id)),
+        departmentIds: [
+            ...access.grants.departmentIds.filter((id) => !listed.has(id)),
+            ...departments.filter(({ id }) => modes[id] === 'all').map(({ id }) => id),
+        ],
+        categoryIds: [
+            ...access.grants.categoryIds.filter(unlisted),
+            ...departments.filter(({ id }) => modes[id] === 'some').flatMap(({ id }) => chosenIn(id).map((category) => category.id)),
+        ],
     };
     const incomplete = departments.filter(({ id }) => modes[id] === 'some' && !chosenIn(id).length);
     const reachable = departments.map((department) => ({ department, scope: effective(department) })).filter(({ scope }) => scope === null || scope.length);

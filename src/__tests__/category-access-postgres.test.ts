@@ -286,6 +286,10 @@ suite('tickets follow department, category and organization grants', () => {
         const staff = (await (await directory(request('/api/users'))).json()) as Array<Person & { categoryMemberships?: unknown }>;
         expect(staff.map((user) => user.name).sort()).toEqual(['categoryAgent', 'deptAdmin', 'deptAgent', 'disabledAgent', 'mixedAgent', 'orgAdmin', 'superAdmin']);
         expect(staff.some((user) => 'categoryMemberships' in user)).toBe(false);
+        // deptAdmin administers HR, which this category agent of IT cannot reach: that grant stays hidden.
+        const memberships = (name: string) => (staff.find((user) => user.name === name) as unknown as { queueMemberships: Array<{ queueId: string }> }).queueMemberships.map(({ queueId }) => queueId);
+        expect(memberships('deptAdmin')).toEqual([]);
+        expect(memberships('deptAgent')).toEqual([queue.itA]);
         expect(await (await searchUsers(request('/api/users/search?kind=assignee&q=categoryGroupAgent'))).json()).toEqual([]);
     });
 
@@ -418,12 +422,17 @@ suite('tickets follow department, category and organization grants', () => {
 
         const patch = (body: object) => patchOrganization(request('/api/organizations', { method: 'PATCH', body }));
         expect((await patch({ id: c.id, administratorIds: [people.deptAgent.id] })).status).toBe(400);
-        expect((await patch({ id: c.id, administratorIds: [people.deptAdmin.id] })).status).toBe(200);
+        // Already an agent of the department, so they could open its tickets before: the review must still show the administration they gain.
+        const lead = await db.user.create({ data: {
+            name: 'agentLead', email: 'agent-lead@example.test', normalizedEmail: 'agent-lead@example.test', role: 'ADMIN',
+            queueMemberships: { create: { queueId: queue.itB, role: 'agent' } },
+        } });
+        expect((await patch({ id: c.id, administratorIds: [people.deptAdmin.id, lead.id] })).status).toBe(200);
         const asked = await patch({ id: c.id, departmentIds: [queue.itB] });
         expect(asked.status).toBe(409);
         const { code, review } = await asked.json();
         expect(code).toBe('REVIEW_REQUIRED');
-        expect(review.departments).toEqual([{ id: queue.itB, name: 'Department itB', tickets: 2, from: 'Organization b', to: 'Organization c', gaining: ['deptAdmin'], losing: ['orgGroupAdmin'] }]);
+        expect(review.departments).toEqual([{ id: queue.itB, name: 'Department itB', tickets: 2, from: 'Organization b', to: 'Organization c', gaining: ['agentLead', 'deptAdmin'], losing: ['orgGroupAdmin'] }]);
         expect((await db.queue.findUniqueOrThrow({ where: { id: queue.itB } })).organizationId).toBe(organization.b);
         // The confirmation is worthless once the outcome changes.
         await db.organizationMember.create({ data: { organizationId: c.id, userId: people.orgAdmin.id } });
@@ -441,6 +450,16 @@ suite('tickets follow department, category and organization grants', () => {
         expect((await patch({ id: c.id, administratorIds: [] })).status).toBe(200);
         expect(await remove(c.id)).toBe(200);
         expect(await db.ticket.count({ where: { queueId: queue.itB } })).toBe(2);
+
+        // With the feature off its page is hidden: what is left may be cleared, nothing may be added.
+        await db.appSetting.update({ where: { key: 'feature_organizations_enabled' }, data: { value: 'false' } });
+        try {
+            expect((await patch({ id: organization.b, name: 'Renamed' })).status).toBe(409);
+            expect((await patch({ id: organization.b, administratorIds: [people.deptAdmin.id] })).status).toBe(409);
+            expect((await patch({ id: organization.b, administratorIds: [] })).status).toBe(200);
+        } finally {
+            await db.appSetting.update({ where: { key: 'feature_organizations_enabled' }, data: { value: 'true' } });
+        }
     });
 
     it('rejects grants the database does not know', async () => {

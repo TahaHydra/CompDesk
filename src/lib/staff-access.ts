@@ -84,6 +84,10 @@ export async function replaceStaffGrants(userId: string, { grants, expected }: z
             departments: grants.departmentIds.filter((id) => !previous.departmentIds.includes(id)),
             categories: grants.categoryIds.filter((id) => !previous.categoryIds.includes(id)),
         };
+        // A category move locks the category FOR UPDATE and refuses categories with agents.
+        // Locking here makes the two wait for each other, so a grant never lands on a category
+        // that has just moved, and the department read below is the current one.
+        if (grants.categoryIds.length) await tx.$queryRaw`SELECT id FROM categories WHERE id IN (${Prisma.join(grants.categoryIds)}) ORDER BY id FOR SHARE`;
         // Existing grants on inactive departments and archived categories may stay; new ones need an active target.
         const [departments, categories] = [
             added.departments.length ? await tx.queue.count({ where: { id: { in: added.departments }, isActive: true } }) : 0,

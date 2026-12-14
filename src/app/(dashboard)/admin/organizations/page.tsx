@@ -180,8 +180,8 @@ export default function OrganizationsPage() {
                                 <li key={department.id} className="rounded-lg border p-3">
                                     <p className="font-medium">{department.name} <span className="font-normal text-muted-foreground">· {t(department.tickets === 1 ? '{count} ticket' : '{count} tickets', { count: department.tickets })}</span></p>
                                     <p className="text-muted-foreground">{department.from ?? t('No organization')} → {department.to ?? t('No organization')}</p>
-                                    <p>{t('Gains access')}: {names(department.gaining)}</p>
-                                    <p>{t('Loses access')}: {names(department.losing)}</p>
+                                    <p>{t('Becomes administrator')}: {names(department.gaining)}</p>
+                                    <p>{t('Stops being administrator')}: {names(department.losing)}</p>
                                 </li>
                             ))}
                         </ul>
