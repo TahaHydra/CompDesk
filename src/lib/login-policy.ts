@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
+import { isEntraConfigUsable } from '@/lib/entra-config';
 import { getRuntimeOidcConfig, isOidcRuntimeConfigured } from '@/lib/oidc-provider';
 import { activeProviderId, DEFAULT_SSO_PROVIDER, parseSsoProvider, SSO_OIDC_SLOT_KEY, SSO_PROVIDER_SETTING_KEY, targetProviderId, type OidcRuntimeSlot, type RuntimeSsoProviderId, type SsoProviderOption, type SsoSlots } from '@/lib/sso-presets';
 import { assertAuthenticationPolicy, assertProviderSwitch, evaluateAuthenticationPolicy } from '../../scripts/auth-policy.mjs';
@@ -55,7 +56,7 @@ export async function isLoginMethodEnabled(key: LoginPolicyKey, env: NodeJS.Proc
 }
 
 export function isEntraRuntimeConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-    return Boolean(env.AZURE_AD_CLIENT_ID && env.AZURE_AD_CLIENT_SECRET && env.AZURE_AD_TENANT_ID);
+    return isEntraConfigUsable(env);
 }
 
 export function isRuntimeProviderConfigured(providerId: RuntimeSsoProviderId): boolean {

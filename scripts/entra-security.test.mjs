@@ -23,15 +23,24 @@ function fixture({ linked = false, active = true, newUser = false, role = 'activ
         'bcryptjs': {}, '@/lib/prisma': { prisma }, '@/lib/audit': { auditLog: async () => {} },
         '@/lib/login-policy': { getEffectiveLoginPolicy: async () => ({ localEnabled: true }), resolveSsoSignInRole: async () => role, isLoginMethodEnabled: async () => ssoEnabled, storedAccountProvider: (id) => id, isEntraRuntimeConfigured: () => true },
         '@/lib/oidc-provider': { getRuntimeOidcConfig: () => null, createOidcProvider() {}, createProviderFetch() {} },
+        '@/lib/entra-config': { readEntraConfig: () => ({ clientId: 'fixture', clientSecret: 'synthetic', tenantId: 'fixture' }) },
+        '../../scripts/microsoft-credential.mjs': {}, '@/lib/logger': { error() {} },
         '@/lib/entra-diagnostic': { scheduleEntraStartupDiagnostic() {} },
         '@/lib/email-identity': { normalizeEmail: (value) => value.trim().toLowerCase() },
         '@/lib/login-throttle': {}, '@/lib/session-security': { isSessionTokenCurrent: ({ tokenSessionVersion, databaseSessionVersion }) => tokenSessionVersion === databaseSessionVersion }, '@/lib/request-ip': {},
     };
-    const source = ts.transpileModule(fs.readFileSync('src/lib/auth.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
-    vm.runInNewContext(source, {
-        exports: {}, require: (name) => { if (!(name in dependencies)) throw new Error(`Unexpected dependency ${name}`); return dependencies[name]; },
-        process: { env: { AZURE_AD_CLIENT_ID: 'fixture', AZURE_AD_CLIENT_SECRET: 'synthetic', AZURE_AD_TENANT_ID: 'fixture' } },
-    });
+    const load = (file) => {
+        const exports = {};
+        const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
+        vm.runInNewContext(source, {
+            exports, require: (name) => { if (!(name in dependencies)) throw new Error(`Unexpected dependency ${name}`); return dependencies[name]; },
+            fetch, process: { env: { AZURE_AD_CLIENT_ID: 'fixture', AZURE_AD_CLIENT_SECRET: 'synthetic', AZURE_AD_TENANT_ID: 'fixture' } },
+        });
+        return exports;
+    };
+    // The real provider definition, so its profile mapping and linking rules are what the test exercises.
+    dependencies['@/lib/entra-provider'] = load('src/lib/entra-provider.ts');
+    load('src/lib/auth.ts');
     const provider = config.providers.find((value) => value.id === 'microsoft-entra-id');
     const profile = provider.profile({ sub: 'different-provider-subject', oid: 'different-object-id', email: existing.email, name: 'Different identity' });
     const account = { type: 'oidc', provider: 'microsoft-entra-id', providerAccountId: profile.id };

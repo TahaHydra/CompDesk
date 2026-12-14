@@ -32,7 +32,7 @@ const SKIPPED_ELEMENTS = new Set(['code', 'pre', 'script', 'style']);
 const MARKER = 'i18n-ignore';
 
 /** Modules shared with the first-run setup whose messages also appear in the application. */
-const SHARED_MODULES = ['scripts/auth-policy.mjs', 'scripts/oidc-discovery.mjs', 'scripts/oidc-policy.mjs'];
+const SHARED_MODULES = ['scripts/auth-policy.mjs', 'scripts/microsoft-credential.mjs', 'scripts/oidc-discovery.mjs', 'scripts/oidc-policy.mjs'];
 
 /** Errors thrown here only reach the server log. */
 const LOG_ONLY = new Set([

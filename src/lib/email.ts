@@ -11,6 +11,7 @@ import { classifyNetworkError } from '@/lib/network-error';
 import { decryptSettingSecret, getEnvironmentSmtpPassword } from '@/lib/settings-secret';
 import { isValidSmtpFrom, validateSmtpSecurityCombination } from '@/lib/settings-validation';
 import { readPemSource } from '@/lib/tls-material';
+import { MicrosoftCredentialError } from '../../scripts/microsoft-credential.mjs';
 
 interface EmailOptions {
     to: string | string[];
@@ -163,11 +164,12 @@ export async function getEmailDeliveryStatus(options: { smtpFrom?: string } = {}
             graphMailConfig(mailSettings);
             return { provider, ready: true };
         } catch (error) {
+            if (error instanceof MicrosoftCredentialError) return { provider, ready: false, issue: error.message };
             if (!(error instanceof ZodError)) return { provider, ready: false, issue: 'The saved Microsoft 365 client secret cannot be read. Check APP_SETTINGS_ENCRYPTION_KEY, then save the mail settings again.' };
             const senderInvalid = error.issues.some((issue) => issue.path[0] === 'sender');
             return { provider, ready: false, issue: senderInvalid
                 ? 'Configure a valid Microsoft 365 sender mailbox before enabling email notifications.'
-                : 'Complete the Microsoft 365 mail settings (tenant ID, application client ID and client secret) before enabling email notifications.' };
+                : 'Complete the Microsoft 365 mail settings (tenant ID, application client ID, and client secret or certificate) before enabling email notifications.' };
         }
     }
     let smtp: SmtpConfig;

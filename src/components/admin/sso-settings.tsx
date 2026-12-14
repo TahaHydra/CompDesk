@@ -3,24 +3,24 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRightLeft, CheckCircle2, Copy, FlaskConical, Save, Shield, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, CheckCircle2, Copy, FlaskConical, Save, Shield, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/use-toast';
 import { useLanguage } from '@/components/providers/language-provider';
 import { SsoProviderLogo } from '@/components/sso-provider-logo';
+import { PemField } from '@/components/admin/pem-field';
 import { useSettingsDraft } from '@/components/admin/use-settings-draft';
 import { copyText } from '@/lib/browser-clipboard';
-import { loadSettings, readPemFile, updateSettings, type SettingsMap } from '@/lib/settings-client';
+import { loadSettings, updateSettings, type SettingsMap } from '@/lib/settings-client';
 import { OIDC_AUTH_METHODS, parseSsoProvider, SSO_PRESETS, SSO_PROVIDER_OPTIONS, ssoAuthProviderId, type RuntimeSsoProviderId, type SsoProviderOption } from '@/lib/sso-presets';
 
 type Slot = 'entra' | 'oidc' | 'oidc_next';
-const ENTRA_FIELDS = ['azure_ad_client_id', 'azure_ad_client_secret', 'azure_ad_tenant_id'];
+const ENTRA_FIELDS = ['azure_ad_client_id', 'azure_ad_client_secret', 'azure_ad_tenant_id', 'azure_ad_client_auth_method', 'azure_ad_client_certificate', 'azure_ad_client_private_key'];
 const OIDC_FIELDS = ['issuer', 'client_id', 'client_secret', 'client_auth_method', 'client_private_key', 'client_certificate', 'client_key_id', 'ca_certificate'];
 const slotKeys = (slot: Slot) => slot === 'entra' ? ENTRA_FIELDS : OIDC_FIELDS.map((field) => `${slot}_${field}`);
 const slotProviderId = (slot: Slot): RuntimeSsoProviderId => slot === 'entra' ? 'microsoft-entra-id' : slot === 'oidc' ? 'oidc' : 'oidc-next';
@@ -82,6 +82,7 @@ function ProviderCredentials({ slot, provider, settings, extraPayload, saveLabel
     const key = (field: string) => slot === 'entra' ? field : `${slot}_${field}`;
     const value = (field: string) => draft[key(field)] ?? '';
     const configured = (field: string) => settings?.[`${key(field)}_configured`] === 'true' || Boolean(settings?.[key(field)]);
+    const entraCertificate = value('azure_ad_client_auth_method') === 'certificate';
     const privateKeyJwt = slot !== 'entra' && value('client_auth_method') === 'private_key_jwt';
 
     const save = useMutation({
@@ -118,30 +119,33 @@ function ProviderCredentials({ slot, provider, settings, extraPayload, saveLabel
     const removeButton = (field: string, label: string) => configured(field)
         ? <Button type="button" variant="ghost" size="sm" disabled={!editable || remove.isPending} onClick={() => remove.mutate(field)}><Trash2 className="mr-1 h-3.5 w-3.5" />{t('Remove: {name}', { name: label })}</Button>
         : null;
-    const pem = (field: string, label: string, help: string, placeholder?: string) => (
-        <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label htmlFor={`${slot}-${field}`}>{label}</Label>
-                <div className="flex items-center gap-1">
-                    {removeButton(field, label)}
-                    <label className={`inline-flex h-8 items-center rounded-md border px-2 text-xs font-medium ${editable ? 'cursor-pointer' : 'opacity-50'}`}><Upload className="mr-1 h-3.5 w-3.5" />{t('Load file')}
-                        <input type="file" accept=".pem,.crt,.cer,.key" className="sr-only" disabled={!editable} onChange={async (event) => {
-                            try { const text = await readPemFile(event.target.files?.[0]); if (text !== null) set(key(field), text); }
-                            catch (error) { toast({ title: t('File not loaded'), description: error instanceof Error ? t(error.message) : t('Unknown error'), variant: 'destructive' }); }
-                            event.target.value = '';
-                        }} /></label>
-                </div>
-            </div>
-            <Textarea id={`${slot}-${field}`} rows={4} spellCheck={false} className="font-mono text-xs" disabled={!editable} placeholder={placeholder ?? '-----BEGIN CERTIFICATE-----'} value={value(field)} onChange={(event) => set(key(field), event.target.value)} />
-            <p className="text-xs text-muted-foreground">{help}</p>
-        </div>
+    const pem = (field: string, label: string, help: string) => (
+        <PemField id={`${slot}-${field}`} label={label} help={help} disabled={!editable} value={value(field)} onChange={(next) => set(key(field), next)}
+            privateKey={field.endsWith('private_key')} configured={configured(field)} action={removeButton(field, label)} />
     );
 
     if (slot === 'entra') {
         return <div className="space-y-4">
             {input('azure_ad_client_id', t('Client ID'), { placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' })}
-            {input('azure_ad_client_secret', t('Client Secret'), { secret: true, placeholder: '••••••••' })}
             {input('azure_ad_tenant_id', t('Tenant ID'), { placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' })}
+            {!entraCertificate ? input('azure_ad_client_secret', t('Client Secret'), { secret: true, placeholder: '••••••••' }) : null}
+            <details className="rounded-lg border p-3" open={entraCertificate}>
+                <summary className="cursor-pointer text-sm font-medium">{t('Advanced: certificate instead of a client secret')}</summary>
+                <div className="mt-3 space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="entra-auth-method">{t('Application authentication')}</Label>
+                        <Select value={entraCertificate ? 'certificate' : 'client_secret'} disabled={!editable} onValueChange={(next) => set('azure_ad_client_auth_method', next)}>
+                            <SelectTrigger id="entra-auth-method"><SelectValue /></SelectTrigger>
+                            <SelectContent><SelectItem value="client_secret">{t('Client Secret')}</SelectItem><SelectItem value="certificate">{t('Certificate')}</SelectItem></SelectContent>
+                        </Select>
+                    </div>
+                    {entraCertificate ? <>
+                        <p className="text-xs text-muted-foreground">{t('Upload the public certificate to the app registration under Certificates & secrets. To renew it, upload the new one there first, then replace both fields here together.')} {t('A saved client secret is kept, so you can switch back.')}</p>
+                        {pem('azure_ad_client_certificate', t('Application certificate (PEM)'), settings?.azure_ad_client_certificate_summary ? t('Current: {summary}.', { summary: settings.azure_ad_client_certificate_summary }) : '')}
+                        {pem('azure_ad_client_private_key', t('Application private key (PEM)'), t('RSA key of 2048 bits or more, without a passphrase. It is encrypted before it is stored and is never shown again.'))}
+                    </> : null}
+                </div>
+            </details>
             <div className="flex justify-end border-t pt-4"><Button onClick={() => save.mutate()} disabled={!settings || !editable || save.isPending} className="gap-2"><Save className="h-4 w-4" /> {saveLabel}</Button></div>
         </div>;
     }
@@ -165,8 +169,7 @@ function ProviderCredentials({ slot, provider, settings, extraPayload, saveLabel
                     </Select>
                 </div>
                 {privateKeyJwt ? <>
-                    {pem('client_private_key', t('Client private key (PEM)'), t('RSA (2048+), EC P-256 or EC P-384, unencrypted. Stored in the private configuration file and never returned by the API.'),
-                        configured('client_private_key') ? t('A private key is configured. Paste or load a new one to replace it.') : '-----BEGIN PRIVATE KEY-----')}
+                    {pem('client_private_key', t('Client private key (PEM)'), t('RSA (2048+), EC P-256 or EC P-384, unencrypted. Stored in the private configuration file and never returned by the API.'))}
                     {pem('client_certificate', t('Client certificate (optional, PEM)'), summary('client_certificate')
                         ? `${t('Current: {summary}.', { summary: summary('client_certificate')! })} ${t('Adds an x5t#S256 thumbprint for providers that identify keys by certificate.')}`
                         : t('Adds an x5t#S256 thumbprint for providers that identify keys by certificate.'))}

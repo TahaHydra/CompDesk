@@ -45,6 +45,7 @@ COPY --from=builder /app/scripts/setup-core.mjs ./scripts/setup-core.mjs
 COPY --from=builder /app/scripts/setup-sso.mjs ./scripts/setup-sso.mjs
 COPY --from=builder /app/scripts/auth-policy.mjs ./scripts/auth-policy.mjs
 COPY --from=builder /app/scripts/oidc-policy.mjs ./scripts/oidc-policy.mjs
+COPY --from=builder /app/scripts/microsoft-credential.mjs ./scripts/microsoft-credential.mjs
 COPY --from=builder /app/scripts/oidc-discovery.mjs ./scripts/oidc-discovery.mjs
 COPY --from=builder /app/scripts/demo-data.mjs ./scripts/demo-data.mjs
 COPY --from=builder /app/scripts/demo-dataset.mjs ./scripts/demo-dataset.mjs

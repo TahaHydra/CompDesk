@@ -2,14 +2,16 @@ import NextAuth, { customFetch } from 'next-auth';
 import type { NextAuthConfig } from 'next-auth';
 import { decode as decodeSessionJwt } from 'next-auth/jwt';
 import { PrismaAdapter } from '@auth/prisma-adapter';
-import MicrosoftEntraID from 'next-auth/providers/microsoft-entra-id';
 import Credentials from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
 import type { Role } from '@prisma/client';
-import { getEffectiveLoginPolicy, isEntraRuntimeConfigured, isLoginMethodEnabled, resolveSsoSignInRole, storedAccountProvider } from '@/lib/login-policy';
+import { getEffectiveLoginPolicy, isLoginMethodEnabled, resolveSsoSignInRole, storedAccountProvider } from '@/lib/login-policy';
 import { createOidcProvider, createProviderFetch, getRuntimeOidcConfig, type OidcSlot } from '@/lib/oidc-provider';
+import { readEntraConfig } from '@/lib/entra-config';
+import { createEntraProvider } from '@/lib/entra-provider';
+import logger from '@/lib/logger';
 import { scheduleEntraStartupDiagnostic } from '@/lib/entra-diagnostic';
 import { normalizeEmail } from '@/lib/email-identity';
 import { applyLoginFailureDelay, checkLoginThrottle, clearLoginFailures, recordLoginFailure } from '@/lib/login-throttle';
@@ -18,6 +20,16 @@ import { requestSourceIp } from '@/lib/request-ip';
 scheduleEntraStartupDiagnostic();
 
 const SSO_PROVIDER_IDS = new Set(['microsoft-entra-id', 'oidc', 'oidc-next']);
+
+function entraProviders() {
+    try {
+        const config = readEntraConfig();
+        return config ? [createEntraProvider(config)] : [];
+    } catch (error) {
+        logger.error('Microsoft sign-in is disabled because its certificate cannot be used', { error: error instanceof Error ? error.message : 'unknown' });
+        return [];
+    }
+}
 
 // The active OpenID Connect slot, plus the staged slot used by SSO migration mode.
 function oidcProviders(slot: OidcSlot) {
@@ -95,30 +107,7 @@ export const authConfig: NextAuthConfig = {
     trustHost: true,
     providers: [
         // ── Microsoft Entra ID SSO (only if configured) ─────────
-        ...(isEntraRuntimeConfigured()
-            ? [MicrosoftEntraID({
-                clientId: process.env.AZURE_AD_CLIENT_ID!,
-                clientSecret: process.env.AZURE_AD_CLIENT_SECRET!,
-                issuer: `https://login.microsoftonline.com/${process.env.AZURE_AD_TENANT_ID}/v2.0`,
-                authorization: {
-                    params: {
-                        scope: 'openid profile email User.Read',
-                    },
-                },
-                // Signed Microsoft email claims are mutable, not proof of local-account
-                // ownership. Existing accounts link only from an authenticated session.
-                allowDangerousEmailAccountLinking: false,
-                profile(profile) {
-                    return {
-                        id: profile.sub,
-                        entraObjectId: profile.oid ?? profile.sub,
-                        name: profile.name ?? profile.preferred_username,
-                        email: normalizeEmail(profile.email ?? profile.preferred_username ?? ''),
-                        image: null,
-                    };
-                },
-            })]
-            : []),
+        ...entraProviders(),
 
         // ── Generic OpenID Connect SSO (only if configured) ──────
         ...oidcProviders('OIDC'),

@@ -118,12 +118,12 @@ describe('normalized identities and session revocation', () => {
 
     it('normalizes Entra profiles and links lookups through normalizedEmail', () => {
         const auth = source('src/lib/auth.ts');
-        expect(auth).toContain("email: normalizeEmail(profile.email ?? profile.preferred_username ?? '')");
+        expect(source('src/lib/entra-provider.ts')).toContain("email: normalizeEmail(profile.email ?? profile.preferred_username ?? '')");
         expect(auth).toContain('where: { normalizedEmail }');
         expect(auth).toContain('isSessionTokenCurrent');
         expect(auth).toContain('recordLoginFailure(email, sourceIp)');
         expect(auth).toContain('DUMMY_PASSWORD_HASH');
-        expect(auth).toContain('allowDangerousEmailAccountLinking: false');
+        expect(source('src/lib/entra-provider.ts')).toContain('allowDangerousEmailAccountLinking: false');
     });
 });
 

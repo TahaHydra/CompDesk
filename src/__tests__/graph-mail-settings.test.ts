@@ -4,7 +4,7 @@ const mockSend = jest.fn();
 const mockUpsert = jest.fn();
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: { appSetting: { upsert: mockUpsert }, $transaction: jest.fn() } }));
-jest.mock('@/lib/graph-mail', () => ({ getMailSettings: mockGet, mailProvider: (values: any) => values.mail_provider || 'smtp', graphMailConfig: jest.fn(), sendGraphMail: mockSend }));
+jest.mock('@/lib/graph-mail', () => ({ getMailSettings: mockGet, mailProvider: (values: any) => values.mail_provider || 'smtp', graphMailConfig: jest.fn(), graphAuthMethod: () => 'client_secret', graphCertificatePair: () => ({}), GraphMailError: class extends Error {}, sendGraphMail: mockSend }));
 jest.mock('@/lib/settings-secret', () => ({ encryptSettingSecret: (value: string) => `encrypted:${value}` }));
 jest.mock('@/lib/database-rate-limit', () => ({ consumeDatabaseRateLimit: jest.fn().mockResolvedValue({ allowed: true }) }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));

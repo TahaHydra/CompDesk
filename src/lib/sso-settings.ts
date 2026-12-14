@@ -1,5 +1,7 @@
+import { entraAuthMethod, isEntraConfigUsable, readEntraConfig } from '@/lib/entra-config';
 import { canEditManagedEnvironment, MANAGED_ENV_NAMES, OIDC_SETTING_FIELDS, readManagedEnvironment, updateManagedEnvironment } from '@/lib/managed-env';
 import { isOidcRuntimeConfigured, readOidcConfig, type OidcRuntimeConfig, type OidcSlot } from '@/lib/oidc-provider';
+import { encryptSettingSecret } from '@/lib/settings-secret';
 import { normalizeSettingValue, SettingsValidationError } from '@/lib/settings-validation';
 import { describeCertificate, normalizePem, parseCertificates, parsePrivateKey } from '@/lib/tls-material';
 
@@ -12,10 +14,11 @@ import { describeCertificate, normalizePem, parseCertificates, parsePrivateKey }
 export type SettingValue = string | null;
 export type OidcPrefix = 'oidc' | 'oidc_next';
 
-export const ENTRA_KEYS = ['azure_ad_client_id', 'azure_ad_client_secret', 'azure_ad_tenant_id'] as const;
+export const ENTRA_KEYS = ['azure_ad_client_id', 'azure_ad_client_secret', 'azure_ad_tenant_id', 'azure_ad_client_auth_method', 'azure_ad_client_certificate', 'azure_ad_client_private_key'] as const;
+const ENTRA_REMOVABLE_KEYS = new Set(['azure_ad_client_secret', 'azure_ad_client_certificate', 'azure_ad_client_private_key']);
 export const oidcKeys = (prefix: OidcPrefix) => OIDC_SETTING_FIELDS.map((field) => `${prefix}_${field}`);
 export const OIDC_KEYS = [...oidcKeys('oidc'), ...oidcKeys('oidc_next')];
-export const SSO_SECRET_KEYS = new Set(['azure_ad_client_secret', ...['oidc', 'oidc_next'].flatMap((prefix) => [`${prefix}_client_secret`, `${prefix}_client_private_key`])]);
+export const SSO_SECRET_KEYS = new Set(['azure_ad_client_secret', 'azure_ad_client_private_key', ...['oidc', 'oidc_next'].flatMap((prefix) => [`${prefix}_client_secret`, `${prefix}_client_private_key`])]);
 
 const SECRET_FIELDS = new Set(['client_secret', 'client_private_key']);
 const PEM_FIELDS = new Set(['client_private_key', 'client_certificate', 'ca_certificate']);
@@ -78,11 +81,45 @@ export async function applyOidcSettings(prefix: OidcPrefix, submitted: Map<strin
     return updateManagedEnvironment(writes);
 }
 
+/** Validates one Entra value on its own; applyEntraSettings() checks that they work together. */
+export function normalizeEntraSetting(key: string, raw: unknown): SettingValue {
+    if (raw === null) {
+        if (!ENTRA_REMOVABLE_KEYS.has(key)) throw new SettingsValidationError(`${key} cannot be removed.`);
+        return null;
+    }
+    if (key === 'azure_ad_client_certificate' || key === 'azure_ad_client_private_key') {
+        if (typeof raw !== 'string') throw new SettingsValidationError(`${key} must be a string, or null to remove it.`);
+        return normalizePem(raw);
+    }
+    return normalizeSettingValue(key, raw);
+}
+
+/**
+ * Applies submitted values after checking the resulting configuration exactly as the restarted
+ * process will read it. The certificate and key are always checked as a pair, so a rotation that
+ * replaces only one of them is refused and the working pair stays in place.
+ */
 export async function applyEntraSettings(submitted: Map<string, SettingValue>, legacy: Record<string, string>): Promise<boolean> {
     const managedEnv = await readManagedEnvironment();
-    const effective = Object.fromEntries(ENTRA_KEYS.map((key) => [key, submitted.get(key) || managedValue(managedEnv, key) || legacy[key] || '']));
-    if (ENTRA_KEYS.some((key) => !effective[key])) throw new SettingsValidationError('Client ID, Client Secret, and Tenant ID are all required for Microsoft sign-in.');
-    return updateManagedEnvironment(effective);
+    const effective: Record<string, string> = Object.fromEntries(ENTRA_KEYS.map((key) => [key, submitted.get(key) === null ? '' : submitted.get(key) || managedValue(managedEnv, key) || legacy[key] || '']));
+    const env = {
+        ...process.env,
+        ...Object.fromEntries(ENTRA_KEYS.map((key) => [MANAGED_ENV_NAMES[key], effective[key]])),
+    } as NodeJS.ProcessEnv;
+    const replacesPair = Boolean(submitted.get('azure_ad_client_certificate') || submitted.get('azure_ad_client_private_key'));
+    if (replacesPair) readEntraConfig({ ...env, AZURE_AD_CLIENT_AUTH_METHOD: 'certificate' });
+    if (!readEntraConfig(env)) {
+        throw new SettingsValidationError(entraAuthMethod(env) === 'certificate'
+            ? 'Client ID, Tenant ID, and an application certificate with its private key are all required for Microsoft sign-in.'
+            : 'Client ID, Client Secret, and Tenant ID are all required for Microsoft sign-in.');
+    }
+    const privateKey = submitted.get('azure_ad_client_private_key');
+    return updateManagedEnvironment({
+        // Values saved in the database by older versions move to the environment file here.
+        ...Object.fromEntries(['azure_ad_client_id', 'azure_ad_client_secret', 'azure_ad_tenant_id'].map((key) => [key, effective[key]])),
+        ...Object.fromEntries([...submitted].filter(([, value]) => value !== '')),
+        ...(privateKey ? { azure_ad_client_private_key: encryptSettingSecret(privateKey) } : {}),
+    });
 }
 
 /** Removes every value of a slot, e.g. the previous provider after a migration is finished. */
@@ -118,7 +155,12 @@ export async function ssoSettingsSummary(legacy: Record<string, string>): Promis
         azure_ad_tenant_id: managedValue(managedEnv, 'azure_ad_tenant_id') || legacy.azure_ad_tenant_id || '',
         azure_ad_client_secret: '',
         azure_ad_client_secret_configured: flag(managedValue(managedEnv, 'azure_ad_client_secret')),
-        azure_ad_runtime_configured: flag(process.env.AZURE_AD_CLIENT_ID && process.env.AZURE_AD_CLIENT_SECRET && process.env.AZURE_AD_TENANT_ID),
+        azure_ad_client_auth_method: managedValue(managedEnv, 'azure_ad_client_auth_method') === 'certificate' ? 'certificate' : 'client_secret',
+        azure_ad_client_certificate: managedValue(managedEnv, 'azure_ad_client_certificate'),
+        azure_ad_client_certificate_summary: managedValue(managedEnv, 'azure_ad_client_certificate') ? certificateSummary(managedValue(managedEnv, 'azure_ad_client_certificate')) : process.env.AZURE_AD_CLIENT_CERTIFICATE_FILE ? 'Provided by AZURE_AD_CLIENT_CERTIFICATE_FILE' : '',
+        azure_ad_client_private_key: '',
+        azure_ad_client_private_key_configured: flag(managedValue(managedEnv, 'azure_ad_client_private_key') || process.env.AZURE_AD_CLIENT_PRIVATE_KEY_FILE),
+        azure_ad_runtime_configured: flag(isEntraConfigUsable()),
         azure_ad_restart_required: flag(restartPending(managedEnv, ENTRA_KEYS)),
     };
     for (const prefix of ['oidc', 'oidc_next'] as const) {

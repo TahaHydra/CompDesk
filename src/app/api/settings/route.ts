@@ -13,10 +13,11 @@ import { removeUploadedImage } from '@/lib/uploaded-image';
 import { getEmailDeliveryStatus } from '@/lib/email';
 import { normalizeSettingValue, SettingsValidationError, validateSmtpSecurityCombination } from '@/lib/settings-validation';
 import { decryptSettingSecret, encryptSettingSecret, getEnvironmentSmtpPassword, hasIgnoredEnvironmentSmtpPlaceholder, hasSettingsEncryptionKey, isEncryptedSettingSecret, SettingsSecretError } from '@/lib/settings-secret';
-import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, normalizeOidcSetting, OIDC_KEYS, prefixOf, ssoSettingsSummary, type SettingValue } from '@/lib/sso-settings';
+import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, normalizeEntraSetting, normalizeOidcSetting, OIDC_KEYS, prefixOf, ssoSettingsSummary, type SettingValue } from '@/lib/sso-settings';
 import { defaultSsoButtonText, isDefaultSsoButtonText, parseSsoProvider, SSO_OIDC_SLOT_KEY } from '@/lib/sso-presets';
 import { assertKeyMatchesCertificate, normalizePem, parseCertificates, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
 import { AuthenticationPolicyError } from '../../../../scripts/auth-policy.mjs';
+import { MicrosoftCredentialError } from '../../../../scripts/microsoft-credential.mjs';
 
 const SMTP_PEM_KEYS = new Set(['smtp_ca_certificate', 'smtp_client_certificate', 'smtp_client_key']);
 const SSO_LOGIN_KEYS = new Set(['sso_provider', 'login_sso_enabled', 'sso_button_text']);
@@ -158,6 +159,8 @@ export async function PATCH(request: Request) {
                 values.set(key, JSON.stringify(colors.data));
             } else if (SMTP_PEM_KEYS.has(key)) {
                 values.set(key, normalizeSmtpPem(key, rawValue));
+            } else if ((ENTRA_KEYS as readonly string[]).includes(key)) {
+                values.set(key, normalizeEntraSetting(key, rawValue));
             } else if (OIDC_KEYS.includes(key)) {
                 values.set(key, normalizeOidcSetting(key, rawValue));
             } else {
@@ -266,7 +269,7 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ success: true, restartRequired, ...(warning ? { warning } : {}) });
     } catch (error) {
         logger.error('Failed to update settings', { error });
-        if (error instanceof SettingsValidationError || error instanceof TlsMaterialError || error instanceof OidcConfigError) {
+        if (error instanceof SettingsValidationError || error instanceof TlsMaterialError || error instanceof OidcConfigError || error instanceof MicrosoftCredentialError) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
         if (error instanceof AuthenticationPolicyError || error instanceof SettingsSecretError || error instanceof ManagedEnvironmentError) {

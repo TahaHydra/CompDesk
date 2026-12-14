@@ -11,6 +11,10 @@ const MANAGED_ENV_KEYS: Readonly<Record<string, string>> = {
     azure_ad_client_id: 'AZURE_AD_CLIENT_ID',
     azure_ad_client_secret: 'AZURE_AD_CLIENT_SECRET',
     azure_ad_tenant_id: 'AZURE_AD_TENANT_ID',
+    azure_ad_client_auth_method: 'AZURE_AD_CLIENT_AUTH_METHOD',
+    azure_ad_client_certificate: 'AZURE_AD_CLIENT_CERTIFICATE',
+    // Stored encrypted with APP_SETTINGS_ENCRYPTION_KEY.
+    azure_ad_client_private_key: 'AZURE_AD_CLIENT_PRIVATE_KEY',
     // The active OpenID Connect slot and the staged SSO-migration slot.
     ...Object.fromEntries(['oidc', 'oidc_next'].flatMap((slot) => OIDC_SETTING_FIELDS.map((field) => [`${slot}_${field}`, `${slot}_${field}`.toUpperCase()]))),
 };
