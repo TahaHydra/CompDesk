@@ -6,7 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { assertApiResponseSafe, projectTicketFormForRole } from '@/lib/api-dto';
 import { createTicketSchema } from '@/lib/validations';
 import { checkRateLimit } from '@/lib/utils';
-import { getQueueInboxQueueIds } from '@/lib/permissions';
+import { canNavigateQueue, loadStaffScope, scopeCovers } from '@/lib/permissions';
 import {
     buildTicketTagFilter,
     buildTicketTextSearch,
@@ -50,15 +50,12 @@ export async function GET(req: NextRequest) {
         const userId = session.user.id;
         const view = normalizeTicketView(role, searchParams.get('view'), Boolean(search));
 
-        const accessibleQueueIds = role === 'AGENT' || role === 'ADMIN'
-            ? await getQueueInboxQueueIds(userId, role) ?? []
-            : null;
-        const visibility = buildTicketVisibilityWhere(userId, role, view, accessibleQueueIds);
-        const conditions: Prisma.TicketWhereInput[] = [visibility];
+        const scope = await loadStaffScope(userId, role);
+        const conditions: Prisma.TicketWhereInput[] = [buildTicketVisibilityWhere(userId, role, view, scope)];
 
         const queueId = searchParams.get('queueId');
         if (queueId && queueId !== 'all') {
-            if (accessibleQueueIds && !accessibleQueueIds.includes(queueId)) {
+            if (role !== 'USER' && !canNavigateQueue(scope, queueId)) {
                 return NextResponse.json({ error: 'You cannot filter tickets from this department' }, { status: 403 });
             }
             conditions.push({ queueId });
@@ -74,7 +71,7 @@ export async function GET(req: NextRequest) {
             if (queueId && queueId !== 'all' && category.queueId !== queueId) {
                 return NextResponse.json({ error: 'The selected category does not belong to the selected department' }, { status: 400 });
             }
-            if (accessibleQueueIds && !accessibleQueueIds.includes(category.queueId)) {
+            if (role !== 'USER' && !scopeCovers(scope, { queueId: category.queueId, categoryId })) {
                 return NextResponse.json({ error: 'You cannot filter tickets from this category' }, { status: 403 });
             }
             conditions.push({ categoryId });

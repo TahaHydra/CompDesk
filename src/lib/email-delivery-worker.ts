@@ -11,7 +11,7 @@ import {
 import { normalizeLanguage, translate, type AppLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
 import { ticketHistoryText } from '@/lib/ticket-history';
-import { canAccessTicket, getAgentAccessibleQueueIds } from '@/lib/permissions';
+import { canAccessTicket, newTicketAudienceWhere } from '@/lib/permissions';
 import { projectPublicTicketTimelineEvent, ticketPublicTitle } from '@/lib/ticket-form/privacy';
 
 const emailAddress = z.email();
@@ -122,14 +122,14 @@ async function renderEmail(job: QueuedEmail, ticket: {
 }
 
 async function validateRecipient(event: QueuedEmail['event'], target: {
-    ticket: { id: string; queueId: string; requesterId: string } | null;
+    ticket: { id: string; queueId: string; categoryId: string | null; requesterId: string } | null;
     recipient: { id: string; email: string; role: Parameters<typeof canAccessTicket>[1]; isActive: boolean } | null;
 }) {
     const { ticket, recipient } = target;
     if (!ticket || !recipient?.isActive) return false;
     if (event === 'DEPARTMENT_TICKET_CREATED') {
-        return recipient.role !== 'USER' && recipient.id !== ticket.requesterId
-            && (await getAgentAccessibleQueueIds(recipient.id)).includes(ticket.queueId);
+        return recipient.id !== ticket.requesterId
+            && !!await prisma.user.findFirst({ where: { AND: [{ id: recipient.id }, newTicketAudienceWhere(ticket)] }, select: { id: true } });
     }
     if (!await canAccessTicket(recipient.id, recipient.role, ticket)) return false;
     if (event === 'TICKET_CREATED') return recipient.id === ticket.requesterId;
@@ -177,7 +177,7 @@ async function deliverEmail(job: QueuedEmail, loads: { branding: () => Promise<B
         const target = await prisma.emailDelivery.findUnique({
             where: owned,
             select: {
-                ticket: { select: { id: true, requesterId: true, queueId: true, key: true, title: true, formSchemaSnapshot: true, queue: { select: { name: true } } } },
+                ticket: { select: { id: true, requesterId: true, queueId: true, categoryId: true, key: true, title: true, formSchemaSnapshot: true, queue: { select: { name: true } } } },
                 recipient: { select: { id: true, role: true, email: true, isActive: true, preferredLanguage: true } },
             },
         });

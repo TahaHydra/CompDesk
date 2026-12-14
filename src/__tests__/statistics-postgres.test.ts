@@ -3,6 +3,7 @@ import { ticketActivitySql } from '@/lib/statistics-server';
 import { pagedAgentsSql, performanceSql, type PerformanceScope } from '@/lib/agent-performance';
 import type { AgentPerformance } from '@/lib/statistics';
 import type { Measurements } from '@/lib/statistics';
+import { departmentScope } from './helpers/staff-scope';
 
 // CI provides a PostgreSQL service. Local runs can opt in using a test URL.
 // Use only a transaction-local temporary table, independent of application data.
@@ -18,9 +19,15 @@ postgresTest('attributes work to the author and keeps each agent’s activity in
             await tx.$executeRaw`CREATE TEMP TABLE queue_members (queue_id text, user_id text, role text) ON COMMIT DROP`;
             await tx.$executeRaw`CREATE TEMP TABLE queue_groups (queue_id text, group_id text, role text) ON COMMIT DROP`;
             await tx.$executeRaw`CREATE TEMP TABLE group_members (group_id text, user_id text) ON COMMIT DROP`;
+            await tx.$executeRaw`CREATE TEMP TABLE queues (id text, organization_id text) ON COMMIT DROP`;
+            await tx.$executeRaw`CREATE TEMP TABLE categories (id text, queue_id text) ON COMMIT DROP`;
+            await tx.$executeRaw`CREATE TEMP TABLE category_members (category_id text, user_id text) ON COMMIT DROP`;
+            await tx.$executeRaw`CREATE TEMP TABLE category_groups (category_id text, group_id text) ON COMMIT DROP`;
+            await tx.$executeRaw`CREATE TEMP TABLE organization_members (organization_id text, user_id text) ON COMMIT DROP`;
+            await tx.$executeRaw`CREATE TEMP TABLE organization_groups (organization_id text, group_id text) ON COMMIT DROP`;
             await tx.$executeRaw`CREATE TEMP TABLE ticket_assignees (ticket_id text, user_id text) ON COMMIT DROP`;
             await tx.$executeRaw`CREATE TEMP TABLE tickets (id text, queue_id text, status text, created_at timestamp,
-                resolved_at timestamp, closed_at timestamp, requester_id text DEFAULT 'customer') ON COMMIT DROP`;
+                resolved_at timestamp, closed_at timestamp, requester_id text DEFAULT 'customer', category_id text) ON COMMIT DROP`;
             await tx.$executeRaw`CREATE TEMP TABLE timeline_events (id text, ticket_id text, user_id text, type text,
                 created_at timestamp, metadata jsonb, deleted_at timestamp) ON COMMIT DROP`;
             await tx.$executeRaw`INSERT INTO users VALUES ('a','Alice','AGENT'), ('b','Bob','AGENT'), ('c','Carl','AGENT'),
@@ -89,7 +96,7 @@ postgresTest('attributes work to the author and keeps each agent’s activity in
             expect(team[1]).toMatchObject({ replies: 2, answered: 2, responses: 1, responseSeconds: 10800,
                 resolved: 1, resolutionSeconds: 18000, active: { PENDING_USER: 1 } });
             expect(team[2]).toMatchObject({ replies: 0, resolved: 0, responseSeconds: null });
-            const personal = await read({ kind: 'personal', userId: 'a', queueIds: ['it'] });
+            const personal = await read({ kind: 'personal', userId: 'a', tickets: departmentScope('it') });
             expect(personal).toHaveLength(1);
             expect(personal[0]).toMatchObject({ id: 'a', replies: 2, answered: 1, resolved: 0 });
             const both = await read({ kind: 'managed', queueIds: ['it', 'hr'] });

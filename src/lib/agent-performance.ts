@@ -1,12 +1,12 @@
 import { Prisma, type Role } from '@prisma/client';
-import { getAdministeredQueueIds, getQueueInboxQueueIds, isAdminRole, isAgentRole } from '@/lib/permissions';
+import { canNavigateQueue, isAdminRole, isAgentRole, isEmptyScope, loadStaffScope, navigableQueueWhere, scopeWithin, ticketScopeSql, type StaffScope } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { activityBuckets, FIRST_AGENT_PAGE, statisticsWindow, type AgentPage, type AgentPerformance, type PerformanceReport, type Period } from '@/lib/statistics';
 import { resolvedWithin } from '@/lib/statistics-server';
 import { broadestTicketView } from '@/lib/ticket-search';
 
 export type PerformanceScope =
-    | { kind: 'personal'; userId: string; queueIds: string[] | null }
+    | { kind: 'personal'; userId: string; tickets: StaffScope }
     | { kind: 'managed'; queueIds: string[] }
     | { kind: 'global'; queueIds: string[] | null };
 
@@ -69,19 +69,19 @@ export async function performanceReport(userId: string, role: Role, report: Perf
     if (!isAgentRole(role) || (report === 'agents' && !isAdminRole(role))) return null;
 
     // An administrator's own inbox can be wider than their management authority.
-    const allowed = role === 'SUPER_ADMIN' ? null : report === 'agents'
-        ? await getAdministeredQueueIds(userId)
-        : await getQueueInboxQueueIds(userId, role) ?? [];
-    if (queueId && allowed && !allowed.includes(queueId)) return null;
+    const own = await loadStaffScope(userId, role);
+    const allowed: StaffScope = report === 'agents' ? { ...own, departmentIds: own.administeredDepartmentIds, categories: [] } : own;
+    if (queueId && !canNavigateQueue(allowed, queueId)) return null;
     const departments = await prisma.queue.findMany({
-        where: allowed ? { id: { in: allowed } } : {},
+        where: navigableQueueWhere(allowed),
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
     });
     if (queueId && !departments.some((department) => department.id === queueId)) return null;
-    const queueIds = queueId ? [queueId] : allowed;
-    const scope: PerformanceScope = report === 'personal' ? { kind: 'personal', userId, queueIds }
-        : role === 'SUPER_ADMIN' ? { kind: 'global', queueIds } : { kind: 'managed', queueIds: queueIds ?? [] };
+    const tickets = queueId ? scopeWithin(allowed, queueId) : allowed;
+    const empty = isEmptyScope(tickets);
+    const scope: PerformanceScope = report === 'personal' ? { kind: 'personal', userId, tickets }
+        : role === 'SUPER_ADMIN' ? { kind: 'global', queueIds: queueId ? [queueId] : null } : { kind: 'managed', queueIds: tickets.departmentIds };
     const { start, end, days, monthly } = statisticsWindow(period);
     const sql = performanceSql(scope, start, end);
     const common = {
@@ -89,14 +89,14 @@ export async function performanceReport(userId: string, role: Role, report: Perf
         start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10),
     };
     if (report === 'agents') {
-        const [result] = queueIds?.length === 0 ? [] : await withoutJit<AgentResult[]>(pagedAgentsSql(sql, paging));
+        const [result] = empty ? [] : await withoutJit<AgentResult[]>(pagedAgentsSql(sql, paging));
         return {
             ...common, report, buckets: [], agents: result?.agents ?? [],
             pagination: { page: paging.page, limit: paging.limit, total: result?.total ?? 0,
                 maxActive: result?.maxActive ?? 0, rosterVersion: result?.rosterVersion ?? '' },
         };
     }
-    const rows = queueIds?.length === 0 ? [] : await withoutJit<Row[]>(sql);
+    const rows = empty ? [] : await withoutJit<Row[]>(sql);
     const daily = rows[0]?.daily ?? [];
     return {
         report, ...common,
@@ -117,13 +117,23 @@ function publicReply(alias: 'event' | 'previous') {
 export function performanceSql(scope: PerformanceScope, start: Date, now: Date) {
     const from = start.toISOString().slice(0, -1);
     const through = now.toISOString().slice(0, -1);
-    const queues = (field: Prisma.Sql) => scope.queueIds === null ? Prisma.sql`TRUE`
-        : scope.queueIds.length ? Prisma.sql`${field} IN (${Prisma.join(scope.queueIds)})` : Prisma.sql`FALSE`;
+    // A personal report follows the viewer's own ticket scope; comparisons cover whole departments.
+    const queueIds = scope.kind === 'personal' ? [] : scope.queueIds;
+    const queues = (field: Prisma.Sql) => queueIds === null ? Prisma.sql`TRUE`
+        : queueIds.length ? Prisma.sql`${field} IN (${Prisma.join(queueIds)})` : Prisma.sql`FALSE`;
     const membership = scope.kind === 'managed' ? Prisma.sql`role = 'agent'` : Prisma.sql`role IN ('agent','admin')`;
+    const administrators = scope.kind === 'managed' ? Prisma.empty : Prisma.sql`
+            UNION
+            SELECT om.user_id, q.id, NULL FROM organization_members om JOIN queues q ON q.organization_id = om.organization_id
+            WHERE ${queues(Prisma.sql`q.id`)}
+            UNION
+            SELECT gm.user_id, q.id, NULL FROM organization_groups og JOIN queues q ON q.organization_id = og.organization_id
+            JOIN group_members gm ON gm.group_id = og.group_id WHERE ${queues(Prisma.sql`q.id`)}`;
     const actor = (field: Prisma.Sql) => {
         if (scope.kind === 'personal') return Prisma.sql`${field} = ${scope.userId}`;
         if (scope.kind === 'managed') return Prisma.sql`EXISTS (
             SELECT 1 FROM members m WHERE m.user_id = ${field} AND m.queue_id = t.queue_id
+              AND (m.category_id IS NULL OR m.category_id = t.category_id)
         )`;
         return Prisma.sql`TRUE`;
     };
@@ -133,12 +143,20 @@ export function performanceSql(scope: PerformanceScope, start: Date, now: Date) 
 
     return Prisma.sql`
         WITH members AS (
-            SELECT user_id, queue_id FROM queue_members WHERE ${membership} AND ${queues(Prisma.sql`queue_id`)}
+            -- A null category means the whole department.
+            SELECT user_id, queue_id, NULL::text AS category_id FROM queue_members WHERE ${membership} AND ${queues(Prisma.sql`queue_id`)}
             UNION
-            SELECT gm.user_id, qg.queue_id FROM queue_groups qg JOIN group_members gm ON gm.group_id = qg.group_id
+            SELECT gm.user_id, qg.queue_id, NULL FROM queue_groups qg JOIN group_members gm ON gm.group_id = qg.group_id
             WHERE ${membership} AND ${queues(Prisma.sql`qg.queue_id`)}
+            UNION
+            SELECT cm.user_id, c.queue_id, c.id FROM category_members cm JOIN categories c ON c.id = cm.category_id
+            WHERE ${queues(Prisma.sql`c.queue_id`)}
+            UNION
+            SELECT gm.user_id, c.queue_id, c.id FROM category_groups cg JOIN categories c ON c.id = cg.category_id
+            JOIN group_members gm ON gm.group_id = cg.group_id WHERE ${queues(Prisma.sql`c.queue_id`)}
+            ${administrators}
         ), scoped AS NOT MATERIALIZED (
-            SELECT * FROM tickets WHERE status <> 'WITHDRAWN' AND ${queues(Prisma.sql`queue_id`)}
+            SELECT * FROM tickets t WHERE t.status <> 'WITHDRAWN' AND ${scope.kind === 'personal' ? ticketScopeSql(scope.tickets) : queues(Prisma.sql`t.queue_id`)}
         ), work AS (
             SELECT a.user_id, t.id, t.status::text AS kind, NULL::timestamp AS at, NULL::double precision AS seconds
             FROM scoped t JOIN ticket_assignees a ON a.ticket_id = t.id

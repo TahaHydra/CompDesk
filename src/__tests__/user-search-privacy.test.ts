@@ -1,9 +1,11 @@
 const mockAuth = jest.fn();
-type FakeUser = { id: string; name: string; email: string; role: string; queueMemberships: unknown[]; groupMemberships: unknown[] };
+type FakeUser = { id: string; name: string; email: string; role: string };
 let people: FakeUser[] = [];
 const contains = (value: string, needle: string) => value.toLowerCase().includes(needle.toLowerCase());
 /** Applies the search route's name/email filters the way PostgreSQL would, including `take`. */
-function fakeFindMany({ where, take }: { where: { AND: Array<Record<string, any>> }; take: number }) {
+function fakeFindMany({ where, take }: { where: { id?: object; AND: Array<Record<string, any>> }; take: number }) {
+    // Second lookup: the departments of the people found. Everyone works in IT Support.
+    if (where.id) return Promise.resolve(people.map((user) => ({ ...user, queueMemberships: [{ role: 'agent', queue: { id: 'queue-it', name: 'IT Support' } }], categoryMemberships: [], organizationMemberships: [], groupMemberships: [] })));
     const text = where.AND[0];
     const nameMatch = (user: FakeUser, clause: Record<string, any>) => clause.OR.some((option: Record<string, any>) => option.id
         ? user.id === option.id
@@ -13,7 +15,7 @@ function fakeFindMany({ where, take }: { where: { AND: Array<Record<string, any>
         if (text.OR) return nameMatch(user, text);
         return contains(user.email, text.email.contains) && !nameMatch(user, text.NOT);
     });
-    return Promise.resolve(rows.sort((left, right) => left.name.localeCompare(right.name)).slice(0, take));
+    return Promise.resolve(rows.sort((left, right) => left.name.localeCompare(right.name)).slice(0, take) as object[]);
 }
 const mockPrisma = {
     user: { findMany: jest.fn(fakeFindMany), findUnique: jest.fn() },
@@ -23,7 +25,8 @@ const mockPrisma = {
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({
-    getQueueInboxQueueIds: jest.fn().mockResolvedValue(['queue-it']),
+    ...jest.requireActual('@/lib/permissions'),
+    loadStaffScope: jest.fn().mockResolvedValue(jest.requireActual('./helpers/staff-scope').departmentScope('queue-it')),
     getAdministeredQueueIds: jest.fn().mockResolvedValue([]),
 }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
@@ -33,7 +36,6 @@ import { GET } from '@/app/api/users/search/route';
 
 const agent = (id: string, name: string, email: string): FakeUser => ({
     id, name, email, role: 'AGENT',
-    queueMemberships: [{ queueId: 'queue-it', queue: { name: 'IT Support' } }], groupMemberships: [],
 });
 const colleague = agent('colleague', 'Sophie Laurent', 'sophie.private@example.com');
 const search = (q: string) => GET(new NextRequest(`http://localhost/api/users/search?kind=assignee&q=${encodeURIComponent(q)}`));

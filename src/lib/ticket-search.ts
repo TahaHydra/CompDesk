@@ -1,4 +1,5 @@
 import { Prisma, type Role } from '@prisma/client';
+import { ticketScopeWhere, type StaffScope } from '@/lib/permissions';
 
 export type TicketView = 'my' | 'queue' | 'all';
 export type TicketTagMode = 'any';
@@ -24,13 +25,12 @@ export function ticketScopeLabel(role: Role, view: TicketView): string {
     return role === 'AGENT' ? 'All tickets in accessible departments' : 'All tickets in accessible or administered departments';
 }
 
-export function buildTicketVisibilityWhere(userId: string, role: Role, view: TicketView, accessibleQueueIds: string[] | null): Prisma.TicketWhereInput {
+export function buildTicketVisibilityWhere(userId: string, role: Role, view: TicketView, scope: StaffScope): Prisma.TicketWhereInput {
     if (role === 'USER') return { requesterId: userId };
-    const personal: Prisma.TicketWhereInput = { OR: [{ assignments: { some: { userId } } }, { requesterId: userId }] };
-    if (role === 'SUPER_ADMIN') return view === 'my' ? personal : {};
-    const queueIds = accessibleQueueIds ?? [];
-    const departments = { queueId: { in: queueIds.length > 0 ? queueIds : ['__none__'] } };
-    return view === 'my' ? { AND: [departments, personal] } : departments;
+    const visible = ticketScopeWhere(scope);
+    if (view !== 'my') return visible;
+    // Being assigned to a ticket or having requested it never replaces current access.
+    return { AND: [visible, { OR: [{ assignments: { some: { userId } } }, { requesterId: userId }] }] };
 }
 
 /** Gate searchable columns in PostgreSQL so matching/pagination/counts cannot reveal hidden values. */

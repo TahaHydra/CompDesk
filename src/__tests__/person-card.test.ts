@@ -1,26 +1,26 @@
 const mockAuth = jest.fn();
 const mockPrisma = {
-    user: { findUnique: jest.fn() },
+    user: { findUnique: jest.fn(), findMany: jest.fn() },
     ticket: { findUnique: jest.fn(), count: jest.fn() },
     timelineEvent: { count: jest.fn() },
     appSetting: { findUnique: jest.fn() },
-    queueMember: { findMany: jest.fn() },
-    groupMember: { findMany: jest.fn() },
 };
 const mockCanAccessTicket = jest.fn();
-const mockInbox = jest.fn();
+const mockScope = jest.fn();
 const mockAdministered = jest.fn();
 
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({
+    ...jest.requireActual('@/lib/permissions'),
     canAccessTicket: (...args: unknown[]) => mockCanAccessTicket(...args),
-    getQueueInboxQueueIds: (...args: unknown[]) => mockInbox(...args),
+    loadStaffScope: (...args: unknown[]) => mockScope(...args),
     getAdministeredQueueIds: (...args: unknown[]) => mockAdministered(...args),
 }));
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/users/[id]/card/route';
+import { departmentScope, GLOBAL_SCOPE } from './helpers/staff-scope';
 
 const AGENT_ID = '11111111-1111-4111-8111-111111111111';
 const REQUESTER_ID = '22222222-2222-4222-8222-222222222222';
@@ -40,16 +40,15 @@ describe('person card endpoint', () => {
         jest.clearAllMocks();
         mockPrisma.user.findUnique.mockResolvedValue(agent);
         mockPrisma.appSetting.findUnique.mockResolvedValue(null);
-        mockPrisma.queueMember.findMany.mockResolvedValue([
-            { userId: AGENT_ID, queue: { id: IT, name: 'IT Support' } },
-            { userId: AGENT_ID, queue: { id: HR, name: 'HR' } },
-        ]);
-        mockPrisma.groupMember.findMany.mockResolvedValue([]);
+        mockPrisma.user.findMany.mockResolvedValue([{
+            id: AGENT_ID, role: 'AGENT', categoryMemberships: [], organizationMemberships: [], groupMemberships: [],
+            queueMemberships: [{ role: 'agent', queue: { id: IT, name: 'IT Support' } }, { role: 'agent', queue: { id: HR, name: 'HR' } }],
+        }]);
         mockPrisma.ticket.findUnique.mockResolvedValue({ id: TICKET_ID, requesterId: REQUESTER_ID, queueId: IT, assignments: [{ userId: AGENT_ID }], watchers: [] });
         mockPrisma.ticket.count.mockResolvedValue(2);
         mockPrisma.timelineEvent.count.mockResolvedValue(0);
         mockCanAccessTicket.mockResolvedValue(true);
-        mockInbox.mockResolvedValue([IT]);
+        mockScope.mockResolvedValue(departmentScope(IT));
         mockAdministered.mockResolvedValue([]);
     });
 
@@ -98,7 +97,7 @@ describe('person card endpoint', () => {
     it('lets staff open colleagues in a shared department, and nobody else', async () => {
         as('44444444-4444-4444-8444-444444444444', 'AGENT');
         expect((await open(AGENT_ID)).status).toBe(200);
-        mockInbox.mockResolvedValue(['queue-finance']);
+        mockScope.mockResolvedValue(departmentScope('queue-finance'));
         expect((await open(AGENT_ID)).status).toBe(404);
     });
 
@@ -114,10 +113,10 @@ describe('person card endpoint', () => {
 
     it('shows staff the departments they share with the person, and Super Admins all of them', async () => {
         as('44444444-4444-4444-8444-444444444444', 'AGENT');
-        mockInbox.mockResolvedValue([IT, HR]);
+        mockScope.mockResolvedValue(departmentScope(IT, HR));
         expect((await (await open(AGENT_ID)).json()).departments).toEqual(['HR', 'IT Support']);
         as('99999999-9999-4999-8999-999999999999', 'SUPER_ADMIN');
-        mockInbox.mockResolvedValue(null);
+        mockScope.mockResolvedValue(GLOBAL_SCOPE);
         expect((await (await open(AGENT_ID)).json()).departments).toEqual(['HR', 'IT Support']);
     });
 

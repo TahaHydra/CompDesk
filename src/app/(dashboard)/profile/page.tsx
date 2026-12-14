@@ -14,6 +14,7 @@ import { getEffectiveLoginPolicy, getSsoState, isRuntimeProviderConfigured, isUs
 import { targetProviderId, type RuntimeSsoProviderId, type SsoProviderOption } from '@/lib/sso-presets';
 import { SsoAccountLink } from '@/components/sso-account-link';
 import { SavedRepliesManager } from '@/components/profile/saved-replies-manager';
+import { staffDepartmentsByUser } from '@/lib/people-privacy-server';
 import { ProfileJobTitle } from '@/components/profile/profile-job-title';
 
 export default async function ProfilePage() {
@@ -22,14 +23,6 @@ export default async function ProfilePage() {
 
     const user = await prisma.user.findUnique({
         where: { id: session.user.id },
-        include: {
-            queueMemberships: { include: { queue: true } },
-            groupMemberships: {
-                include: {
-                    group: { include: { queueAssignments: { include: { queue: true } } } },
-                },
-            },
-        },
     });
     if (!user) redirect('/auth/signin');
 
@@ -49,12 +42,9 @@ export default async function ProfilePage() {
     }));
     const t = (key: string) => translate(language, key);
     const isRequester = user.role === 'USER';
-    const assignedQueues = isRequester ? await prisma.queue.findMany({ where: requestableQueueWhere(user.id), select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [...new Map([
-        ...user.queueMemberships.filter((membership) => membership.role !== 'requester').map((membership) => membership.queue),
-        ...user.groupMemberships.flatMap((membership) =>
-            membership.group.queueAssignments.filter((assignment) => assignment.role !== 'requester').map((assignment) => assignment.queue)
-        ),
-    ].map((queue) => [queue.id, queue])).values()];
+    const assignedQueues: Array<{ id: string; name: string; categories?: Array<{ name: string }> | null }> = isRequester
+        ? await prisma.queue.findMany({ where: requestableQueueWhere(user.id), select: { id: true, name: true }, orderBy: { name: 'asc' } })
+        : (await staffDepartmentsByUser([user.id])).get(user.id) ?? [];
 
     const [ticketsSubmitted, ticketsResolved, ticketsEscalated, ticketsCurrentlyAssigned] = await Promise.all([
         prisma.ticket.count({ where: { requesterId: user.id } }),
@@ -125,7 +115,7 @@ export default async function ProfilePage() {
                         <CardContent className="p-4">
                             {assignedQueues.length ? (
                                 <div className="flex flex-wrap gap-2">
-                                    {assignedQueues.map((queue) => <Badge key={queue.id} variant="secondary" className="px-3 py-1.5 text-sm">{queue.name}</Badge>)}
+                                    {assignedQueues.map((queue) => <Badge key={queue.id} variant="secondary" className="px-3 py-1.5 text-sm">{[queue.name, queue.categories?.map((category) => category.name).join(', ')].filter(Boolean).join(' · ')}</Badge>)}
                                 </div>
                             ) : (
                                 <div className="py-6 text-center text-sm text-muted-foreground">{t(isRequester ? 'No department accepts requests from your account yet. Ask an administrator for access.' : 'You are not assigned to any departments.')}</div>

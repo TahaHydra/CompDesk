@@ -3,9 +3,9 @@ import { z } from 'zod';
 import type { Role, TicketStatus } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canAccessTicket, getQueueInboxQueueIds } from '@/lib/permissions';
+import { canAccessTicket, loadStaffScope, ticketScopeWhere, type StaffScope } from '@/lib/permissions';
 import { visibleFieldsFor } from '@/lib/people-privacy';
-import { loadPrivacyContext, staffDepartmentsByUser } from '@/lib/people-privacy-server';
+import { loadPrivacyContext, sharedDepartments, staffDepartmentsByUser, type Department } from '@/lib/people-privacy-server';
 
 const OPEN_STATUSES: TicketStatus[] = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'];
 // Unknown, unrelated and inaccessible people all look the same, so ids cannot be probed.
@@ -17,13 +17,14 @@ const notFound = () => NextResponse.json({ error: 'Person not found' }, { status
  */
 type Relationship = { context: string[]; subjectIsTicketRequester: boolean };
 
-async function relationship(viewer: { id: string; role: Role }, subjectId: string, ticketId: string | null, subjectDepartmentIds: string[]): Promise<Relationship | null> {
+async function relationship(viewer: { id: string; role: Role }, scope: StaffScope, subjectId: string, ticketId: string | null, subjectDepartments: Department[]): Promise<Relationship | null> {
+    const subjectDepartmentIds = subjectDepartments.map((department) => department.id);
     const via = (context: string[], subjectIsTicketRequester = false) => ({ context, subjectIsTicketRequester });
     if (viewer.id === subjectId) return via(subjectDepartmentIds);
     if (ticketId) {
         const ticket = await prisma.ticket.findUnique({
             where: { id: ticketId },
-            select: { id: true, requesterId: true, queueId: true, assignments: { select: { userId: true } }, watchers: { select: { userId: true } } },
+            select: { id: true, requesterId: true, queueId: true, categoryId: true, assignments: { select: { userId: true } }, watchers: { select: { userId: true } } },
         });
         if (!ticket || !await canAccessTicket(viewer.id, viewer.role, ticket)) return null;
         // Both sides are checked: the viewer can open the ticket AND the person really is on it.
@@ -37,9 +38,8 @@ async function relationship(viewer: { id: string; role: Role }, subjectId: strin
     }
     if (viewer.role === 'SUPER_ADMIN') return via(subjectDepartmentIds);
     if (viewer.role === 'USER') return null;
-    // Without a ticket, staff can open cards of staff who work in a department they can reach.
-    const reachable = new Set(await getQueueInboxQueueIds(viewer.id, viewer.role) ?? []);
-    const shared = subjectDepartmentIds.filter((queueId) => reachable.has(queueId));
+    // Without a ticket, staff can open cards of staff who handle some of the same tickets.
+    const shared = sharedDepartments(scope, subjectDepartments).map((department) => department.id);
     return shared.length > 0 ? via(shared) : null;
 }
 
@@ -60,7 +60,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const viewer = { id: session.user.id, role: session.user.role };
     const departments = (await staffDepartmentsByUser([subject.id])).get(subject.id) ?? [];
-    const related = await relationship(viewer, subject.id, ticketId?.data ?? null, departments.map((department) => department.id));
+    const scope = await loadStaffScope(viewer.id, viewer.role);
+    const related = await relationship(viewer, scope, subject.id, ticketId?.data ?? null, departments);
     if (!related) return notFound();
     const { context } = related;
 
@@ -69,15 +70,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const isStaffViewer = viewer.role !== 'USER';
     const isSelf = viewer.id === subject.id;
 
-    // Departments the viewer can reach themself (null: every department, for Super Admins).
-    const scope = isStaffViewer && !isSelf ? await getQueueInboxQueueIds(viewer.id, viewer.role) : null;
     let openRequests: number | undefined;
     if (isStaffViewer && !isSelf) {
         openRequests = await prisma.ticket.count({
-            where: { requesterId: subject.id, status: { in: OPEN_STATUSES }, ...(scope ? { queueId: { in: scope } } : {}) },
+            where: { AND: [ticketScopeWhere(scope), { requesterId: subject.id, status: { in: OPEN_STATUSES } }] },
         });
     }
 
+    const shared = new Set(isStaffViewer ? sharedDepartments(scope, departments).map((department) => department.id) : []);
     return NextResponse.json({
         id: subject.id,
         name: subject.name,
@@ -87,8 +87,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         // Only departments relevant to the viewer: the one they reach the person through and, for
         // staff, departments they work in themselves. Super Admins and the person see them all.
         departments: departments
-            .filter((department) => isSelf || viewer.role === 'SUPER_ADMIN' || context.includes(department.id)
-                || (isStaffViewer && Boolean(scope?.includes(department.id))))
+            .filter((department) => isSelf || context.includes(department.id) || shared.has(department.id))
             .map((department) => department.name),
         ...(isStaffViewer ? { isActive: subject.isActive } : {}),
         ...(visible.email ? { email: subject.email } : {}),

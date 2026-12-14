@@ -8,17 +8,15 @@ const mockPrisma = {
     queue: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     slaPolicy: { findMany: jest.fn(), findUnique: jest.fn() },
     user: { upsert: jest.fn(), findMany: jest.fn() },
-    groupMember: { findMany: jest.fn() },
-    queueMember: { findMany: jest.fn() },
+    category: { findMany: jest.fn().mockResolvedValue([]) },
     timelineEvent: { createManyAndReturn: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({
-    canRequestInQueue: mockCanAccessQueue, canAccessTicket: mockCanAccessTicket,
-    canAccessQueue: mockCanAccessQueue, requestableQueueWhere: () => ({}),
-    getQueueInboxQueueIds: jest.fn().mockResolvedValue([]),
+    ...jest.requireActual('@/lib/permissions'),
+    canRequestAt: mockCanAccessQueue, canHandleTicketsAt: mockCanAccessQueue, canAccessTicket: mockCanAccessTicket,
 }));
 jest.mock('@/lib/api-clients', () => ({
     authenticateApiRequest: mockAuthenticate,
@@ -39,6 +37,7 @@ import { GET, POST } from '@/app/api/tickets/route';
 import { PATCH } from '@/app/api/tickets/[id]/route';
 import { POST as escalate } from '@/app/api/tickets/[id]/escalate/route';
 import { POST as apiPost } from '@/app/api/v1/tickets/route';
+import { newTicketAudienceWhere } from '@/lib/permissions';
 import { createTicketFromResolvedTemplate } from '@/lib/tickets/create-ticket';
 import * as templateService from '@/lib/ticket-form/service';
 
@@ -72,8 +71,8 @@ beforeEach(() => {
     mockPrisma.ticket.count.mockResolvedValue(1);
     mockPrisma.slaPolicy.findMany.mockResolvedValue([]);
     mockPrisma.slaPolicy.findUnique.mockResolvedValue(null);
-    mockPrisma.groupMember.findMany.mockResolvedValue([]);
-    mockPrisma.queueMember.findMany.mockResolvedValue([]);
+    mockPrisma.queue.findMany.mockResolvedValue([]);
+    mockPrisma.category.findMany.mockResolvedValue([]);
     mockPrisma.user.upsert.mockResolvedValue(user);
     mockPrisma.user.findMany.mockResolvedValue([]);
     mockPrisma.ticket.findUnique.mockResolvedValue(rawTicket());
@@ -188,9 +187,8 @@ test('creation selects only active staff for watchers and department mail', asyn
  prepareCreation();
  mockPrisma.$transaction.mockResolvedValueOnce(rawTicket());
  await createTicketFromResolvedTemplate({ source: 'web', actor: user, requester: user, input: { queueId, idempotencyKey: idempotencyId } });
- for (const model of [mockPrisma.groupMember, mockPrisma.queueMember]) {
-  expect(model.findMany.mock.calls[0][0].where.user).toEqual({ isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } });
- }
+ expect(mockPrisma.user.findMany.mock.calls[0][0].where).toEqual(newTicketAudienceWhere({ queueId, categoryId: null }));
+ expect(mockPrisma.user.findMany.mock.calls[0][0].where).toMatchObject({ isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } });
 });
 
 test('escalation projects private fields for the acting agent', async () => {

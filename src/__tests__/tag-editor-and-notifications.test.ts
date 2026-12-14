@@ -7,7 +7,7 @@ const mockPrisma = {
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
-jest.mock('@/lib/permissions', () => ({ getQueueInboxQueueIds: jest.fn().mockResolvedValue(null), getAgentAccessibleQueueIds: jest.fn().mockResolvedValue([]) }));
+jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), loadStaffScope: jest.fn().mockResolvedValue(jest.requireActual('./helpers/staff-scope').GLOBAL_SCOPE) }));
 
 import { readFileSync } from 'fs';
 import path from 'path';

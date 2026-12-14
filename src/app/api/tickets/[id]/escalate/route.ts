@@ -10,7 +10,7 @@ import { isAgentOrAbove } from '@/lib/utils';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
-import { canAccessQueue, canAccessTicket, isAgentRole } from '@/lib/permissions';
+import { canAccessTicket, canHandleTicketsAt, isAgentRole } from '@/lib/permissions';
 import { restartedSlaDueAt } from '@/lib/tickets/lifecycle';
 
 const escalationSchema = z.object({
@@ -44,8 +44,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (escalateToId && (!candidate || !candidate.isActive || !isAgentRole(candidate.role))) {
             return NextResponse.json({ error: 'The escalation target must be an active agent or administrator' }, { status: 400 });
         }
-        if (candidate && !(await canAccessQueue(candidate.id, candidate.role, ticket.queueId))) {
-            return NextResponse.json({ error: 'The escalation target cannot access this ticket department' }, { status: 400 });
+        if (candidate && !(await canHandleTicketsAt(candidate.id, candidate.role, ticket))) {
+            return NextResponse.json({ error: 'The escalation target cannot access this ticket department or category' }, { status: 400 });
         }
 
         const previousAssignmentIds = ticket.assignments.map((assignment) => assignment.userId);

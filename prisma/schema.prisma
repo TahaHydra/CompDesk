@@ -136,23 +136,25 @@ model User {
   updatedAt            DateTime         @updatedAt @map("updated_at")
 
   // Relations
-  requestedTickets     Ticket[]              @relation("TicketRequester")
-  ticketAssignments    TicketAssignee[]      @relation("AssignedUser")
-  assignmentsCreated   TicketAssignee[]      @relation("AssignmentActor")
-  escalatedByTickets   Ticket[]              @relation("TicketEscalatedBy")
-  escalatedToTickets   Ticket[]              @relation("TicketEscalatedTo")
-  watchedTickets       TicketWatcher[]
-  timelineEvents       TimelineEvent[]
-  groupMemberships     GroupMember[]
-  queueMemberships     QueueMember[]
-  auditLogs            AuditLog[]
-  sessions             Session[]
-  accounts             Account[]
-  uploadedAttachments  Attachment[]          @relation("AttachmentUploader")
-  temporaryAttachments TemporaryAttachment[]
-  ticketReminders      TicketReminder[]
-  emailDeliveries      EmailDelivery[]
-  savedReplies         SavedReply[]
+  requestedTickets        Ticket[]              @relation("TicketRequester")
+  ticketAssignments       TicketAssignee[]      @relation("AssignedUser")
+  assignmentsCreated      TicketAssignee[]      @relation("AssignmentActor")
+  escalatedByTickets      Ticket[]              @relation("TicketEscalatedBy")
+  escalatedToTickets      Ticket[]              @relation("TicketEscalatedTo")
+  watchedTickets          TicketWatcher[]
+  timelineEvents          TimelineEvent[]
+  groupMemberships        GroupMember[]
+  queueMemberships        QueueMember[]
+  categoryMemberships     CategoryMember[]
+  organizationMemberships OrganizationMember[]
+  auditLogs               AuditLog[]
+  sessions                Session[]
+  accounts                Account[]
+  uploadedAttachments     Attachment[]          @relation("AttachmentUploader")
+  temporaryAttachments    TemporaryAttachment[]
+  ticketReminders         TicketReminder[]
+  emailDeliveries         EmailDelivery[]
+  savedReplies            SavedReply[]
 
   @@map("users")
 }
@@ -224,8 +226,10 @@ model Group {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  members          GroupMember[]
-  queueAssignments QueueGroup[]
+  members                 GroupMember[]
+  queueAssignments        QueueGroup[]
+  categoryAssignments     CategoryGroup[]
+  organizationAssignments OrganizationGroup[]
 
   @@map("groups")
 }
@@ -242,6 +246,54 @@ model GroupMember {
   @@map("group_members")
 }
 
+// ── Organizations ──────────────────────────────────────────────
+
+/// Optional parent of departments. It groups departments for administration and
+/// navigation; it is not a tenant boundary.
+model Organization {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  departments Queue[]
+  members     OrganizationMember[]
+  groups      OrganizationGroup[]
+
+  @@map("organizations")
+}
+
+/// Administrators of every department in the organization, including future ones.
+/// Only accounts with the ADMIN role benefit from it.
+model OrganizationMember {
+  id             String @id @default(uuid())
+  organizationId String @map("organization_id")
+  userId         String @map("user_id")
+  role           String @default("admin") // "admin", enforced by a CHECK constraint
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId, role])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model OrganizationGroup {
+  id             String @id @default(uuid())
+  organizationId String @map("organization_id")
+  groupId        String @map("group_id")
+  role           String @default("admin") // "admin", enforced by a CHECK constraint
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  group        Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, groupId, role])
+  @@index([groupId])
+  @@map("organization_groups")
+}
+
 // ── Queues ─────────────────────────────────────────────────────
 
 model Queue {
@@ -252,6 +304,7 @@ model Queue {
   isActive          Boolean  @default(true) @map("is_active")
   autoAssign        Boolean  @default(false) @map("auto_assign")
   defaultTemplateId String?  @map("default_template_id")
+  organizationId    String?  @map("organization_id")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -262,9 +315,11 @@ model Queue {
   members         QueueMember[]
   slaPolices      SlaPolicy[]
   defaultTemplate TicketFormTemplate? @relation("QueueDefaultTemplate", fields: [defaultTemplateId], references: [id], onDelete: SetNull)
+  organization    Organization?       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@index([isActive])
   @@index([defaultTemplateId])
+  @@index([organizationId])
   @@map("queues")
 }
 
@@ -312,11 +367,43 @@ model Category {
   tickets           Ticket[]
   tagScopes         TagScope[]
   suggestedArticles CategoryHelpArticle[]
+  members           CategoryMember[]
+  groups            CategoryGroup[]
 
   @@unique([queueId, name])
   @@index([queueId, isActive])
   @@index([templateId])
   @@map("categories")
+}
+
+/// Agents who handle only this category. The department always comes from the
+/// category, so a grant can never point at a department the category left.
+model CategoryMember {
+  id         String @id @default(uuid())
+  categoryId String @map("category_id")
+  userId     String @map("user_id")
+  role       String @default("agent") // "agent", enforced by a CHECK constraint
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, userId, role])
+  @@index([userId])
+  @@map("category_members")
+}
+
+model CategoryGroup {
+  id         String @id @default(uuid())
+  categoryId String @map("category_id")
+  groupId    String @map("group_id")
+  role       String @default("agent") // "agent", enforced by a CHECK constraint
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  group    Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, groupId, role])
+  @@index([groupId])
+  @@map("category_groups")
 }
 
 model Tag {

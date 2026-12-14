@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { getAgentAccessibleQueueIds, getQueueInboxQueueIds } from '@/lib/permissions';
+import { loadStaffScope } from '@/lib/permissions';
+import { broadestTicketView, buildTicketVisibilityWhere } from '@/lib/ticket-search';
 import { projectTicketBuiltIns, projectTicketTimelineEvent } from '@/lib/ticket-form/privacy';
 
 export async function GET() {
@@ -16,18 +17,7 @@ export async function GET() {
         const parsedLastRead = lastReadSetting ? new Date(lastReadSetting.value) : new Date(0);
         const lastReadAt = Number.isNaN(parsedLastRead.getTime()) ? new Date(0) : parsedLastRead;
 
-        let ticketFilter: Prisma.TicketWhereInput = {};
-        if (role === 'USER') {
-            ticketFilter = { requesterId: userId };
-        } else if (role === 'AGENT') {
-            const departmentIds = await getAgentAccessibleQueueIds(userId);
-            ticketFilter = { queueId: { in: departmentIds.length ? departmentIds : ['__none__'] } };
-        } else if (role === 'ADMIN') {
-            const departmentIds = await getQueueInboxQueueIds(userId, role);
-            ticketFilter = departmentIds?.length
-                ? { queueId: { in: departmentIds } }
-                : { queueId: { in: ['__none__'] } };
-        }
+        const ticketFilter = buildTicketVisibilityWhere(userId, role, broadestTicketView(role), await loadStaffScope(userId, role));
 
         const eventFilter: Prisma.TimelineEventWhereInput = {
             ticket: ticketFilter,

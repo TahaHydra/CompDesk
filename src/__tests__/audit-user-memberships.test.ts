@@ -9,7 +9,7 @@ jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 jest.mock('@/lib/login-throttle', () => ({ clearLoginFailures: jest.fn() }));
-jest.mock('@/lib/permissions', () => ({ isAgentRole: () => true, getAgentAccessibleQueueIds: jest.fn(), getQueueInboxQueueIds: jest.fn() }));
+jest.mock('@/lib/permissions', () => ({ isAgentRole: () => true }));
 import { NextRequest } from 'next/server';
 import { GET, PATCH } from '@/app/api/users/route';
 const userId = '550e8400-e29b-41d4-a716-446655440000';

@@ -13,12 +13,24 @@ export function parseUserStatus(value: string | null): UserStatusFilter | undefi
 export const userDepartmentSchema = z.union([z.literal('all'), z.literal('none'), z.guid()]);
 export type UserDepartmentFilter = z.infer<typeof userDepartmentSchema>;
 
-function departmentWhere(department: Exclude<UserDepartmentFilter, 'all'>): Prisma.UserWhereInput {
-    if (department === 'none') return { queueMemberships: { none: {} }, groupMemberships: { none: { group: { queueAssignments: { some: {} } } } } };
+/** Any link to a matching department: staff, requester, one of its categories or its organization, directly or through a group. */
+function linkedTo(queue: Prisma.QueueWhereInput): Prisma.UserWhereInput {
+    const category: Prisma.CategoryWhereInput = { queue };
+    const organization: Prisma.OrganizationWhereInput = { departments: { some: queue } };
     return { OR: [
-        { queueMemberships: { some: { queueId: department } } },
-        { groupMemberships: { some: { group: { queueAssignments: { some: { queueId: department } } } } } },
+        { queueMemberships: { some: { queue } } },
+        { categoryMemberships: { some: { category } } },
+        { organizationMemberships: { some: { organization } } },
+        { groupMemberships: { some: { group: { OR: [
+            { queueAssignments: { some: { queue } } },
+            { categoryAssignments: { some: { category } } },
+            { organizationAssignments: { some: { organization } } },
+        ] } } } },
     ] };
+}
+
+function departmentWhere(department: Exclude<UserDepartmentFilter, 'all'>): Prisma.UserWhereInput {
+    return department === 'none' ? { NOT: linkedTo({}) } : linkedTo({ id: department });
 }
 
 /** The Admin → Users search, shared by the list and bulk actions so both match the same accounts. */

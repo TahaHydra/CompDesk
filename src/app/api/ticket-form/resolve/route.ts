@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Role } from '@prisma/client';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
-import { canRequestInQueue, isAdminRole } from '@/lib/permissions';
+import { canRequestAt, isAdminRole } from '@/lib/permissions';
 import { resolveTicketFormTemplate, TemplateResolutionError } from '@/lib/ticket-form/service';
 import logger from '@/lib/logger';
 
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
         if (parsed.data.previewRole && !isAdminRole(session.user.role)) {
             return NextResponse.json({ error: 'Only administrators can preview another role' }, { status: 403 });
         }
-        if (!(await canRequestInQueue(session.user.id, session.user.role, parsed.data.queueId))) {
+        if (!(await canRequestAt(session.user.id, session.user.role, { queueId: parsed.data.queueId, categoryId: parsed.data.categoryId ?? null }))) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
         const role = parsed.data.previewRole ?? session.user.role;

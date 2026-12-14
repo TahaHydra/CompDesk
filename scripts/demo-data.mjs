@@ -122,7 +122,9 @@ export async function removeDemoData(client, { protectedUserId, confirmation } =
             if (references) { retained[model].push(id); return; }
             removed += (await tx[model].deleteMany({ where: { id } })).count;
         };
-        for (const id of ids('category')) await removeUnless('category', id, configuredCategories.has(id) || await tx.ticket.count({ where: { categoryId: id } }));
+        for (const id of ids('category')) await removeUnless('category', id, configuredCategories.has(id) || await tx.ticket.count({ where: { categoryId: id } })
+            // Someone real handles this category, directly or through a group.
+            || await tx.categoryMember.count({ where: { categoryId: id, user: { isDemo: false } } }) || await tx.categoryGroup.count({ where: { categoryId: id } }));
         for (const id of ids('queue')) await removeUnless('queue', id,
             Number(configuredQueues.has(id)) + (await tx.ticket.count({ where: { queueId: id } })) + (await tx.category.count({ where: { queueId: id } }))
             + (await tx.queueMember.count({ where: { queueId: id, user: { isDemo: false } } }))
@@ -131,7 +133,7 @@ export async function removeDemoData(client, { protectedUserId, confirmation } =
         for (const row of await tx.slaPolicy.findMany({ where: { id: { in: ids('slaPolicy') } }, select: { id: true } })) retained.slaPolicy.push(row.id);
         for (const id of ids('group')) await removeUnless('group', id,
             (await tx.groupMember.count({ where: { groupId: id, user: { isDemo: false } } }))
-            + (await tx.queueGroup.count({ where: { groupId: id } })));
+            + (await tx.queueGroup.count({ where: { groupId: id } })) + (await tx.categoryGroup.count({ where: { groupId: id } })) + (await tx.organizationGroup.count({ where: { groupId: id } })));
         for (const id of ids('ticketFormTemplate')) {
             if (id === SYSTEM_TEMPLATE_ID) continue; // Required application infrastructure stays.
             await removeUnless('ticketFormTemplate', id, (await tx.ticket.count({ where: { resolvedTemplateId: id } }))

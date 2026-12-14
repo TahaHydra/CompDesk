@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessQueue, canAccessTicket, isAgentRole } from '@/lib/permissions';
+import { canAccessTicket, canHandleTicketsAt, isAgentRole, type TicketLocation } from '@/lib/permissions';
 
 export interface AssignmentActor {
     id: string;
@@ -24,7 +24,7 @@ const assignmentInclude = {
 async function accessibleTicket(actor: AssignmentActor, ticketId: string) {
     const ticket = await prisma.ticket.findUnique({
         where: { id: ticketId },
-        select: { id: true, key: true, title: true, formSchemaSnapshot: true, queueId: true, requesterId: true, firstAssignedAt: true, version: true },
+        select: { id: true, key: true, title: true, formSchemaSnapshot: true, queueId: true, categoryId: true, requesterId: true, firstAssignedAt: true, version: true },
     });
     if (!ticket) throw new AssignmentServiceError('Ticket not found', 404);
     if (!(await canAccessTicket(actor.id, actor.role, ticket))) throw new AssignmentServiceError('Forbidden', 403);
@@ -36,7 +36,7 @@ async function authorizedTicket(actor: AssignmentActor, ticketId: string) {
     return accessibleTicket(actor, ticketId);
 }
 
-async function validateCandidate(userId: string, queueId: string) {
+async function validateCandidate(userId: string, location: TicketLocation) {
     const candidate = await prisma.user.findUnique({
         where: { id: userId },
         select: { id: true, name: true, email: true, image: true, role: true, isActive: true },
@@ -44,8 +44,8 @@ async function validateCandidate(userId: string, queueId: string) {
     if (!candidate || !candidate.isActive || !isAgentRole(candidate.role)) {
         throw new AssignmentServiceError('The assignee must be an active agent or administrator', 400);
     }
-    if (!(await canAccessQueue(candidate.id, candidate.role, queueId))) {
-        throw new AssignmentServiceError('The assignee does not have access to the ticket department', 400);
+    if (!(await canHandleTicketsAt(candidate.id, candidate.role, location))) {
+        throw new AssignmentServiceError('The assignee does not have access to the ticket department or category', 400);
     }
     return candidate;
 }
@@ -105,7 +105,7 @@ export async function addAssignee(
     const ticket = await authorizedTicket(actor, ticketId);
     requireCurrentVersion(ticket.version, expectedVersion);
     if (source === AssignmentSource.CLAIM && userId !== actor.id) throw new AssignmentServiceError('A claim can only assign the current user', 403);
-    const candidate = await validateCandidate(userId, ticket.queueId);
+    const candidate = await validateCandidate(userId, ticket);
     const previousAssignmentIds = await assignmentIds(ticketId);
     if (previousAssignmentIds.includes(userId)) {
         const assignment = await prisma.ticketAssignee.findUnique({ where: { ticketId_userId: { ticketId, userId } }, include: assignmentInclude });
@@ -186,7 +186,7 @@ export async function replaceAssignmentSet(
     const ticket = await authorizedTicket(actor, ticketId);
     requireCurrentVersion(ticket.version, expectedVersion);
     const nextIds = [...new Set(requestedUserIds)];
-    const candidates = await Promise.all(nextIds.map((userId) => validateCandidate(userId, ticket.queueId)));
+    const candidates = await Promise.all(nextIds.map((userId) => validateCandidate(userId, ticket)));
     const candidateById = new Map(candidates.map((candidate) => [candidate.id, candidate]));
     const previousAssignmentIds = await assignmentIds(ticketId);
     const requestedAddedIds = nextIds.filter((id) => !previousAssignmentIds.includes(id));

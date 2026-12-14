@@ -1,6 +1,5 @@
 const mockAuth = jest.fn();
-const mockGetQueueInboxQueueIds = jest.fn();
-const mockGetAgentAccessibleQueueIds = jest.fn();
+const mockScope = jest.fn();
 const mockPrisma = {
     ticketReminder: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
     appSetting: { findUnique: jest.fn(), upsert: jest.fn() },
@@ -9,12 +8,10 @@ const mockPrisma = {
 
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
-jest.mock('@/lib/permissions', () => ({
-    getQueueInboxQueueIds: mockGetQueueInboxQueueIds,
-    getAgentAccessibleQueueIds: mockGetAgentAccessibleQueueIds,
-}));
+jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), loadStaffScope: mockScope }));
 
 import { GET as getNotifications } from '@/app/api/notifications/route';
+import { departmentScope, GLOBAL_SCOPE } from './helpers/staff-scope';
 
 describe('notification authorization', () => {
     beforeEach(() => {
@@ -22,8 +19,7 @@ describe('notification authorization', () => {
         mockPrisma.appSetting.findUnique.mockResolvedValue(null);
         mockPrisma.timelineEvent.findMany.mockResolvedValue([]);
         mockPrisma.timelineEvent.count.mockResolvedValue(0);
-        mockGetQueueInboxQueueIds.mockResolvedValue([]);
-        mockGetAgentAccessibleQueueIds.mockResolvedValue([]);
+        mockScope.mockResolvedValue(departmentScope());
     });
 
     it('excludes internal notes from end-user notification queries', async () => {
@@ -44,7 +40,7 @@ describe('notification authorization', () => {
         mockAuth.mockResolvedValue({
             user: { id: 'admin-id', email: 'admin@example.com', name: 'Admin', role: 'ADMIN', groupIds: [] },
         });
-        mockGetQueueInboxQueueIds.mockResolvedValue(['queue-1', 'queue-2']);
+        mockScope.mockResolvedValue(departmentScope('queue-1', 'queue-2'));
         await getNotifications();
         const query = mockPrisma.timelineEvent.findMany.mock.calls[0][0];
         expect(query.where.ticket).toEqual({ queueId: { in: ['queue-1', 'queue-2'] } });
@@ -53,7 +49,7 @@ describe('notification authorization', () => {
         mockAuth.mockResolvedValue({
             user: { id: 'agent-id', email: 'agent@example.com', name: 'Agent', role: 'AGENT', groupIds: [] },
         });
-        mockGetAgentAccessibleQueueIds.mockResolvedValue(['queue-1']);
+        mockScope.mockResolvedValue(departmentScope('queue-1'));
         await getNotifications();
         const query = mockPrisma.timelineEvent.findMany.mock.calls[0][0];
         expect(query.where.type).toBeUndefined();
@@ -65,6 +61,7 @@ describe('notification authorization', () => {
         mockAuth.mockResolvedValue({
             user: { id: 'super-id', email: 'super@example.com', name: 'Super', role: 'SUPER_ADMIN', groupIds: [] },
         });
+        mockScope.mockResolvedValue(GLOBAL_SCOPE);
         mockPrisma.timelineEvent.count.mockResolvedValue(65);
         const response = await getNotifications();
         expect(response.status).toBe(200);

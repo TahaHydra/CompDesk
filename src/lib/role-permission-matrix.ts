@@ -8,7 +8,7 @@ export const ROLE_PERMISSION_MATRIX = {
         permanentTicketDeletion: false,
     },
     AGENT: {
-        ticketScope: 'assigned_departments',
+        ticketScope: 'assigned_departments_or_categories',
         internalNotes: true,
         departmentAdministration: 'none',
         globalSettings: false,
@@ -16,9 +16,9 @@ export const ROLE_PERMISSION_MATRIX = {
         permanentTicketDeletion: false,
     },
     ADMIN: {
-        ticketScope: 'administered_or_assigned_departments',
+        ticketScope: 'administered_or_assigned_departments_or_categories',
         internalNotes: true,
-        departmentAdministration: 'administered_departments',
+        departmentAdministration: 'administered_departments_or_organizations',
         globalSettings: false,
         auditLogs: false,
         permanentTicketDeletion: false,

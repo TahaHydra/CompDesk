@@ -51,11 +51,10 @@ export function parseDashboardLinks(value: unknown): DashboardLink[] {
 export function normalizeDashboardLinks(value: unknown) {
     return dashboardLinksSchema.safeParse(value);
 }
-export function filterDashboardLinksForQueueAccess(
+/** Keeps external links and the ticket forms this person can open. */
+export function filterDashboardLinks(
     links: DashboardLink[],
-    allowedQueueIds: readonly string[] | null
+    canRequest: (location: { queueId: string; categoryId: string | null }) => boolean
 ): DashboardLink[] {
-    if (allowedQueueIds === null) return links;
-    const allowed = new Set(allowedQueueIds);
-    return links.filter((link) => link.type === 'external' || allowed.has(link.queueId));
+    return links.filter((link) => link.type === 'external' || canRequest({ queueId: link.queueId, categoryId: link.categoryId ?? null }));
 }

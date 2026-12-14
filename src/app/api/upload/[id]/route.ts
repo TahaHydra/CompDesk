@@ -23,7 +23,7 @@ export async function GET(
         const { id } = await params;
         const attachment = await prisma.attachment.findUnique({
             where: { id },
-            include: { ticket: { select: { id: true, requesterId: true, queueId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
+            include: { ticket: { select: { id: true, requesterId: true, queueId: true, categoryId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
         });
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
         if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, session.user.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -71,7 +71,7 @@ export async function DELETE(
         const { id } = await params;
         const attachment = await prisma.attachment.findUnique({
             where: { id },
-            include: { ticket: { select: { id: true, requesterId: true, queueId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
+            include: { ticket: { select: { id: true, requesterId: true, queueId: true, categoryId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
         });
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
         if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, session.user.role, true)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

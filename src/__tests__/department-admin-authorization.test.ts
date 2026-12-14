@@ -20,8 +20,7 @@ jest.mock('@/lib/permissions', () => ({
     isAdminRole: (role: string) => role === 'ADMIN' || role === 'SUPER_ADMIN',
     canAdministerQueue: mockCanAdministerQueue,
     getAdministeredQueueIds: jest.fn().mockResolvedValue([]),
-    getAgentAccessibleQueueIds: jest.fn().mockResolvedValue([]),
-    canAccessQueue: jest.fn().mockResolvedValue(false),
+    loadStaffScope: jest.fn().mockResolvedValue({ global: false, departmentIds: [], categories: [], administeredDepartmentIds: [] }),
 }));
 jest.mock('@/lib/ticket-form/service', () => ({
     cloneTicketFormTemplate: mockCloneTicketFormTemplate,

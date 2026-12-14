@@ -11,10 +11,11 @@ import { normalizeEmail } from '@/lib/email-identity';
 import { clearLoginFailures } from '@/lib/login-throttle';
 import { createUserSchema, deactivateUserSchema, updateUserSchema } from '@/lib/user-validation';
 import { requestSourceIp } from '@/lib/request-ip';
-import { getAgentAccessibleQueueIds, getQueueInboxQueueIds, isAgentRole } from '@/lib/permissions';
+import { colleaguesWhere, isAgentRole, loadStaffScope } from '@/lib/permissions';
 import { redactPerson } from '@/lib/people-privacy';
 import { loadPrivacyContext, staffDepartmentsByUser } from '@/lib/people-privacy-server';
 import { parsePage } from '@/lib/list-pagination';
+import { dropUnusableGrants } from '@/lib/staff-access';
 import { parseUserStatus, userDepartmentSchema, userListWhere } from '@/lib/user-list-filter';
 
 function generatePassword(length = 20): string {
@@ -67,6 +68,8 @@ export async function GET(request: NextRequest) {
             entraObjectId: true,
             passwordHash: true,
             queueMemberships: { select: { queueId: true, role: true } },
+            categoryMemberships: { select: { category: { select: { id: true, name: true, queueId: true } } } },
+            organizationMemberships: { select: { organization: { select: { id: true, name: true } } } },
         } as const;
         let users;
         let total: number | undefined;
@@ -90,32 +93,12 @@ export async function GET(request: NextRequest) {
         } else if (session.user.role === 'SUPER_ADMIN') {
             users = await prisma.user.findMany({ select: userSelect, orderBy: { name: 'asc' } });
         } else {
-            const accessibleQueueIds = session.user.role === 'ADMIN'
-                ? await getQueueInboxQueueIds(session.user.id, session.user.role) ?? []
-                : await getAgentAccessibleQueueIds(session.user.id);
+            const scope = await loadStaffScope(session.user.id, session.user.role);
             users = await prisma.user.findMany({
-                where: {
-                    OR: [
-                        { id: session.user.id },
-                        {
-                            queueMemberships: {
-                                some: { queueId: { in: accessibleQueueIds }, role: { in: ['agent', 'admin'] } },
-                            },
-                        },
-                        {
-                            groupMemberships: {
-                                some: {
-                                    group: {
-                                        queueAssignments: {
-                                            some: { queueId: { in: accessibleQueueIds }, role: { in: ['agent', 'admin'] } },
-                                        },
-                                    },
-                                },
-                            },
-                        },
-                        { role: 'SUPER_ADMIN', isActive: true },
-                    ],
-                },
+                where: { OR: [
+                    { id: session.user.id },
+                    { AND: [colleaguesWhere(scope), { NOT: { role: 'SUPER_ADMIN', isActive: false } }] },
+                ] },
                 select: userSelect,
                 orderBy: { name: 'asc' },
             });
@@ -132,8 +115,10 @@ export async function GET(request: NextRequest) {
                 hasPassword: Boolean(passwordHash),
             };
             if (!privacy) return listed;
+            // How access is granted concerns Super Admins only.
+            const { categoryMemberships: _categories, organizationMemberships: _organizations, ...visible } = listed;
             const context = (departments?.get(user.id) ?? []).map((department) => department.id);
-            return redactPerson(listed, privacy.policy, privacy.viewer, context);
+            return redactPerson(visible, privacy.policy, privacy.viewer, context);
         });
         return NextResponse.json(assertApiResponseSafe(total === undefined ? directory : { users: directory, total }),
             { headers: { 'Cache-Control': 'private, no-store' } });
@@ -223,6 +208,7 @@ export async function PATCH(req: NextRequest) {
             }
             const nextRole = role ?? target.role;
             if (requestQueueIds?.length && nextRole !== Role.USER) throw new Error('REQUESTERS_ONLY');
+            if (queueIds?.length && nextRole === Role.USER) throw new Error('STAFF_ONLY');
             if (queueIds) await assertNewMemberships(tx, userId, 'agent', queueIds);
             if (requestQueueIds) await assertNewMemberships(tx, userId, 'requester', requestQueueIds);
 
@@ -248,12 +234,7 @@ export async function PATCH(req: NextRequest) {
             });
             if (queueIds) await replaceMemberships(tx, userId, 'agent', queueIds);
             if (requestQueueIds) await replaceMemberships(tx, userId, 'requester', requestQueueIds);
-            // Memberships of the previous role must not come back to life if the role changes again.
-            if (role === Role.USER) {
-                await tx.queueMember.deleteMany({ where: { userId, role: { in: ['agent', 'admin'] } } });
-            } else if (role) {
-                await tx.queueMember.deleteMany({ where: { userId, role: 'requester' } });
-            }
+            if (role) await dropUnusableGrants(tx, userId, role);
             return updated;
         });
 
@@ -295,6 +276,7 @@ export async function PATCH(req: NextRequest) {
                 LAST_SUPER_ADMIN: ['At least one active super administrator is required', 409],
                 DUPLICATE_EMAIL: ['A user with this email already exists', 409],
                 REQUESTERS_ONLY: ['Request access applies to requesters only; staff use their department assignments', 400],
+                STAFF_ONLY: ['Department assignments apply to staff only; requesters use request access', 400],
                 INVALID_QUEUE: ['One or more departments do not exist or are inactive', 400],
             };
             if (expected[error.message]) return NextResponse.json({ error: expected[error.message][0] }, { status: expected[error.message][1] });

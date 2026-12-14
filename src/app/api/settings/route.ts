@@ -17,6 +17,7 @@ import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, 
 import { defaultSsoButtonText, isDefaultSsoButtonText, parseSsoProvider, SSO_OIDC_SLOT_KEY } from '@/lib/sso-presets';
 import { assertKeyMatchesCertificate, normalizePem, parseCertificates, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
 import { AuthenticationPolicyError } from '../../../../scripts/auth-policy.mjs';
+import { organizationsInUse } from '@/lib/organizations';
 import { MicrosoftCredentialError } from '../../../../scripts/microsoft-credential.mjs';
 
 const SMTP_PEM_KEYS = new Set(['smtp_ca_certificate', 'smtp_client_certificate', 'smtp_client_key']);
@@ -30,7 +31,7 @@ const ALLOWED_KEYS = new Set([
     ...ENV_ONLY_KEYS, ...SSO_LOGIN_KEYS,
     'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING,
     'feature_attachments_enabled', 'feature_dashboard_links_enabled', 'feature_external_api_enabled',
-    'feature_webhooks_enabled', 'updates_automatic',
+    'feature_webhooks_enabled', 'feature_organizations_enabled', 'updates_automatic',
 ]);
 // Stored outside this route's GET read model; the SSO tab reads them from the summary instead.
 const DB_READ_KEYS = [...ALLOWED_KEYS].filter((key) => !ENV_ONLY_KEYS.has(key)).concat(SSO_OIDC_SLOT_KEY, 'sso_migration_target', 'sso_migration_phase');
@@ -169,6 +170,11 @@ export async function PATCH(request: Request) {
             }
         }
         const submitted = (key: string) => values.get(key) ?? undefined;
+
+        // Hiding organizations that still grant access would leave administrators nobody can see or remove.
+        if (submitted('feature_organizations_enabled') === 'false' && await organizationsInUse() > 0) {
+            return NextResponse.json({ error: 'Remove every department and administrator from your organizations before turning them off.' }, { status: 409 });
+        }
 
         // Authentication policy: one shared guard for lockout prevention and provider switching.
         const submittedProvider = values.has('sso_provider') ? parseSsoProvider(submitted('sso_provider')) : undefined;

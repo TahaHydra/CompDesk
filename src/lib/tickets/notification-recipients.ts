@@ -1,37 +1,26 @@
 import type { Prisma } from '@prisma/client';
+import { staffAtWhere } from '@/lib/permissions';
 
-/** Watch subscriptions do not grant access; recheck current roles and memberships before sending. */
+/** Watching or being assigned does not grant access; current roles and grants are checked before sending. */
 export async function ticketNotificationRecipients(ticketId: string, excludingUserId: string, db: Prisma.TransactionClient): Promise<string[]> {
     const ticket = await db.ticket.findUnique({
-        where: { id: ticketId }, select: { requesterId: true, queueId: true },
+        where: { id: ticketId }, select: { requesterId: true, queueId: true, categoryId: true },
     });
     if (!ticket) return [];
-    const candidates = await db.user.findMany({
+    const recipients = await db.user.findMany({
         where: {
             isActive: true,
             id: { not: excludingUserId },
-            OR: [
-                { id: ticket.requesterId },
-                { watchedTickets: { some: { ticketId } } },
-                { ticketAssignments: { some: { ticketId } } },
+            AND: [
+                { OR: [
+                    { id: ticket.requesterId },
+                    { watchedTickets: { some: { ticketId } } },
+                    { ticketAssignments: { some: { ticketId } } },
+                ] },
+                { OR: [{ id: ticket.requesterId, role: 'USER' }, staffAtWhere(ticket)] },
             ],
         },
-        select: {
-            id: true, role: true, isActive: true,
-            queueMemberships: { where: { queueId: ticket.queueId }, select: { role: true } },
-            groupMemberships: {
-                select: { group: { select: { queueAssignments: { where: { queueId: ticket.queueId }, select: { role: true } } } } },
-            },
-        },
+        select: { id: true },
     });
-    return candidates.filter((candidate) => {
-        if (!candidate.isActive || candidate.id === excludingUserId) return false;
-        if (candidate.role === 'SUPER_ADMIN') return true;
-        if (candidate.role === 'USER') return candidate.id === ticket.requesterId;
-        const memberships = [
-            ...candidate.queueMemberships,
-            ...candidate.groupMemberships.flatMap((membership) => membership.group.queueAssignments),
-        ];
-        return memberships.some(({ role }) => role === 'agent' || (candidate.role === 'ADMIN' && role === 'admin'));
-    }).map((candidate) => candidate.id);
+    return recipients.map(({ id }) => id);
 }

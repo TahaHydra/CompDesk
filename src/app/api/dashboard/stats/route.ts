@@ -5,9 +5,9 @@ import { prisma } from '@/lib/prisma';
 import { projectTicketFormForRole } from '@/lib/api-dto';
 import logger from '@/lib/logger';
 import { getFeatureFlag } from '@/lib/feature-flags';
-import { filterDashboardLinksForQueueAccess, parseDashboardLinks } from '@/lib/dashboard-links';
-import { getQueueInboxQueueIds, requestableQueueWhere } from '@/lib/permissions';
-import { broadestTicketView, ticketBuiltInVisibilityWhere } from '@/lib/ticket-search';
+import { filterDashboardLinks, parseDashboardLinks } from '@/lib/dashboard-links';
+import { loadStaffScope, requestableQueueWhere, scopeCovers } from '@/lib/permissions';
+import { broadestTicketView, buildTicketVisibilityWhere, ticketBuiltInVisibilityWhere } from '@/lib/ticket-search';
 
 // GET /api/dashboard/stats
 export async function GET() {
@@ -18,17 +18,9 @@ export async function GET() {
         const userId = session.user.id;
         const role = session.user.role;
 
-        let whereClause: Prisma.TicketWhereInput = {};
-        if (role === 'USER') {
-            whereClause = { requesterId: userId };
-        } else if (role !== 'SUPER_ADMIN') {
-            const departmentIds = await getQueueInboxQueueIds(userId, role);
-            whereClause = departmentIds?.length
-                ? { queueId: { in: departmentIds } }
-                : { queueId: { in: ['__none__'] } };
-        }
+        const scope = await loadStaffScope(userId, role);
         const activeWhereClause: Prisma.TicketWhereInput = {
-            AND: [whereClause, { status: { not: 'WITHDRAWN' } }],
+            AND: [buildTicketVisibilityWhere(userId, role, broadestTicketView(role), scope), { status: { not: 'WITHDRAWN' } }],
         };
         const dashboardLinksEnabled = await getFeatureFlag('feature_dashboard_links_enabled');
         const [total, open, pending, resolved, urgent, recentTickets, escalated, dashboardLinksSetting] = await Promise.all([
@@ -66,15 +58,10 @@ export async function GET() {
         const parsedLinks = dashboardLinksEnabled
             ? parseDashboardLinks(dashboardLinksSetting?.value)
             : [];
-        const allowedTicketFormQueueIds = role === 'SUPER_ADMIN'
-            ? null
-            : role === 'USER'
-                ? (await prisma.queue.findMany({
-                    where: requestableQueueWhere(userId),
-                    select: { id: true },
-                })).map((queue) => queue.id)
-                : await getQueueInboxQueueIds(userId, role) ?? [];
-        const customLinks = filterDashboardLinksForQueueAccess(parsedLinks, allowedTicketFormQueueIds);
+        const requestable = new Set(role === 'USER' && parsedLinks.some((link) => link.type === 'ticket_form')
+            ? (await prisma.queue.findMany({ where: requestableQueueWhere(userId), select: { id: true } })).map((queue) => queue.id)
+            : []);
+        const customLinks = filterDashboardLinks(parsedLinks, (location) => role === 'USER' ? requestable.has(location.queueId) : scopeCovers(scope, location));
 
         return NextResponse.json({
             stats: { total, open, pending, resolved, urgent, escalated },

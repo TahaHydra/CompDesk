@@ -1,5 +1,5 @@
 const mockAuth = jest.fn();
-const mockGetQueueInboxQueueIds = jest.fn();
+const mockScope = jest.fn();
 const mockPrisma = {
     // The people privacy policy is read on every ticket response; no stored policy means defaults.
     appSetting: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -10,15 +10,16 @@ const mockPrisma = {
 
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
-jest.mock('@/lib/permissions', () => ({ getQueueInboxQueueIds: mockGetQueueInboxQueueIds }));
+jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), loadStaffScope: mockScope, getAdministeredQueueIds: jest.fn().mockResolvedValue([]) }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 
 import fs from 'fs';
 import path from 'path';
 import { NextRequest } from 'next/server';
 import { GET as getTickets } from '@/app/api/tickets/route';
-import { filterDashboardLinksForQueueAccess, parseDashboardLinks } from '@/lib/dashboard-links';
+import { filterDashboardLinks, parseDashboardLinks } from '@/lib/dashboard-links';
 import { broadestTicketView, buildTicketTextSearch, buildTicketVisibilityWhere } from '@/lib/ticket-search';
+import { departmentScope, GLOBAL_SCOPE } from './helpers/staff-scope';
 
 function source(relativePath: string) { return fs.readFileSync(path.join(process.cwd(), ...relativePath.split('/')), 'utf8'); }
 function request(query = '') { return new NextRequest(`http://localhost/api/tickets${query ? `?${query}` : ''}`); }
@@ -30,7 +31,7 @@ beforeEach(() => {
     mockPrisma.ticket.findMany.mockResolvedValue([]);
     mockPrisma.ticket.count.mockResolvedValue(0);
     mockPrisma.slaPolicy.findMany.mockResolvedValue([]);
-    mockGetQueueInboxQueueIds.mockResolvedValue(['queue-a', 'queue-b']);
+    mockScope.mockImplementation(async (_id: string, role: string) => role === 'SUPER_ADMIN' ? GLOBAL_SCOPE : departmentScope('queue-a', 'queue-b'));
 });
 
 describe('Phase 2 ticket authorization and search', () => {
@@ -51,7 +52,7 @@ describe('Phase 2 ticket authorization and search', () => {
     it('keeps AGENT and ADMIN searches inside centralized department scope', async () => {
         mockAuth.mockResolvedValue(session('AGENT'));
         await getTickets(request('search=printer'));
-        expect(mockGetQueueInboxQueueIds).toHaveBeenCalledWith('agent-1', 'AGENT');
+        expect(mockScope).toHaveBeenCalledWith('agent-1', 'AGENT');
         expect(lastWhere().AND[0]).toEqual({ queueId: { in: ['queue-a', 'queue-b'] } });
 
         mockAuth.mockResolvedValue(session('ADMIN'));
@@ -63,7 +64,6 @@ describe('Phase 2 ticket authorization and search', () => {
         mockAuth.mockResolvedValue(session('SUPER_ADMIN'));
         await getTickets(request('search=printer'));
         expect(lastWhere().AND[0]).toEqual({});
-        expect(mockGetQueueInboxQueueIds).not.toHaveBeenCalled();
     });
 
     it('searches requester, assignee, exact IDs, tags, categories, and departments', () => {
@@ -119,19 +119,21 @@ describe('Phase 2 dashboard and quick links', () => {
         it('filters ticket-form quick links by effective department access while preserving external links', () => {
         const links = parseDashboardLinks([
             { type: 'external', title: 'Docs', url: 'https://example.com', iconUrl: '' },
-            { type: 'ticket_form', title: 'Allowed', queueId, iconUrl: '' },
+            { type: 'ticket_form', title: 'Allowed', queueId, categoryId, iconUrl: '' },
+            { type: 'ticket_form', title: 'Whole department', queueId, iconUrl: '' },
             { type: 'ticket_form', title: 'Forbidden', queueId: '550e8400-e29b-41d4-a716-446655440099', iconUrl: '' },
         ]);
-        expect(filterDashboardLinksForQueueAccess(links, [queueId]).map((link) => link.title)).toEqual(['Docs', 'Allowed']);
-        expect(filterDashboardLinksForQueueAccess(links, null)).toEqual(links);
-        expect(source('src/app/api/dashboard/stats/route.ts')).toContain('filterDashboardLinksForQueueAccess');
+        const titles = (allowed: (location: { queueId: string; categoryId: string | null }) => boolean) => filterDashboardLinks(links, allowed).map((link) => link.title);
+        expect(titles((location) => location.queueId === queueId)).toEqual(['Docs', 'Allowed', 'Whole department']);
+        expect(titles((location) => location.categoryId === categoryId)).toEqual(['Docs', 'Allowed']);
+        expect(titles(() => true)).toHaveLength(links.length);
     });
 it('uses role-specific dashboard scope and a multi-status pending link', () => {
         const dashboard = source('src/app/(dashboard)/dashboard/page.tsx');
         const stats = source('src/app/api/dashboard/stats/route.ts');
         expect(stats).toContain('broadestTicketView(role)');
         expect(dashboard).toContain("ticketHref('&status=pending')");
-        expect(buildTicketVisibilityWhere('agent-1', 'AGENT', 'queue', ['queue-a'])).toEqual({ queueId: { in: ['queue-a'] } });
+        expect(buildTicketVisibilityWhere('agent-1', 'AGENT', 'queue', departmentScope('queue-a'))).toEqual({ queueId: { in: ['queue-a'] } });
     });
 
     it('preselects only returned departments/categories and keeps the resolver authoritative', () => {

@@ -21,7 +21,7 @@ export async function processTicketReminders() {
         AND "next_attempt_at" <= timezone('UTC', NOW()) AND ("lease_until" IS NULL OR "lease_until" < timezone('UTC', NOW())) ORDER BY "scheduled_at" FOR UPDATE SKIP LOCKED LIMIT 10)
         RETURNING "id"`;
     for (const { id } of claimed) {
-        const reminder = await prisma.ticketReminder.findUnique({ where: { id }, include: { user: { select: { id: true, email: true, role: true, isActive: true, preferredLanguage: true } }, ticket: { select: { id: true, key: true, title: true, formSchemaSnapshot: true, status: true, queueId: true, requesterId: true } } } });
+        const reminder = await prisma.ticketReminder.findUnique({ where: { id }, include: { user: { select: { id: true, email: true, role: true, isActive: true, preferredLanguage: true } }, ticket: { select: { id: true, key: true, title: true, formSchemaSnapshot: true, status: true, queueId: true, categoryId: true, requesterId: true } } } });
         if (!reminder || reminder.status !== 'PENDING' || reminder.leaseToken !== leaseToken) continue;
         const where = { id, status: 'PENDING', leaseToken };
         // A batch can wait behind slow mail requests. Renew only if this worker still owns it.

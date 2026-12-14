@@ -19,7 +19,6 @@ jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 jest.mock('@/lib/permissions', () => ({
     isAgentRole: (role: string) => ['AGENT', 'ADMIN', 'SUPER_ADMIN'].includes(role),
-    getAgentAccessibleQueueIds: jest.fn().mockResolvedValue([]),
 }));
 
 import { NextRequest } from 'next/server';

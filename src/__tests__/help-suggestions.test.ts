@@ -19,7 +19,7 @@ jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 jest.mock('@/lib/permissions', () => ({
-    canRequestInQueue: (...args: unknown[]) => mockCanRequestInQueue(...args),
+    canRequestAt: (...args: unknown[]) => mockCanRequestInQueue(...args),
     canAdministerQueue: (...args: unknown[]) => mockCanAdministerQueue(...args),
     getAdministeredQueueIds: jest.fn().mockResolvedValue([]),
     isAdminRole: (role: string) => role === 'ADMIN' || role === 'SUPER_ADMIN',
@@ -64,7 +64,7 @@ describe('help suggestions while creating a ticket', () => {
         mockPrisma.category.findFirst.mockResolvedValue({ queueId: 'queue-hr' });
         mockCanRequestInQueue.mockResolvedValue(false);
         expect((await read()).status).toBe(403);
-        expect(mockCanRequestInQueue).toHaveBeenLastCalledWith(expect.anything(), 'USER', 'queue-hr');
+        expect(mockCanRequestInQueue).toHaveBeenLastCalledWith(expect.anything(), 'USER', { queueId: 'queue-hr', categoryId: CATEGORY });
         as('AGENT');
         mockCanRequestInQueue.mockResolvedValue(false);
         expect((await read()).status).toBe(403);

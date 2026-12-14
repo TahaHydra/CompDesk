@@ -5,7 +5,8 @@ const mockAudit = jest.fn();
 const mockPrisma = {
     queue: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     queueMember: { findMany: jest.fn(), deleteMany: jest.fn(), createMany: jest.fn() },
-    queueGroup: { findMany: jest.fn() },
+    categoryMember: { deleteMany: jest.fn() },
+    organizationMember: { deleteMany: jest.fn() },
     category: { findMany: jest.fn() },
     tag: { findMany: jest.fn() },
     user: { findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn(), count: jest.fn() },
@@ -25,7 +26,7 @@ import { GET as getTags } from '@/app/api/tags/route';
 import { GET as resolveForm } from '@/app/api/ticket-form/resolve/route';
 import { GET as listUsers, PATCH as updateUser } from '@/app/api/users/route';
 import { POST as bulkActivation } from '@/app/api/users/bulk-activation/route';
-import { canRequestInQueue, requestableQueueWhere } from '@/lib/permissions';
+import { canRequestAt, requestableQueueWhere } from '@/lib/permissions';
 import { createTicketFromResolvedTemplate } from '@/lib/tickets/create-ticket';
 
 const PUBLIC = randomUUID(), PRIVATE = randomUUID(), TARGET = randomUUID();
@@ -38,7 +39,8 @@ beforeEach(() => {
     jest.resetAllMocks();
     mockPrisma.$transaction.mockImplementation((callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma));
     mockPrisma.queueMember.findMany.mockResolvedValue([]);
-    mockPrisma.queueGroup.findMany.mockResolvedValue([]);
+    mockPrisma.queue.findMany.mockResolvedValue([]);
+    mockPrisma.category.findMany.mockResolvedValue([]);
     mockPrisma.queue.findFirst.mockResolvedValue(null);
 });
 
@@ -73,11 +75,11 @@ describe('who may request from a department', () => {
     });
 
     it('does not give staff anything through a requester membership', async () => {
-        await canRequestInQueue('agent', 'AGENT', PRIVATE);
+        const here = { queueId: PRIVATE, categoryId: null };
+        expect(await canRequestAt('agent', 'AGENT', here)).toBe(false);
         expect(mockPrisma.queue.findFirst).not.toHaveBeenCalled();
-        expect(mockPrisma.queueMember.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'agent', role: 'agent' } }));
-        expect(await canRequestInQueue('agent', 'AGENT', PRIVATE)).toBe(false);
-        expect(await canRequestInQueue('root', 'SUPER_ADMIN', PRIVATE)).toBe(true);
+        expect(JSON.stringify(mockPrisma.queue.findMany.mock.calls)).not.toContain('requester');
+        expect(await canRequestAt('root', 'SUPER_ADMIN', here)).toBe(true);
     });
 });
 
@@ -103,6 +105,11 @@ describe('granting access', () => {
         expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ changes: ['requestQueueIds'], requestQueueIds: [PRIVATE] }) }));
     });
 
+    it('refuses staff departments for a requester', async () => {
+        expect((await patchUser({ queueIds: [PRIVATE] })).status).toBe(400);
+        expect(mockPrisma.queueMember.createMany).not.toHaveBeenCalled();
+    });
+
     it('rejects staff accounts, inactive departments and duplicates', async () => {
         mockPrisma.queue.count.mockResolvedValue(0);
         expect((await patchUser({ requestQueueIds: [PRIVATE] })).status).toBe(400);
@@ -116,17 +123,32 @@ describe('granting access', () => {
 
     it('clears the memberships of the previous role', async () => {
         await patchUser({ role: 'AGENT' });
-        expect(mockPrisma.queueMember.deleteMany).toHaveBeenCalledWith({ where: { userId: TARGET, role: 'requester' } });
+        const dropped = () => mockPrisma.queueMember.deleteMany.mock.calls.map(([{ where }]) => where.role).sort();
+        expect(dropped()).toEqual(['admin', 'requester']);
+        expect(mockPrisma.organizationMember.deleteMany).toHaveBeenCalledWith({ where: { userId: TARGET } });
+        expect(mockPrisma.categoryMember.deleteMany).not.toHaveBeenCalled();
         mockPrisma.queueMember.deleteMany.mockClear();
         await patchUser({ role: 'USER' });
-        expect(mockPrisma.queueMember.deleteMany).toHaveBeenCalledWith({ where: { userId: TARGET, role: { in: ['agent', 'admin'] } } });
+        expect(dropped()).toEqual(['admin', 'agent']);
+        expect(mockPrisma.categoryMember.deleteMany).toHaveBeenCalledWith({ where: { userId: TARGET } });
+        mockPrisma.queueMember.deleteMany.mockClear();
+        await patchUser({ role: 'ADMIN' });
+        expect(dropped()).toEqual(['requester']);
     });
 });
 
 describe('filtering users by department', () => {
+    const queue = { id: PUBLIC };
+    const organization = { departments: { some: queue } };
     const inDepartment = { OR: [
-        { queueMemberships: { some: { queueId: PUBLIC } } },
-        { groupMemberships: { some: { group: { queueAssignments: { some: { queueId: PUBLIC } } } } } },
+        { queueMemberships: { some: { queue } } },
+        { categoryMemberships: { some: { category: { queue } } } },
+        { organizationMemberships: { some: { organization } } },
+        { groupMemberships: { some: { group: { OR: [
+            { queueAssignments: { some: { queue } } },
+            { categoryAssignments: { some: { category: { queue } } } },
+            { organizationAssignments: { some: { organization } } },
+        ] } } } },
     ] };
     beforeEach(() => {
         signIn('SUPER_ADMIN', 'root');

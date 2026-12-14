@@ -29,6 +29,7 @@ describe('application route and access contracts', () => {
     const pageFiles = filesBelow(appRoot, 'page.tsx');
     const apiFiles = filesBelow(path.join(appRoot, 'api'), 'route.ts');
     const componentFiles = filesBelow(sourceRoot, '.tsx');
+    const libraryFiles = filesBelow(path.join(sourceRoot, 'lib'), '.ts');
     const pages = pageFiles.map((file) => appRoute(file, `${path.sep}app${path.sep}`));
     const apiRoutes = apiFiles.map((file) => appRoute(file, `${path.sep}app${path.sep}`));
 
@@ -94,21 +95,19 @@ describe('application route and access contracts', () => {
         }
     });
 
-    it('scopes department-admin ticket lists and dashboards to their departments', () => {
-        const ticketRoute = readFileSync(path.join(appRoot, 'api', 'tickets', 'route.ts'), 'utf8');
-        const dashboardRoute = readFileSync(path.join(appRoot, 'api', 'dashboard', 'stats', 'route.ts'), 'utf8');
-        const notificationRoute = readFileSync(path.join(appRoot, 'api', 'notifications', 'route.ts'), 'utf8');
-        const ticketCreation = readFileSync(path.join(sourceRoot, 'lib', 'tickets', 'create-ticket.ts'), 'utf8');
-        expect(ticketRoute).toContain("role === 'AGENT' || role === 'ADMIN'");
-        expect(ticketRoute).toContain('buildTicketVisibilityWhere(userId, role, view, accessibleQueueIds)');
-        expect(ticketRoute).toContain('getQueueInboxQueueIds(userId, role)');
+    it('decides who sees a ticket in one place', () => {
+        const offenders = [...apiFiles, ...libraryFiles].filter((file) => !file.endsWith(`${path.sep}permissions.ts`)
+            // Grants may be edited and displayed elsewhere, but only permissions.ts turns them into access.
+            && /queue(Group|Member)\.findMany\(\{\s*where: \{ (userId|group)/.test(readFileSync(file, 'utf8')));
+        expect(offenders.map((file) => path.relative(sourceRoot, file))).toEqual([path.join('app', 'api', 'users', 'route.ts'), path.join('lib', 'staff-access.ts')]);
+        for (const route of ['tickets/route.ts', 'dashboard/stats/route.ts', 'notifications/route.ts']) {
+            const source = readFileSync(path.join(appRoot, 'api', ...route.split('/')), 'utf8');
+            expect(source).toMatch(/buildTicketVisibilityWhere\(userId, role, /);
+            expect(source).toContain('loadStaffScope(userId, role)');
+        }
         const ticketDetailRoute = readFileSync(path.join(appRoot, 'api', 'tickets', '[id]', 'route.ts'), 'utf8');
         expect(ticketDetailRoute).toContain("'queueId', 'categoryId', 'priority'");
         expect(ticketDetailRoute).toContain('canTransition(existingTicket.status, changes.status, session.user.role)');
-        expect(dashboardRoute).toContain("role !== 'SUPER_ADMIN'");
-        expect(dashboardRoute).toContain('getQueueInboxQueueIds(userId, role)');
-        expect(notificationRoute).toContain('getQueueInboxQueueIds(userId, role)');
-        expect(ticketCreation).toContain('canRequestInQueue(actor.id, actor.role, input.queueId)');
     });
     it('points literal internal links at real application pages', () => {
         const missing: string[] = [];

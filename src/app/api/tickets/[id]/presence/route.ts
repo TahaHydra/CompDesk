@@ -11,7 +11,7 @@ async function authorize(ticketId: string) {
     }
     const ticket = await prisma.ticket.findUnique({
         where: { id: ticketId },
-        select: { id: true, queueId: true, requesterId: true },
+        select: { id: true, queueId: true, categoryId: true, requesterId: true },
     });
     if (!ticket) return { error: NextResponse.json({ error: 'Ticket not found' }, { status: 404 }) };
     if (!(await canAccessTicket(session.user.id, session.user.role, ticket))) {

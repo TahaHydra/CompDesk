@@ -10,7 +10,7 @@ async function context(params: Promise<{ id: string }>) {
     const session = await auth();
     if (!session?.user) return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
     const { id } = await params;
-    const ticket = await prisma.ticket.findUnique({ where: { id }, select: { id: true, requesterId: true, queueId: true, status: true } });
+    const ticket = await prisma.ticket.findUnique({ where: { id }, select: { id: true, requesterId: true, queueId: true, categoryId: true, status: true } });
     if (!ticket || !await canAccessTicket(session.user.id, session.user.role, ticket)) return { response: NextResponse.json({ error: 'Ticket unavailable' }, { status: 403 }) };
     return { session, ticket };
 }

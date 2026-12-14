@@ -5,6 +5,7 @@ export const FEATURE_FLAGS = {
     feature_dashboard_links_enabled: true,
     feature_external_api_enabled: false,
     feature_webhooks_enabled: false,
+    feature_organizations_enabled: false,
 } as const;
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;

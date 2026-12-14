@@ -2,17 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { getQueueInboxQueueIds } from '@/lib/permissions';
+import { canNavigateQueue, colleaguesWhere, loadStaffScope, navigableQueueIds, scopeCovers, scopeWithin, staffAtWhere, ticketScopeWhere } from '@/lib/permissions';
 import { redactPerson } from '@/lib/people-privacy';
-import { loadPrivacyContext } from '@/lib/people-privacy-server';
+import { loadPrivacyContext, sharedDepartments, staffDepartmentsByUser } from '@/lib/people-privacy-server';
 import logger from '@/lib/logger';
 
-const EMPTY_SCOPE = ['__none__'];
-/** Being allowed to request from a department does not make someone part of it. */
-const STAFF_MEMBERSHIP = { in: ['agent', 'admin'] };
 // How many email-only matches are considered before the visibility filter.
 const EMAIL_MATCH_CANDIDATES = 50;
 
+/**
+ * GET /api/users/search?kind=requester|assignee&queueId=…&categoryId=…
+ * Without a category, assignees are the staff who handle at least part of the department (list filters).
+ * With `categoryId` (empty for an uncategorized ticket) they are exactly those who can take that ticket.
+ */
 export async function GET(request: NextRequest) {
     try {
         const session = await auth();
@@ -21,14 +23,13 @@ export async function GET(request: NextRequest) {
         const query = request.nextUrl.searchParams.get('q')?.trim().slice(0, 100) ?? '';
         const kind = request.nextUrl.searchParams.get('kind') === 'assignee' ? 'assignee' : 'requester';
         const queueId = request.nextUrl.searchParams.get('queueId')?.trim() || null;
+        const categoryId = queueId && request.nextUrl.searchParams.has('categoryId') ? request.nextUrl.searchParams.get('categoryId')?.trim() || null : undefined;
         const requestedLimit = Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '20', 10);
         const limit = Math.min(20, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 20));
         const role = session.user.role;
-        const accessibleQueueIds = role === 'SUPER_ADMIN'
-            ? null
-            : await getQueueInboxQueueIds(session.user.id, role) ?? [];
+        const viewerScope = await loadStaffScope(session.user.id, role);
 
-        if (queueId && accessibleQueueIds && !accessibleQueueIds.includes(queueId)) {
+        if (queueId && !(categoryId === undefined ? canNavigateQueue(viewerScope, queueId) : scopeCovers(viewerScope, { queueId, categoryId }))) {
             return NextResponse.json({ error: 'Department is outside your authorized scope' }, { status: 403 });
         }
         if (role === 'USER') {
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
             return NextResponse.json(own && kind === 'requester' ? [{ ...own, departmentNames: [] }] : []);
         }
 
-        const scopeQueueIds = queueId ? [queueId] : accessibleQueueIds;
+        const scope = queueId ? scopeWithin(viewerScope, queueId) : viewerScope;
         // Name (or exact id) matches and email-only matches are fetched separately, so that people
         // matched only through an email the viewer may not see can never crowd out real name matches.
         const nameWhere: Prisma.UserWhereInput = query
@@ -50,39 +51,14 @@ export async function GET(request: NextRequest) {
             : null;
         let relevance: Prisma.UserWhereInput;
         if (kind === 'assignee') {
-            relevance = {
-                isActive: true,
-                role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] },
-                ...(scopeQueueIds ? {
-                    OR: [
-                        { role: 'SUPER_ADMIN' },
-                        { queueMemberships: { some: { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE }, role: { in: ['agent', 'admin'] } } } },
-                        { groupMemberships: { some: { group: { queueAssignments: { some: { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE }, role: { in: ['agent', 'admin'] } } } } } } },
-                    ],
-                } : {}),
-            };
+            relevance = queueId && categoryId !== undefined
+                ? staffAtWhere({ queueId, categoryId })
+                : { AND: [{ isActive: true }, colleaguesWhere(scope)] };
         } else {
-            relevance = {
-                requestedTickets: {
-                    some: scopeQueueIds ? { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } : {},
-                },
-            };
+            relevance = { requestedTickets: { some: ticketScopeWhere(scope) } };
         }
 
-        const select = {
-            id: true, name: true, email: true, role: true,
-            queueMemberships: {
-                where: { role: STAFF_MEMBERSHIP, ...(scopeQueueIds ? { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } : {}) },
-                select: { queueId: true, queue: { select: { name: true } } },
-            },
-            groupMemberships: {
-                where: scopeQueueIds ? { group: { queueAssignments: { some: { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } } } } : {},
-                select: { group: { select: { queueAssignments: {
-                    where: { role: STAFF_MEMBERSHIP, ...(scopeQueueIds ? { queueId: { in: scopeQueueIds.length ? scopeQueueIds : EMPTY_SCOPE } } : {}) },
-                    select: { queueId: true, queue: { select: { name: true } } },
-                } } } },
-            },
-        } satisfies Prisma.UserSelect;
+        const select = { id: true, name: true, email: true, role: true } satisfies Prisma.UserSelect;
         const orderBy: Prisma.UserOrderByWithRelationInput[] = [{ name: 'asc' }, { email: 'asc' }];
         const [nameMatches, emailMatches] = await Promise.all([
             prisma.user.findMany({ where: { AND: [nameWhere, relevance] }, select, orderBy, take: limit }),
@@ -93,19 +69,17 @@ export async function GET(request: NextRequest) {
 
         // Contact details follow the people privacy policy, and an email-only match is kept only
         // when the viewer may see that email, so hidden addresses cannot be probed.
-        const privacy = await loadPrivacyContext(session.user);
+        const [privacy, departments] = await Promise.all([
+            loadPrivacyContext(session.user),
+            staffDepartmentsByUser([...nameMatches, ...emailMatches].map((user) => user.id)),
+        ]);
         const present = (user: (typeof nameMatches)[number]) => {
-            const queueIds = [...new Set([
-                ...user.queueMemberships.map((membership) => membership.queueId),
-                ...user.groupMemberships.flatMap((membership) => membership.group.queueAssignments.map((assignment) => assignment.queueId)),
-            ])];
-            const context = kind === 'requester' ? (scopeQueueIds ?? queueIds) : queueIds;
+            const own = sharedDepartments(scope, departments.get(user.id) ?? []);
+            const queueIds = own.map((department) => department.id);
+            const context = kind === 'requester' && !scope.global ? navigableQueueIds(scope) : queueIds;
             return {
-                ...redactPerson({ id: user.id, name: user.name, email: user.email, role: user.role }, privacy.policy, privacy.viewer, context),
-                departmentNames: [...new Set([
-                    ...user.queueMemberships.map((membership) => membership.queue.name),
-                    ...user.groupMemberships.flatMap((membership) => membership.group.queueAssignments.map((assignment) => assignment.queue.name)),
-                ])].sort(),
+                ...redactPerson(user, privacy.policy, privacy.viewer, context),
+                departmentNames: own.map((department) => department.name),
             };
         };
         const results = [

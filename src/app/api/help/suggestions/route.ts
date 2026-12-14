@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canRequestInQueue } from '@/lib/permissions';
+import { canRequestAt } from '@/lib/permissions';
 import { localizedHelpFields } from '@/lib/help-center';
 import { normalizeLanguage } from '@/lib/i18n';
 import { PUBLISHED_ARTICLE_WHERE } from '@/lib/help-suggestions';
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
             select: { queueId: true },
         });
         if (!category) return NextResponse.json([]);
-        if (!(await canRequestInQueue(session.user.id, session.user.role, category.queueId))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        if (!(await canRequestAt(session.user.id, session.user.role, { queueId: category.queueId, categoryId: categoryId.data }))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
         const [links, user] = await Promise.all([
             prisma.categoryHelpArticle.findMany({

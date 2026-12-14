@@ -45,7 +45,8 @@ mockPrisma.$transaction = jest.fn(async (callback: any) => callback(mockPrisma))
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({
     canAccessTicket: mockCanAccessTicket,
-    canAccessQueue: mockCanAccessQueue,
+    canHandleTicketsAt: mockCanAccessQueue,
+    ticketScopeWhere: jest.requireActual('@/lib/permissions').ticketScopeWhere,
     isAgentRole: (role: string) => ['AGENT', 'ADMIN', 'SUPER_ADMIN'].includes(role),
     canDeleteTicket: (userId: string, role: string, ticket: { requesterId: string; assignmentCount: number }) => role === 'SUPER_ADMIN' || (ticket.requesterId === userId && ticket.assignmentCount === 0),
 }));
@@ -56,6 +57,7 @@ jest.mock('@/lib/webhooks', () => ({ fireWebhook: mockWebhook }));
 import { addAssignee, claimTicket, listAssignments, removeAssignee } from '@/lib/tickets/assignment-service';
 import { buildTicketTextSearch, buildTicketVisibilityWhere } from '@/lib/ticket-search';
 import { canDeleteTicket } from '@/lib/permissions';
+import { departmentScope } from './helpers/staff-scope';
 
 const agent1 = '11111111-1111-4111-8111-111111111111';
 const agent2 = '22222222-2222-4222-8222-222222222222';
@@ -162,7 +164,7 @@ describe('Phase 4 migration and workflow contracts', () => {
     });
 
     it('uses assignment membership for My Tickets, search, filters, and unassigned', () => {
-        expect(buildTicketVisibilityWhere(agent1, 'AGENT', 'my', ['queue-1'])).toEqual({ AND: [{ queueId: { in: ['queue-1'] } }, { OR: [{ assignments: { some: { userId: agent1 } } }, { requesterId: agent1 }] }] });
+        expect(buildTicketVisibilityWhere(agent1, 'AGENT', 'my', departmentScope('queue-1'))).toEqual({ AND: [{ queueId: { in: ['queue-1'] } }, { OR: [{ assignments: { some: { userId: agent1 } } }, { requesterId: agent1 }] }] });
         const search = JSON.stringify(buildTicketTextSearch(agent2));
         expect(search).toContain('"assignments"');
         expect(search).toContain('"userId"');

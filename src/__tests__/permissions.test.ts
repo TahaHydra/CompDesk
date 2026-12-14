@@ -1,149 +1,94 @@
-const mockQueueGroupFindMany = jest.fn();
-const mockQueueMemberFindMany = jest.fn();
+const mockQueues = jest.fn();
+const mockCategories = jest.fn();
+jest.mock('@/lib/prisma', () => ({ prisma: { queue: { findMany: mockQueues, findFirst: mockQueues }, category: { findMany: mockCategories } } }));
 
-jest.mock('@/lib/prisma', () => ({
-    prisma: {
-        queueGroup: { findMany: mockQueueGroupFindMany },
-        queueMember: { findMany: mockQueueMemberFindMany },
-    },
-}));
-
+import { Prisma } from '@prisma/client';
 import {
-    canAccessTicket,
-    canDeleteTicket,
-    canAdministerQueue,
-    getAdministeredQueueIds,
-    getQueueInboxQueueIds,
-    isAdminRole,
-    isAgentRole,
+    canAccessTicket, canAdministerQueue, canDeleteTicket, canNavigateQueue, isAdminRole, isAgentRole, isEmptyScope, loadStaffScope,
+    navigableCategoryWhere, scopeCovers, scopeWithin, ticketScopeSql, ticketScopeWhere, type StaffScope,
 } from '@/lib/permissions';
+import { fakeDepartments, GLOBAL_SCOPE } from './helpers/staff-scope';
 
-describe('permissions', () => {
-    beforeEach(() => {
-        jest.clearAllMocks();
-        mockQueueGroupFindMany.mockResolvedValue([]);
-        mockQueueMemberFindMany.mockResolvedValue([]);
+beforeEach(() => {
+    jest.clearAllMocks();
+    mockQueues.mockImplementation(fakeDepartments({}));
+    mockCategories.mockResolvedValue([]);
+});
+
+describe('roles', () => {
+    it('orders administrators, agents and requesters', () => {
+        expect((['SUPER_ADMIN', 'ADMIN', 'AGENT', 'USER'] as const).map(isAdminRole)).toEqual([true, true, false, false]);
+        expect((['SUPER_ADMIN', 'ADMIN', 'AGENT', 'USER'] as const).map(isAgentRole)).toEqual([true, true, true, false]);
     });
 
-    it('recognizes admin roles', () => {
-        expect(isAdminRole('ADMIN')).toBe(true);
-        expect(isAdminRole('SUPER_ADMIN')).toBe(true);
-        expect(isAdminRole('AGENT')).toBe(false);
+    it('lets a Super Admin act everywhere without reading grants', async () => {
+        expect(await loadStaffScope('root', 'SUPER_ADMIN')).toEqual(GLOBAL_SCOPE);
+        expect(await canAdministerQueue('root', 'SUPER_ADMIN', 'any')).toBe(true);
+        expect(await canAccessTicket('root', 'SUPER_ADMIN', { requesterId: 'x', queueId: 'any', categoryId: null })).toBe(true);
+        expect(mockQueues).not.toHaveBeenCalled();
     });
 
-    it('recognizes agent-or-above roles', () => {
-        expect(isAgentRole('AGENT')).toBe(true);
-        expect(isAgentRole('ADMIN')).toBe(true);
-        expect(isAgentRole('USER')).toBe(false);
+    it('gives requesters their own tickets and no staff scope', async () => {
+        expect(await canAccessTicket('ann', 'USER', { requesterId: 'ann', queueId: 'it', categoryId: null })).toBe(true);
+        expect(await canAccessTicket('ann', 'USER', { requesterId: 'bob', queueId: 'it', categoryId: null })).toBe(false);
+        expect(isEmptyScope(await loadStaffScope('ann', 'USER'))).toBe(true);
+        expect(await canAdministerQueue('ann', 'AGENT', 'it')).toBe(false);
+        expect(mockQueues).not.toHaveBeenCalled();
     });
 
-    it('merges direct and group department-admin assignments without duplicates', async () => {
-        mockQueueGroupFindMany.mockResolvedValue([{ queueId: 'queue-1' }, { queueId: 'queue-2' }]);
-        mockQueueMemberFindMany.mockResolvedValue([{ queueId: 'queue-2' }, { queueId: 'queue-3' }]);
+    it('adds administered and agent departments, and drops categories they already cover', async () => {
+        mockQueues.mockImplementation(fakeDepartments({ admin: ['hr', 'shared'], agent: ['it', 'shared'] }));
+        mockCategories.mockResolvedValue([{ id: 'vpn', queueId: 'it' }, { id: 'network', queueId: 'ops' }]);
+        expect(await loadStaffScope('adam', 'ADMIN')).toEqual({
+            global: false, departmentIds: ['hr', 'shared', 'it'], categories: [{ id: 'network', queueId: 'ops' }], administeredDepartmentIds: ['hr', 'shared'],
+        });
+    });
+});
 
-        await expect(getAdministeredQueueIds('admin-1')).resolves.toEqual(['queue-1', 'queue-2', 'queue-3']);
-        expect(mockQueueGroupFindMany).toHaveBeenCalledWith(expect.objectContaining({
-            where: expect.objectContaining({ role: 'admin' }),
-        }));
-        expect(mockQueueMemberFindMany).toHaveBeenCalledWith(expect.objectContaining({
-            where: { userId: 'admin-1', role: 'admin' },
-        }));
+describe('staff scope', () => {
+    const scope: StaffScope = { global: false, departmentIds: ['hr'], categories: [{ id: 'vpn', queueId: 'it' }], administeredDepartmentIds: ['hr'] };
+
+    it('covers whole departments and single categories, and nothing beside them', () => {
+        const covers = (queueId: string, categoryId: string | null) => scopeCovers(scope, { queueId, categoryId });
+        expect([covers('hr', null), covers('hr', 'payroll'), covers('it', 'vpn')]).toEqual([true, true, true]);
+        expect([covers('it', null), covers('it', 'hardware'), covers('ops', 'vpn'), covers('ops', null)]).toEqual([false, false, false, false]);
     });
 
-    it('limits an ADMIN to departments explicitly administered', async () => {
-        mockQueueMemberFindMany.mockResolvedValue([{ queueId: 'queue-1' }]);
-
-        await expect(canAdministerQueue('admin-1', 'ADMIN', 'queue-1')).resolves.toBe(true);
-        await expect(canAdministerQueue('admin-1', 'ADMIN', 'queue-2')).resolves.toBe(false);
+    it('fails closed when a lookup forgot the category', () => {
+        expect(scopeCovers(scope, { queueId: 'it' } as never)).toBe(false);
     });
 
-    it('lets a SUPER_ADMIN administer every department without membership', async () => {
-        await expect(canAdministerQueue('super-1', 'SUPER_ADMIN', 'queue-any')).resolves.toBe(true);
-        expect(mockQueueGroupFindMany).not.toHaveBeenCalled();
-        expect(mockQueueMemberFindMany).not.toHaveBeenCalled();
+    it('says the same to Prisma and to PostgreSQL', () => {
+        expect(ticketScopeWhere(scope)).toEqual({ OR: [{ queueId: { in: ['hr'] } }, { categoryId: { in: ['vpn'] }, queueId: { in: ['it'] } }] });
+        expect(ticketScopeSql(scope).values).toEqual(['hr', 'vpn', 'it']);
+        expect(ticketScopeWhere(GLOBAL_SCOPE)).toEqual({});
+        expect(ticketScopeSql(GLOBAL_SCOPE).sql).toBe('TRUE');
+        const nothing = { ...scope, departmentIds: [], categories: [] };
+        expect(ticketScopeWhere(nothing)).toEqual({ queueId: { in: [] } });
+        expect(ticketScopeSql(nothing)).toEqual(Prisma.sql`FALSE`);
     });
 
-    it('never grants department administration to agents', async () => {
-        await expect(canAdministerQueue('agent-1', 'AGENT', 'queue-1')).resolves.toBe(false);
+    it('can show a department without opening its tickets', () => {
+        expect([canNavigateQueue(scope, 'it'), canNavigateQueue(scope, 'ops')]).toEqual([true, false]);
+        expect(navigableCategoryWhere(scope, 'it')).toEqual({ queueId: 'it', id: { in: ['vpn'] } });
+        expect(navigableCategoryWhere(scope, 'hr')).toEqual({ queueId: 'hr' });
+        expect(navigableCategoryWhere(scope, 'ops')).toEqual({ queueId: 'ops', id: { in: ['vpn'] } });
     });
 
-    it('combines administered and agent departments for an ADMIN inbox', async () => {
-        mockQueueGroupFindMany
-            .mockResolvedValueOnce([{ queueId: 'admin-queue' }])
-            .mockResolvedValueOnce([{ queueId: 'agent-queue' }]);
-        mockQueueMemberFindMany
-            .mockResolvedValueOnce([{ queueId: 'shared-queue' }])
-            .mockResolvedValueOnce([{ queueId: 'shared-queue' }]);
-
-        await expect(getQueueInboxQueueIds('admin-1', 'ADMIN')).resolves.toEqual([
-            'admin-queue',
-            'shared-queue',
-            'agent-queue',
-        ]);
+    it('never widens when narrowed to one department', () => {
+        expect(scopeWithin(scope, 'it')).toEqual({ global: false, departmentIds: [], categories: [{ id: 'vpn', queueId: 'it' }], administeredDepartmentIds: [] });
+        expect(isEmptyScope(scopeWithin(scope, 'ops'))).toBe(true);
+        expect(scopeWithin(GLOBAL_SCOPE, 'ops')).toMatchObject({ global: false, departmentIds: ['ops'] });
     });
+});
 
-    it('uses an unrestricted Department Inbox for a SUPER_ADMIN', async () => {
-        await expect(getQueueInboxQueueIds('super-1', 'SUPER_ADMIN')).resolves.toBeNull();
-        expect(mockQueueGroupFindMany).not.toHaveBeenCalled();
-    });
-
-    it('lets requesters access their own tickets', async () => {
-        await expect(
-            canAccessTicket('user-1', 'USER', { requesterId: 'user-1', queueId: 'queue-1' })
-        ).resolves.toBe(true);
-    });
-
-    it('blocks users from other people tickets', async () => {
-        await expect(
-            canAccessTicket('user-1', 'USER', { requesterId: 'user-2', queueId: 'queue-1' })
-        ).resolves.toBe(false);
-    });
-
-    it('limits department administrators to tickets in their administered or agent departments', async () => {
-        mockQueueGroupFindMany.mockResolvedValue([{ queueId: 'queue-1' }]);
-        mockQueueMemberFindMany.mockResolvedValue([]);
-
-        await expect(
-            canAccessTicket('admin-1', 'ADMIN', { requesterId: 'user-2', queueId: 'queue-1' })
-        ).resolves.toBe(true);
-        await expect(
-            canAccessTicket('admin-1', 'ADMIN', { requesterId: 'user-2', queueId: 'queue-2' })
-        ).resolves.toBe(false);
-    });
-
-    it('lets super administrators access tickets in every department', async () => {
-        await expect(
-            canAccessTicket('super-1', 'SUPER_ADMIN', { requesterId: 'user-2', queueId: 'queue-any' })
-        ).resolves.toBe(true);
-    });
-    it('lets super administrators delete any ticket, including assigned tickets', () => {
-        expect(canDeleteTicket('super-1', 'SUPER_ADMIN', {
-            requesterId: 'user-1',
-            assignmentCount: 1,
-        })).toBe(true);
-    });
-
-    it('lets any requester withdraw their own unassigned ticket', () => {
+describe('withdrawing a ticket', () => {
+    it('is open to Super Admins, and to requesters until someone is assigned', () => {
+        expect(canDeleteTicket('root', 'SUPER_ADMIN', { requesterId: 'ann', assignmentCount: 1 })).toBe(true);
         for (const role of ['USER', 'AGENT', 'ADMIN'] as const) {
-            expect(canDeleteTicket('requester-1', role, {
-                requesterId: 'requester-1',
-                assignmentCount: 0,
-            })).toBe(true);
+            expect(canDeleteTicket('ann', role, { requesterId: 'ann', assignmentCount: 0 })).toBe(true);
+            expect(canDeleteTicket('ann', role, { requesterId: 'ann', assignmentCount: 1 })).toBe(false);
+            expect(canDeleteTicket('bob', role, { requesterId: 'ann', assignmentCount: 0 })).toBe(false);
         }
-    });
-
-    it('blocks non-super-admin deletion of assigned or other requesters tickets', () => {
-        expect(canDeleteTicket('user-1', 'USER', {
-            requesterId: 'user-1',
-            assignmentCount: 1,
-        })).toBe(false);
-        expect(canDeleteTicket('admin-1', 'ADMIN', {
-            requesterId: 'user-1',
-            assignmentCount: 0,
-        })).toBe(false);
-        expect(canDeleteTicket('agent-1', 'AGENT', {
-            requesterId: 'user-1',
-            assignmentCount: 0,
-        })).toBe(false);
     });
 });

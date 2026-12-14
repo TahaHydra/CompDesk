@@ -3,7 +3,7 @@ import type { Prisma, Role } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
-import { canRequestInQueue, getAdministeredQueueIds, isAdminRole, isAgentRole, requestableQueueWhere } from '@/lib/permissions';
+import { canRequestAt, getAdministeredQueueIds, isAdminRole, isAgentRole, requestableQueueWhere } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { normalizeTagScopes, tagAvailabilityWhere, type TagScopeRule } from '@/lib/tag-scope';
 import { createTagSchema, updateTagSchema } from '@/lib/validations';
@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
         const manage = params.get('manage') === 'true';
         if (manage && !isAdminRole(role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-        if (role === 'USER' && queueId && !(await canRequestInQueue(session.user.id, role, queueId))) {
+        if (role === 'USER' && queueId && !(await canRequestAt(session.user.id, role, { queueId, categoryId: categoryId ?? null }))) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
         // Requesters see the tags they can use or that are already on their own tickets, not those of other departments.

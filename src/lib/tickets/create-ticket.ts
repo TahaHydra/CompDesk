@@ -8,7 +8,7 @@ import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, projectTicketFormForRole } 
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessTicket, canRequestInQueue } from '@/lib/permissions';
+import { canAccessTicket, canRequestAt, newTicketAudienceWhere } from '@/lib/permissions';
 import { generateTicketKey } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
 import {
@@ -26,6 +26,7 @@ import { authenticatedAttachmentUrl, privateAttachmentLocation, resolveTemporary
 import { attachmentLimits, isAttachmentDownloadable } from '@/lib/attachment-security';
 import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
+import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
 
 export interface TicketCreationActor {
     id: string;
@@ -175,7 +176,8 @@ function replaceUploadedUrls(
 
 export async function createTicketFromResolvedTemplate(options: CreateTicketOptions) {
     const { actor, requester, input, source, apiClient } = options;
-    const replay = async <T extends { queueId: string; requesterId: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }>(existing: T) => {
+    const location = { queueId: input.queueId, categoryId: input.categoryId ?? null };
+    const replay = async <T extends { queueId: string; categoryId: string | null; requesterId: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }>(existing: T) => {
         if (existing.queueId !== input.queueId) {
             throw new TemplateResolutionError('IDEMPOTENCY_CONFLICT', 'This idempotency key belongs to a different department. Use a new key.', 409);
         }
@@ -186,7 +188,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
         return { ticket: projectTicketFormForRole(existing, requester.role), replayed: true };
     };
     if (source === 'web') {
-        if (!(await canRequestInQueue(actor.id, actor.role, input.queueId))) throw new Error('FORBIDDEN_QUEUE');
+        if (!(await canRequestAt(actor.id, actor.role, location))) throw new Error('FORBIDDEN_QUEUE');
     }
 
     if (input.idempotencyKey) {
@@ -212,22 +214,15 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
     const urlMap = new Map(preparedAttachments.map((item) => [item.file.url, authenticatedAttachmentUrl(item.id)]));
     const storedValues = replaceUploadedUrls(validated.submittedValues, resolved.allFields, urlMap);
 
-    const [sla, groupAgents, directAgents] = await Promise.all([
+    const [sla, agents] = await Promise.all([
         prisma.slaPolicy.findUnique({
             where: { queueId_priority: { queueId: input.queueId, priority: validated.priority } },
         }),
-        prisma.groupMember.findMany({
-            where: { user: { isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } }, group: { queueAssignments: { some: { queueId: input.queueId, role: 'agent' } } } },
-            select: { userId: true },
-        }),
-        prisma.queueMember.findMany({
-            where: { queueId: input.queueId, role: 'agent', user: { isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } } },
-            select: { userId: true },
-        }),
+        prisma.user.findMany({ where: newTicketAudienceWhere(location), select: { id: true } }),
     ]);
     const dueAt = sla ? new Date(Date.now() + sla.resolutionMinutes * 60000) : null;
     const snapshot = buildTicketFormSchemaSnapshot(resolved);
-    const agentIds = new Set([...groupAgents, ...directAgents].map(({ userId }) => userId));
+    const agentIds = new Set(agents.map(({ id }) => id));
     agentIds.delete(requester.id);
     const movedFiles: PreparedAttachment[] = [];
 
@@ -257,6 +252,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 },
             });
 
+            await assertCategoryInDepartment(tx, location);
             if (uniqueTagIds.length > 0) {
                 await tx.ticketTag.createMany({
                     data: uniqueTagIds.map((tagId) => ({ ticketId, tagId })),

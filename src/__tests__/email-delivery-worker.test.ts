@@ -8,7 +8,7 @@ const mockUpdate = jest.fn();
 const mockSetting = jest.fn();
 const mockTarget = jest.fn();
 const mockSend = jest.fn();
-const mockAgentQueues = jest.fn();
+const mockRecipient = jest.fn();
 const mockTimeline = jest.fn();
 const mockLoggerError = jest.fn();
 const mockUpdatedEmail = jest.fn((...args: unknown[]) => ({ subject: 'Update', html: String(args[4]) }));
@@ -18,11 +18,12 @@ jest.mock('@/lib/prisma', () => ({ prisma: {
     emailDelivery: { updateMany: (...args: unknown[]) => mockUpdate(...args), findUnique: (...args: unknown[]) => mockTarget(...args) },
     appSetting: { findUnique: (...args: unknown[]) => mockSetting(...args) },
     timelineEvent: { findMany: (...args: unknown[]) => mockTimeline(...args) },
+    user: { findFirst: (...args: unknown[]) => mockRecipient(...args) },
     ticketAssignee: { findUnique: jest.fn().mockResolvedValue({ userId: 'agent' }) },
 } }));
 jest.mock('@/lib/permissions', () => ({
     canAccessTicket: jest.fn().mockResolvedValue(true),
-    getAgentAccessibleQueueIds: (...args: unknown[]) => mockAgentQueues(...args),
+    newTicketAudienceWhere: (location: object) => ({ audience: location }),
 }));
 jest.mock('@/lib/branding', () => ({ getBrandingConfig: jest.fn().mockResolvedValue({}) }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: (...args: unknown[]) => mockLoggerError(...args) } }));
@@ -53,9 +54,9 @@ const job = (id: string, event = 'DEPARTMENT_TICKET_CREATED') => ({
 });
 const eligible = (event = 'DEPARTMENT_TICKET_CREATED') => {
     mockSetting.mockResolvedValue({ value: 'true' });
-    mockAgentQueues.mockResolvedValue(['queue']);
+    mockRecipient.mockResolvedValue({ id: 'agent' });
     mockTarget.mockResolvedValue({
-        ticket: { id: 'ticket', key: 'TCK-1', title: 'Demo ticket', queueId: 'queue', requesterId: 'requester', queue: { name: 'Desk' } },
+        ticket: { id: 'ticket', key: 'TCK-1', title: 'Demo ticket', queueId: 'queue', categoryId: 'category', requesterId: 'requester', queue: { name: 'Desk' } },
         recipient: { id: 'agent', role: event === 'DEPARTMENT_TICKET_CREATED' ? 'SUPER_ADMIN' : 'AGENT', email: 'agent@example.com', isActive: true },
     });
 };
@@ -81,12 +82,16 @@ it('retries a failure before provider submission without marking acceptance unce
     expect(nextAttemptAt.getTime()).toBeLessThan(dbNow.getTime() + 120_000);
 });
 
-it('skips a department notification after the recipient loses agent membership', async () => {
+it('skips a department notification after the recipient loses access to its department or category', async () => {
     queue([job('queued')]);
     eligible();
-    mockAgentQueues.mockResolvedValue([]);
+    mockRecipient.mockResolvedValue(null);
 
     await processEmailDeliveries();
+
+    const { where } = mockRecipient.mock.calls[0][0];
+    expect(where.AND[0]).toEqual({ id: 'agent' });
+    expect(where.AND[1].audience).toMatchObject({ queueId: 'queue', categoryId: 'category' });
 
     expect(mockSend).not.toHaveBeenCalled();
     expect(mockUpdate).toHaveBeenLastCalledWith({
