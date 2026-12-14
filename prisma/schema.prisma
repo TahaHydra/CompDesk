@@ -91,6 +91,25 @@ enum WebhookDeliveryStatus {
   FAILED
 }
 
+enum EmailNotificationEvent {
+  TICKET_CREATED
+  DEPARTMENT_TICKET_CREATED
+  TICKET_ASSIGNED
+  TICKET_UPDATED
+  TICKET_ESCALATED
+  PUBLIC_COMMENT
+}
+
+enum EmailDeliveryState {
+  QUEUED
+  SENDING
+  RETRYING
+  ACCEPTED
+  FAILED
+  SKIPPED
+  UNCERTAIN
+}
+
 // ── Users ──────────────────────────────────────────────────────
 
 model User {
@@ -110,7 +129,9 @@ model User {
   sessionVersion       Int              @default(0) @map("session_version")
   credentialsChangedAt DateTime?        @map("credentials_changed_at")
   ticketPresence       TicketPresence[]
-  preferredLanguage    String           @default("en") @map("preferred_language")
+  preferredLanguage    String           @default(dbgenerated("compdesk_default_language()")) @map("preferred_language")
+  /// Set when the person picks a language themself; workspace default changes then leave them alone.
+  languageChosenAt     DateTime?        @map("language_chosen_at")
   createdAt            DateTime         @default(now()) @map("created_at")
   updatedAt            DateTime         @updatedAt @map("updated_at")
 
@@ -130,6 +151,7 @@ model User {
   uploadedAttachments  Attachment[]          @relation("AttachmentUploader")
   temporaryAttachments TemporaryAttachment[]
   ticketReminders      TicketReminder[]
+  emailDeliveries      EmailDelivery[]
   savedReplies         SavedReply[]
 
   @@map("users")
@@ -387,6 +409,7 @@ model Ticket {
   attachments      Attachment[]
   presence         TicketPresence[]
   reminders        TicketReminder[]
+  emailDeliveries  EmailDelivery[]
 
   @@unique([requesterId, idempotencyKey])
   @@index([status])
@@ -395,6 +418,9 @@ model Ticket {
   @@index([resolvedTemplateId])
   @@index([requesterId])
   @@index([createdAt])
+  @@index([firstPublicResponseAt])
+  @@index([resolvedAt])
+  @@index([closedAt])
   @@index([escalationLevel])
   @@map("tickets")
 }
@@ -463,6 +489,7 @@ model TimelineEvent {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([ticketId, createdAt])
+  @@index([type, createdAt])
   @@map("timeline_events")
 }
 
@@ -642,6 +669,30 @@ model WebhookDelivery {
 
 // ── Audit Log ──────────────────────────────────────────────────
 
+model EmailDelivery {
+  id            String                 @id @default(uuid())
+  ticketId      String?                @map("ticket_id")
+  recipientId   String?                @map("recipient_id")
+  event         EmailNotificationEvent
+  timelineIds   String[]               @default([]) @map("timeline_ids")
+  state         EmailDeliveryState     @default(QUEUED)
+  provider      String?
+  reason        String?
+  attempts      Int                    @default(0)
+  nextAttemptAt DateTime               @default(now()) @map("next_attempt_at")
+  leaseUntil    DateTime?              @map("lease_until")
+  finishedAt    DateTime?              @map("finished_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  ticket        Ticket?                @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  recipient     User?                  @relation(fields: [recipientId], references: [id], onDelete: SetNull)
+
+  @@index([state, nextAttemptAt, createdAt, id])
+  @@index([finishedAt, id])
+  @@index([ticketId])
+  @@index([recipientId])
+  @@map("email_deliveries")
+}
+
 model AuditLog {
   id        String   @id @default(uuid())
   userId    String?  @map("user_id")
@@ -810,4 +861,15 @@ model TicketCounter {
   count Int    @default(0)
 
   @@map("ticket_counter")
+}
+
+/// Records each CompDesk record created by a GLPI import label, so reruns can tell deletions from new records.
+model GlpiImportRecord {
+  source     String
+  kind       String
+  targetId   String   @map("target_id")
+  importedAt DateTime @default(now()) @map("imported_at")
+
+  @@id([source, kind, targetId])
+  @@map("glpi_import_records")
 }

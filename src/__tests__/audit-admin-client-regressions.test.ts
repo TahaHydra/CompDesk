@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as i18n from '@/lib/i18n';
 
 function harness(file: string, values: any[] = [], initialUrl = '', deferTimers = false) {
     const state: any[] = [], refs: any[] = [], dependencies: any[][] = [];
@@ -29,7 +30,7 @@ function harness(file: string, values: any[] = [], initialUrl = '', deferTimers 
         '@/components/providers/branding-provider': { useBranding: () => ({ shortApplicationName: 'CompDesk' }) },
         '@/components/help/markdown-article': { extractHelpHeadings: () => [], MarkdownArticle: 'MarkdownArticle' },
         '@/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
-        '@/lib/i18n': { LANGUAGE_LABELS: { en: 'English', fr: 'French' } },
+        '@/lib/i18n': i18n,
         '@/lib/help-center': { HELP_ICON_KEYS: [], helpContentLanguages: () => ['en'], localizedHelpTitle: () => 'Help' },
     };
     const compiledModule = { exports: {} as any };
@@ -66,13 +67,33 @@ test.each(['tickets', 'queue'])('%s preserves page deep links and follows incomi
 });
 
 test('user assignment editor submits agent membership IDs only and displays inactive removals', () => {
-    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [[{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'admin-dept', role: 'admin' }, { queueId: 'agent-dept', role: 'agent' }] }], [{ id: 'admin-dept', name: 'Management', isActive: true }, { id: 'agent-dept', name: 'Archived', isActive: false }]]);
+    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 1, users: [{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'admin-dept', role: 'admin' }, { queueId: 'agent-dept', role: 'agent' }] }] }, [{ id: 'admin-dept', name: 'Management', isActive: true }, { id: 'agent-dept', name: 'Archived', isActive: false }]]);
     const tree = h.render();
     const admin = find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Management'));
     const archived = find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Archived'));
     expect(admin.props.checked).toBe(false);
     expect(archived.props.checked).toBe(true);
     expect(h.queries[1].queryKey).not.toEqual(['queues']);
+});
+
+test.each([
+    ['categories', 'Active', 'Archivée'],
+    ['departments', 'Actif', 'Inactif'],
+    ['templates', 'Actif', 'Archivé'],
+    ['users', 'Actif', 'Désactivé'],
+])('%s distinguishes active and inactive records without relying on color', (page, activeText, inactiveText) => {
+    const records = [true, false].map((isActive) => ({
+        id: String(isActive), name: 'Example', role: 'AGENT', queueId: 'it', members: [], isActive,
+        _count: { tickets: 0, categories: 0 }, archivedAt: isActive ? null : '2025-01-01',
+        usage: { departments: [], categories: [], historicalTickets: 0 }, fields: [],
+    }));
+    const data = page === 'users' ? [{ total: 2, users: records }, []]
+        : page === 'categories' ? [records, [{ id: 'it', name: 'IT' }], []] : [records, [], []];
+    const tree = harness(`src/app/(dashboard)/admin/${page}/page.tsx`, data).render();
+    for (const [variant, label] of [['active', activeText], ['inactive', inactiveText]]) {
+        const badge = find(tree, (node) => node.type === 'Badge' && node.props.variant === variant);
+        expect(badge?.props.children).toContain(label);
+    }
 });
 
 test.each(['departments', 'categories'])('%s explicitly serializes a cleared description', async (page) => {
@@ -124,7 +145,7 @@ test('help detail keeps cached content alongside a refresh error', () => {
 });
 
 test('dual memberships submit deduplicated agent assignments and allow archived removal', () => {
-    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [[{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'dual', role: 'admin' }, { queueId: 'dual', role: 'agent' }, { queueId: 'archive', role: 'agent' }] }], [{ id: 'dual', name: 'Dual', isActive: true }, { id: 'archive', name: 'Archive', isActive: false }]]);
+    const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 1, users: [{ id: 'staff', name: 'Staff', role: 'ADMIN', isActive: true, queueMemberships: [{ queueId: 'dual', role: 'admin' }, { queueId: 'dual', role: 'agent' }, { queueId: 'archive', role: 'agent' }] }] }, [{ id: 'dual', name: 'Dual', isActive: true }, { id: 'archive', name: 'Archive', isActive: false }]]);
     const tree = h.render();
     find(tree, (node) => node.type === 'DropdownMenuCheckboxItem' && node.props.children.includes('Archive')).props.onCheckedChange(false);
     expect(h.mutations[1].mutateSpy).toHaveBeenCalledWith({ userId: 'staff', queueIds: ['dual'] });

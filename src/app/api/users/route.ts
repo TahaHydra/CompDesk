@@ -14,6 +14,8 @@ import { requestSourceIp } from '@/lib/request-ip';
 import { getAgentAccessibleQueueIds, getQueueInboxQueueIds, isAgentRole } from '@/lib/permissions';
 import { redactPerson } from '@/lib/people-privacy';
 import { loadPrivacyContext, staffDepartmentsByUser } from '@/lib/people-privacy-server';
+import { parsePage } from '@/lib/list-pagination';
+import { parseUserStatus, userListWhere } from '@/lib/user-list-filter';
 
 function generatePassword(length = 20): string {
     const charset = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
@@ -32,7 +34,7 @@ function prismaConflict(error: unknown) {
 }
 
 // GET /api/users — scoped staff directory and Super Admin management list.
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const session = await auth();
         if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -51,7 +53,24 @@ export async function GET() {
             queueMemberships: { select: { queueId: true, role: true } },
         } as const;
         let users;
-        if (session.user.role === 'SUPER_ADMIN') {
+        let total: number | undefined;
+        const params = request.nextUrl.searchParams;
+        // Keep the existing directory contract for assignment pickers. Only the
+        // management page can search by email or obtain a count of all accounts.
+        if (['page', 'limit', 'q', 'status'].some((key) => params.has(key))) {
+            if (session.user.role !== 'SUPER_ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            const paging = parsePage(params);
+            const status = parseUserStatus(params.get('status'));
+            if (!paging || !status || [...params.keys()].some((key) => params.getAll(key).length !== 1)) {
+                return NextResponse.json({ error: 'Invalid pagination' }, { status: 400 });
+            }
+            const { page, limit, q } = paging;
+            const where = userListWhere(q, status);
+            [users, total] = await prisma.$transaction(async (tx) => Promise.all([
+                tx.user.findMany({ where, select: userSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
+                tx.user.count({ where }),
+            ]), { isolationLevel: 'RepeatableRead' });
+        } else if (session.user.role === 'SUPER_ADMIN') {
             users = await prisma.user.findMany({ select: userSelect, orderBy: { name: 'asc' } });
         } else {
             const accessibleQueueIds = session.user.role === 'ADMIN'
@@ -89,7 +108,7 @@ export async function GET() {
         // the departments each person works in.
         const privacy = session.user.role === 'SUPER_ADMIN' ? null : await loadPrivacyContext(session.user);
         const departments = privacy ? await staffDepartmentsByUser(users.map((user) => user.id)) : null;
-        return NextResponse.json(assertApiResponseSafe(users.map(({ passwordHash, ...user }) => {
+        const directory = users.map(({ passwordHash, ...user }) => {
             const listed = {
                 ...user,
                 loginMethod: user.entraObjectId ? 'SSO' : 'Local',
@@ -98,7 +117,9 @@ export async function GET() {
             if (!privacy) return listed;
             const context = (departments?.get(user.id) ?? []).map((department) => department.id);
             return redactPerson(listed, privacy.policy, privacy.viewer, context);
-        })));
+        });
+        return NextResponse.json(assertApiResponseSafe(total === undefined ? directory : { users: directory, total }),
+            { headers: { 'Cache-Control': 'private, no-store' } });
     } catch (error) {
         logger.error('Failed to fetch users', { error });
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

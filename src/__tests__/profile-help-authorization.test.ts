@@ -42,7 +42,7 @@ describe('profile preference and help-center authorization', () => {
             body: JSON.stringify({ preferredLanguage: 'fr' }),
         }));
         expect(response.status).toBe(200);
-        expect(mockPrisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'user-id' }, data: { preferredLanguage: 'fr' } }));
+        expect(mockPrisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'user-id' }, data: { preferredLanguage: 'fr', languageChosenAt: expect.any(Date) } }));
         expect(mockAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'profile.language_updated', userId: 'user-id' }));
     });
 

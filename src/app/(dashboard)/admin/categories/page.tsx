@@ -17,6 +17,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { useLanguage } from '@/components/providers/language-provider';
+import { activationLabel } from '@/lib/i18n';
 import { MultiSelect } from '@/components/ui/multi-select';
 import { MAX_SUGGESTED_ARTICLES } from '@/lib/help-suggestions';
 
@@ -39,7 +40,7 @@ interface PublishedArticle { id: string; title: string; collectionId: string; co
 
 export default function AdminCategoriesPage() {
     const { data: session } = useSession();
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN';
     const queryClient = useQueryClient();
     const { toast } = useToast();
@@ -229,7 +230,7 @@ export default function AdminCategoriesPage() {
                                                 <div>
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <h3 className="font-medium">{category.name}</h3>
-                                                        <Badge variant={category.isActive ? 'secondary' : 'destructive'}>{category.isActive ? t("Active") : t("Archived")}</Badge>
+                                                        <Badge variant={category.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'category', category.isActive)}</Badge>
                                                     </div>
                                                     <p className="mt-1 text-sm text-muted-foreground">{category.description || t("No description")}</p>
                                                 </div>
@@ -313,8 +314,8 @@ export default function AdminCategoriesPage() {
                         ) : null}
                         {isSuperAdmin ? (
                             <div className="flex items-center justify-between rounded-md border p-3">
-                                <div><Label>{t("Active")}</Label><p className="text-xs text-muted-foreground">{t("Archived categories remain on historical tickets.")}</p></div>
-                                <Switch checked={isActive} onCheckedChange={setIsActive} />
+                                <div><Label htmlFor="category-active">{activationLabel(language, 'category', true)}</Label><p className="text-xs text-muted-foreground">{t("Archived categories remain on historical tickets.")}</p></div>
+                                <Switch id="category-active" variant="activation" checked={isActive} onCheckedChange={setIsActive} />
                             </div>
                         ) : null}
                     </div>

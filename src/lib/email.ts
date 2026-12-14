@@ -1,5 +1,6 @@
 import { getMailSettings, mailProvider, graphMailConfig, sendGraphMail } from '@/lib/graph-mail';
 import nodemailer from 'nodemailer';
+import { EMAIL_CONCURRENCY } from '@/lib/email-queue-policy';
 import { ZodError } from 'zod';
 import logger from '@/lib/logger';
 import { prisma } from '@/lib/prisma';
@@ -16,6 +17,10 @@ interface EmailOptions {
     html: string;
     text?: string;
 }
+type EmailContent = Omit<EmailOptions, 'to'>;
+type PreparedEmailSender =
+    | { provider: 'smtp' | 'graph'; send: (address: string, content: EmailContent) => Promise<boolean> }
+    | { provider: 'smtp' | 'graph'; send: null };
 
 export interface SmtpConfig {
     host: string;
@@ -56,15 +61,12 @@ function booleanSetting(value: string | undefined, fallback: boolean): boolean {
     return fallback;
 }
 
-export async function getSmtpConfig(branding: BrandingConfig): Promise<SmtpConfig> {
-    void branding;
-    let config: Record<string, string> = {};
-    try {
-        const settings = await prisma.appSetting.findMany({ where: { key: { startsWith: 'smtp_' } } });
-        config = Object.fromEntries(settings.map((setting) => [setting.key, setting.value]));
-    } catch {
-        config = {};
-    }
+async function loadSmtpSettings(): Promise<Record<string, string>> {
+    const settings = await prisma.appSetting.findMany({ where: { key: { startsWith: 'smtp_' } } });
+    return Object.fromEntries(settings.map(({ key, value }) => [key, value]));
+}
+
+function smtpConfigFromSettings(config: Record<string, string>): SmtpConfig {
     const secure = booleanSetting(config.smtp_secure ?? process.env.SMTP_SECURE, false);
     const requireTLS = booleanSetting(config.smtp_require_tls ?? process.env.SMTP_REQUIRE_TLS, !secure);
     const environmentPassword = getEnvironmentSmtpPassword();
@@ -81,11 +83,16 @@ export async function getSmtpConfig(branding: BrandingConfig): Promise<SmtpConfi
     };
 }
 
-export function createSmtpTransport(smtp: SmtpConfig) {
+export async function getSmtpConfig(branding: BrandingConfig): Promise<SmtpConfig> {
+    void branding;
+    return smtpConfigFromSettings(await loadSmtpSettings().catch(() => ({})));
+}
+
+function smtpTransportOptions(smtp: SmtpConfig) {
     if (!smtp.host || !hasSmtpAuthentication(smtp)) throw new Error('SMTP is not configured. Fill in the host and either a user and password or a client certificate.');
     if (!Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535) throw new Error('SMTP port must be between 1 and 65535.');
     validateSmtpSecurityCombination(smtp);
-    return nodemailer.createTransport({
+    return {
         host: smtp.host,
         port: smtp.port,
         secure: smtp.secure,
@@ -93,10 +100,42 @@ export function createSmtpTransport(smtp: SmtpConfig) {
         auth: smtp.user && smtp.pass ? { user: smtp.user, pass: smtp.pass } : undefined,
         // Verification always stays on; a custom CA narrows trust rather than disabling it.
         tls: { rejectUnauthorized: true, ...smtp.tls },
+        // Each phase stays far below EMAIL_SEND_TIMEOUT_MS, which caps a whole queued submission.
         connectionTimeout: 10000,
         greetingTimeout: 10000,
         socketTimeout: 10000,
+    };
+}
+
+export function createSmtpTransport(smtp: SmtpConfig) {
+    return nodemailer.createTransport(smtpTransportOptions(smtp));
+}
+
+type SmtpSender = { sendMail(mail: { from: string; to: string } & EmailContent): Promise<{ accepted?: unknown }>; close(): void };
+let queueTransport: { key: string; transport: SmtpSender } | undefined;
+
+/** Pooled transport for the delivery queue, rebuilt whenever the resolved SMTP settings change. */
+function queueSmtpTransport(smtp: SmtpConfig): SmtpSender {
+    // Compared in memory only; the transport options already hold the same values.
+    const key = JSON.stringify(smtp);
+    if (queueTransport?.key === key) return queueTransport.transport;
+    const transport = nodemailer.createTransport({
+        ...smtpTransportOptions(smtp),
+        pool: true,
+        maxConnections: EMAIL_CONCURRENCY,
+        maxMessages: 100,
+        idleTimeout: 60_000,
+        // The pool would resend a message whose connection closed mid-submission.
+        maxRequeues: 0,
     });
+    queueTransport?.transport.close();
+    queueTransport = { key, transport };
+    return transport;
+}
+
+export function resetQueueSmtpTransport() {
+    queueTransport?.transport.close();
+    queueTransport = undefined;
 }
 
 export function requireValidSmtpFrom(smtp: SmtpConfig): void {
@@ -157,12 +196,31 @@ export function formatSmtpError(error: unknown, smtp?: { host: string; port: num
 export function smtpFailureCategory(error: unknown) {
     return classifyNetworkError(error).category;
 }
-async function isEmailEventEnabled(eventKey: string): Promise<boolean> {
+async function submitSmtpMail(transport: Pick<SmtpSender, 'sendMail'>, from: string, to: string, content: EmailContent) {
+    const info = await transport.sendMail({ from, to, ...content });
+    return Array.isArray(info.accepted) && info.accepted.length > 0;
+}
+
+/** Reuse the selected provider configuration and transport for a batch. */
+export async function prepareEmailSender(): Promise<PreparedEmailSender> {
+    const settings = await getMailSettings();
+    const provider = mailProvider(settings);
+    // Let the worker retry a failed settings read before resolving any environment fallback.
+    const smtpSettings = provider === 'smtp' ? await loadSmtpSettings() : {};
     try {
-        const setting = await prisma.appSetting.findUnique({ where: { key: eventKey } });
-        return setting?.value === 'true';
+        if (provider === 'graph') {
+            const config = graphMailConfig(settings);
+            return { provider, send: async (to, content) => {
+                await sendGraphMail({ ...content, to }, config);
+                return true;
+            } };
+        }
+        const smtp = smtpConfigFromSettings(smtpSettings);
+        requireValidSmtpFrom(smtp);
+        const transport = queueSmtpTransport(smtp);
+        return { provider, send: (to, content) => submitSmtpMail(transport, smtp.from, to, content) };
     } catch {
-        return false;
+        return { provider, send: null };
     }
 }
 
@@ -226,14 +284,9 @@ export async function sendEmail(options: EmailOptions): Promise<boolean> {
         let sentCount = 0;
         for (const recipient of recipients) {
             try {
-                await transporter.sendMail({
-                    from: smtp.from,
-                    to: recipient,
-                    subject: options.subject,
-                    html: options.html,
-                    text: options.text,
-                });
-                sentCount += 1;
+                const { subject, html, text } = options;
+                if (await submitSmtpMail(transporter, smtp.from, recipient, { subject, html, text })) sentCount += 1;
+                else failures.push({ recipient, message: 'The SMTP server accepted no recipients.' });
             } catch (error) {
                 failures.push({ recipient, message: formatSmtpError(error, smtp) });
             }
@@ -265,38 +318,29 @@ export async function sendEmail(options: EmailOptions): Promise<boolean> {
     }
 }
 
-export async function sendTicketCreatedEmail(userEmail: string, ticketKey: string, ticketTitle: string) {
-    if (!(await isEmailEventEnabled('email_on_ticket_created'))) return false;
-    const branding = await getBrandingConfig();
-    return sendEmail({
-        to: userEmail,
+export function ticketCreatedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string): EmailContent {
+    return {
         subject: `[${ticketKey}] Ticket Created: ${ticketTitle}`,
         html: brandedEmail(branding, 'Ticket Created', `
           <p style="color:#475569;">Your ticket <strong>${escapeHtml(ticketKey)}</strong> has been created successfully.</p>
           <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;"><p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p></div>
           <p style="color:#64748b;font-size:12px;margin-top:16px;">You will be notified of updates to this ticket.</p>`),
-    });
+    };
 }
 
-export async function sendTicketAssignedEmail(agentEmail: string, ticketKey: string, ticketTitle: string) {
-    if (!(await isEmailEventEnabled('email_on_ticket_assigned'))) return false;
-    const branding = await getBrandingConfig();
-    return sendEmail({
-        to: agentEmail,
+export function ticketAssignedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string): EmailContent {
+    return {
         subject: `[${ticketKey}] Ticket Assigned to You: ${ticketTitle}`,
         html: brandedEmail(branding, 'Ticket Assigned', `
           <p style="color:#475569;">Ticket <strong>${escapeHtml(ticketKey)}</strong> has been assigned to you.</p>
           <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;"><p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p></div>`),
-    });
+    };
 }
 
-export async function sendTicketUpdatedEmail(
-    emails: string[], ticketKey: string, ticketTitle: string, updateType: string, details: string
-) {
-    if (!(await isEmailEventEnabled('email_on_ticket_updated'))) return false;
-    const branding = await getBrandingConfig();
-    return sendEmail({
-        to: emails,
+export function ticketUpdatedEmail(
+    branding: BrandingConfig, ticketKey: string, ticketTitle: string, updateType: string, details: string
+): EmailContent {
+    return {
         subject: `[${ticketKey}] ${updateType}: ${ticketTitle}`,
         html: brandedEmail(branding, updateType, `
           <p style="color:#475569;">Ticket <strong>${escapeHtml(ticketKey)}</strong> has been updated.</p>
@@ -304,16 +348,13 @@ export async function sendTicketUpdatedEmail(
             <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
             <p style="margin:8px 0 0;color:#475569;">${escapeHtml(details)}</p>
           </div>`),
-    });
+    };
 }
 
-export async function sendNewCommentEmail(
-    emails: string[], ticketKey: string, ticketTitle: string, excerpt: string
-) {
-    if (!(await isEmailEventEnabled('email_on_new_comment'))) return false;
-    const branding = await getBrandingConfig();
-    return sendEmail({
-        to: emails,
+export function newCommentEmail(
+    branding: BrandingConfig, ticketKey: string, ticketTitle: string, excerpt: string
+): EmailContent {
+    return {
         subject: `[${ticketKey}] New Comment: ${ticketTitle}`,
         html: brandedEmail(branding, 'New Comment', `
           <p style="color:#475569;">A new public comment was added to ticket <strong>${escapeHtml(ticketKey)}</strong>.</p>
@@ -321,15 +362,12 @@ export async function sendNewCommentEmail(
             <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
             <p style="margin:8px 0 0;color:#475569;">${escapeHtml(excerpt)}</p>
           </div>`),
-    });
+    };
 }
-export async function sendNewTicketForDepartmentEmail(
-    agentEmails: string[], ticketKey: string, ticketTitle: string, departmentName: string
-) {
-    if (!(await isEmailEventEnabled('email_on_ticket_created'))) return false;
-    const branding = await getBrandingConfig();
-    return sendEmail({
-        to: agentEmails,
+export function newTicketForDepartmentEmail(
+    branding: BrandingConfig, ticketKey: string, ticketTitle: string, departmentName: string
+): EmailContent {
+    return {
         subject: `[${ticketKey}] New Ticket in ${departmentName}: ${ticketTitle}`,
         html: brandedEmail(branding, `New Ticket in ${departmentName}`, `
           <p style="color:#475569;">A new ticket <strong>${escapeHtml(ticketKey)}</strong> needs attention.</p>
@@ -338,5 +376,5 @@ export async function sendNewTicketForDepartmentEmail(
             <p style="margin:8px 0 0;color:#475569;"><strong>Department:</strong> ${escapeHtml(departmentName)}</p>
           </div>
           <p style="color:#64748b;font-size:12px;margin-top:16px;">Sign in to ${escapeHtml(branding.applicationName)} to claim this ticket.</p>`),
-    });
+    };
 }

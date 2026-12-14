@@ -49,7 +49,7 @@ jest.mock('@/lib/permissions', () => ({
     isAgentRole: (role: string) => ['AGENT', 'ADMIN', 'SUPER_ADMIN'].includes(role),
     canDeleteTicket: (userId: string, role: string, ticket: { requesterId: string; assignmentCount: number }) => role === 'SUPER_ADMIN' || (ticket.requesterId === userId && ticket.assignmentCount === 0),
 }));
-jest.mock('@/lib/email', () => ({ sendTicketAssignedEmail: mockSendAssigned }));
+jest.mock('@/lib/email-queue', () => ({ enqueueTicketEmails: mockSendAssigned }));
 jest.mock('@/lib/audit', () => ({ auditLog: mockAudit }));
 jest.mock('@/lib/webhooks', () => ({ fireWebhook: mockWebhook }));
 

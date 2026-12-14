@@ -17,3 +17,13 @@ public/uploads/*
 tsconfig.tsbuildinfo
 node_modules.broken-*
 docker-compose.acceptance.yml
+handout
+AGENTS.md
+.agents
+.c*/
+.playwright
+ci-e2e-artifacts
+dist
+promo-video
+glpi-*.json
+glpi-*.env

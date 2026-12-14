@@ -39,7 +39,7 @@ export async function PATCH(request: Request) {
     const { preferredLanguage, jobTitle } = parsed.data;
     const user = await prisma.user.update({
         where: { id: session.user.id },
-        data: { ...(preferredLanguage ? { preferredLanguage } : {}), ...(jobTitle !== undefined ? { jobTitle } : {}) },
+        data: { ...(preferredLanguage ? { preferredLanguage, languageChosenAt: new Date() } : {}), ...(jobTitle !== undefined ? { jobTitle } : {}) },
         select: { preferredLanguage: true, jobTitle: true },
     });
     if (preferredLanguage) {

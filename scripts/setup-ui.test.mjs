@@ -4,6 +4,12 @@ import test from 'node:test';
 
 const source = fs.readFileSync(new URL('./setup-ui.html', import.meta.url), 'utf8');
 
+test('setup includes the workspace language in the form, payload and final review', () => {
+    assert.match(source, /name="defaultLanguage"[^>]*><option value="en">English<\/option><option value="fr">Français/);
+    assert.match(source, /defaultLanguage:value\('defaultLanguage'\)/);
+    assert.match(source, /state.identity.defaultLanguage/);
+});
+
 test('installation completion remains visible and requires an explicit sign-in action', () => {
     assert.doesNotMatch(source, /location\.href\s*=/);
     assert.match(source, /Continue to sign in/);

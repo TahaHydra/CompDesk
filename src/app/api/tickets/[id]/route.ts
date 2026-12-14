@@ -1,11 +1,11 @@
-import { resolutionSlaBreached } from '@/lib/sla-deadline';
+import { hasUncertainImportedResponse, resolutionSlaBreached } from '@/lib/sla-deadline';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, assertApiResponseSafe, projectTicketFormForRole } from '@/lib/api-dto';
 import { updateTicketSchema } from '@/lib/validations';
 import { canTransition, isAgentOrAbove } from '@/lib/utils';
-import { sendTicketUpdatedEmail } from '@/lib/email';
+import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
@@ -15,7 +15,7 @@ import { authenticatedAttachmentUrl } from '@/lib/attachment-storage';
 import { restartedSlaDueAt, statusTimestampChanges } from '@/lib/tickets/lifecycle';
 import { isAttachmentDownloadable } from '@/lib/attachment-security';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
-import { projectFormFileValues, projectPublicTicketTimelineEvent, projectTicketBuiltIns, projectTicketTimelineEvent, ticketAttachmentVisibleToRole, ticketBuiltInAllowed, ticketPublicTitle } from '@/lib/ticket-form/privacy';
+import { projectFormFileValues, projectTicketBuiltIns, projectTicketTimelineEvent, ticketAttachmentVisibleToRole, ticketBuiltInAllowed } from '@/lib/ticket-form/privacy';
 import { BuiltInTicketField } from '@prisma/client';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
 import { canDeleteTicketAttachment, canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversation } from '@/lib/ticket-moderation';
@@ -91,6 +91,7 @@ export async function GET(
             }] as const;
         }));
 
+        const uncertainResponse = !ticket.firstPublicResponseAt && hasUncertainImportedResponse(ticket.timeline);
         // Filter internal notes and historical form fields for the requesting role.
         if (session.user.role === 'USER') {
             ticket.timeline = ticket.timeline.filter((event) => event.type !== 'INTERNAL_NOTE');
@@ -147,7 +148,7 @@ export async function GET(
             slaInfo = {
                 firstResponseMinutes: sla.firstResponseMinutes,
                 resolutionMinutes: sla.resolutionMinutes,
-                firstResponseBreached: !ticket.firstPublicResponseAt && minutesSinceCreation > sla.firstResponseMinutes,
+                firstResponseBreached: !ticket.firstPublicResponseAt && !uncertainResponse && minutesSinceCreation > sla.firstResponseMinutes,
                 resolutionBreached: resolutionSlaBreached(ticket, sla.resolutionMinutes, now.getTime()),
                 dueAt: ticket.dueAt,
             };
@@ -359,7 +360,12 @@ export async function PATCH(
                     if (uniqueTagIds.length > 0) await tx.ticketTag.createMany({ data: uniqueTagIds.map((tagId) => ({ ticketId: id, tagId })) });
                 }
                 if (timelineEvents.length > 0) {
-                    await tx.timelineEvent.createMany({ data: timelineEvents.map((event) => ({ ticketId: id, userId: session.user.id, type: event.type as never, content: event.content, metadata: event.metadata as never })) });
+                    const created = await tx.timelineEvent.createManyAndReturn({
+                        data: timelineEvents.map((event) => ({ ticketId: id, userId: session.user.id, type: event.type as never, content: event.content, metadata: event.metadata as never })),
+                        select: { id: true },
+                    });
+                    const recipientIds = await ticketNotificationRecipients(id, session.user.id, tx);
+                    await enqueueTicketEmails(tx, id, { event: 'TICKET_UPDATED', recipientIds, timelineIds: created.map(({ id }) => id) });
                 }
                 return tx.ticket.findUniqueOrThrow({ where: { id }, include: { queue: true, requester: { select: PUBLIC_REQUESTER_SELECT }, assignments: { include: { user: { select: STAFF_USER_SELECT } } } } });
             });
@@ -371,10 +377,6 @@ export async function PATCH(
             throw error;
         }
 
-        if (timelineEvents.length > 0) {
-            const emails = await ticketNotificationRecipients(id, session.user.id);
-            if (emails.length > 0) void sendTicketUpdatedEmail(emails, updatedTicket.key, ticketPublicTitle(updatedTicket), 'Ticket Updated', timelineEvents.map((event) => projectPublicTicketTimelineEvent(updatedTicket, event).content).join(', '));
-        }
         if (changes.status === 'RESOLVED') fireWebhook('ticket.resolved', { ticketId: id, key: updatedTicket.key, title: updatedTicket.title });
         void auditLog({ userId: session.user.id, action: 'ticket.updated', entity: 'ticket', entityId: id, metadata: { changes, tagIds: uniqueTagIds, expectedVersion, resultingVersion: updatedTicket.version, sla: slaAudit } });
         const privacy = await loadPrivacyContext(session.user);

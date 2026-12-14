@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { signIn, signOut } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
@@ -31,6 +31,9 @@ function SignInForm() {
     const [loading, setLoading] = useState(false);
     const submissionLock = useRef(false);
     const [localError, setLocalError] = useState('');
+    // Until the page is interactive, a native submit would put the password in the address bar.
+    const [interactive, setInteractive] = useState(false);
+    useEffect(() => setInteractive(true), []);
     const ssoVisible = branding.showMicrosoftLogin && branding.ssoLoginConfigured;
     const ssoLabel = SSO_PRESETS[branding.ssoProvider].label;
     const showDivider = ssoVisible && branding.showLocalLogin;
@@ -46,7 +49,7 @@ function SignInForm() {
                 authenticate: () => signIn(providerId, { callbackUrl: '/dashboard' }),
             });
         } catch {
-            setLocalError(t(`${ssoLabel} sign-in unavailable. Try again.`));
+            setLocalError(t('{provider} sign-in unavailable. Try again.', { provider: ssoLabel }));
         } finally {
             submissionLock.current = false;
             setLoading(false);
@@ -70,7 +73,7 @@ function SignInForm() {
         });
 
         if (outcome === 'failure') {
-            setLocalError('Invalid email or password');
+            setLocalError(t('Invalid email or password'));
             return;
         }
         if (outcome === 'success') window.location.assign('/dashboard');
@@ -88,7 +91,7 @@ function SignInForm() {
             <CardContent className="space-y-5 pt-4">
                 {(authError || localError) ? (
                     <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-center text-sm text-destructive">
-                        {localError || t(getSignInErrorMessage(authError ?? '', branding.showLocalLogin, ssoLabel))}
+                        {localError || getSignInErrorMessage(authError ?? '', branding.showLocalLogin, ssoLabel, t)}
                     </div>
                 ) : null}
                 {ssoVisible ? (
@@ -107,10 +110,10 @@ function SignInForm() {
                     <div className="space-y-1 text-center">
                         <Button type="button" variant="outline" disabled={loading} className="w-full gap-2" onClick={() => handleSso(branding.ssoFallback!.providerId)}>
                             <SsoMark provider={branding.ssoFallback.provider} />
-                            {t(`Sign in with ${SSO_PRESETS[branding.ssoFallback.provider].label}`)}
+                            {t('Sign in with {provider}', { provider: SSO_PRESETS[branding.ssoFallback.provider].label })}
                         </Button>
                         <p className="text-xs text-muted-foreground">
-                            {SSO_PRESETS[branding.ssoProvider].label} replaced {SSO_PRESETS[branding.ssoFallback.provider].label}. If your {ssoLabel} account is not linked yet, sign in with {SSO_PRESETS[branding.ssoFallback.provider].label} once and link it from your profile.
+                            {t('{provider} replaced {previous}. If your {provider} account is not linked yet, sign in with {previous} once and link it from your profile.', { provider: ssoLabel, previous: SSO_PRESETS[branding.ssoFallback.provider].label })}
                         </p>
                     </div>
                 ) : null}
@@ -122,7 +125,7 @@ function SignInForm() {
                             {branding.microsoftButtonText}
                         </Button>
                         <p className="text-center text-xs text-muted-foreground">
-                            {ssoLabel} sign-in is enabled but unavailable until the administrator completes the single sign-on configuration and restarts the application.
+                            {t('{provider} sign-in is enabled but unavailable until the administrator completes the single sign-on configuration and restarts the application.', { provider: ssoLabel })}
                         </p>
                     </div>
                 ) : null}
@@ -131,44 +134,44 @@ function SignInForm() {
                     <div className="relative">
                         <div className="absolute inset-0 flex items-center"><Separator className="w-full" /></div>
                         <div className="relative flex justify-center text-xs uppercase">
-                            <span className="bg-card px-3 text-muted-foreground">or sign in with email</span>
+                            <span className="bg-card px-3 text-muted-foreground">{t('or sign in with email')}</span>
                         </div>
                     </div>
                 ) : null}
 
                 {branding.showLocalLogin ? (
-                    <form onSubmit={handleCredentials} className="space-y-4">
+                    <form method="post" onSubmit={handleCredentials} className="space-y-4">
                         <div className="space-y-2">
-                            <Label htmlFor="email">Email</Label>
+                            <Label htmlFor="email">{t('Email')}</Label>
                             <div className="relative">
                                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                                 <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" className="h-11 pl-9" required />
                             </div>
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="password">Password</Label>
+                            <Label htmlFor="password">{t('Password')}</Label>
                             <div className="relative">
                                 <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                                 <Input id="password" name="password" type="password" autoComplete="current-password" placeholder="••••••••" className="h-11 pl-9" required />
                             </div>
                         </div>
-                        <Button type="submit" variant={ssoVisible ? 'outline' : 'default'} className="h-11 w-full text-base" disabled={loading}>
-                            {loading ? <span className="h-4 w-4 animate-spin rounded-full border-b-2 border-current" aria-label="Signing in" /> : 'Sign In'}
+                        <Button type="submit" variant={ssoVisible ? 'outline' : 'default'} className="h-11 w-full text-base" disabled={loading || !interactive}>
+                            {loading ? <span className="h-4 w-4 animate-spin rounded-full border-b-2 border-current" aria-label={t('Signing in')} /> : t('Sign In')}
                         </Button>
                     </form>
                 ) : null}
 
                 {!branding.showLocalLogin && !ssoVisible ? (
                     <div role="alert" className="rounded-lg border p-4 text-center text-sm text-muted-foreground">
-                        No sign-in method is currently available. {branding.supportEmail ? <a className="text-primary underline" href={`mailto:${branding.supportEmail}`}>Contact support</a> : 'Contact an administrator.'}
+                        {t('No sign-in method is currently available.')} {branding.supportEmail ? <a className="text-primary underline" href={`mailto:${branding.supportEmail}`}>{t('Contact support')}</a> : t('Contact an administrator.')}
                     </div>
                 ) : null}
 
                 {branding.showDemoAccounts ? (
                     <div className="rounded-lg bg-muted/50 p-3">
-                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Demo accounts</p>
+                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('Demo accounts')}</p>
                         <p className="whitespace-pre-wrap text-xs text-muted-foreground">
-                            {branding.demoAccountInfo || 'Demo account information has not been configured.'}
+                            {branding.demoAccountInfo || t('Demo account information has not been configured.')}
                         </p>
                     </div>
                 ) : null}
@@ -182,7 +185,7 @@ function SignInForm() {
                 ) : null}
 
                 <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground/80">
-                    An open-source project by
+                    {t('An open-source project by')}
                     <a
                         href="https://xhydra.fr"
                         target="_blank"

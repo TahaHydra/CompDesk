@@ -6,7 +6,7 @@ import { Prisma, Role, type User } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, projectTicketFormForRole } from '@/lib/api-dto';
 import { auditLog } from '@/lib/audit';
-import { sendNewTicketForDepartmentEmail, sendTicketCreatedEmail } from '@/lib/email';
+import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { canAccessQueue, canAccessTicket } from '@/lib/permissions';
 import { generateTicketKey } from '@/lib/utils';
@@ -228,19 +228,17 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
         }),
         prisma.groupMember.findMany({
             where: { user: { isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } }, group: { queueAssignments: { some: { queueId: input.queueId, role: 'agent' } } } },
-            include: { user: { select: { id: true, email: true } } },
+            select: { userId: true },
         }),
         prisma.queueMember.findMany({
             where: { queueId: input.queueId, role: 'agent', user: { isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } } },
-            include: { user: { select: { id: true, email: true } } },
+            select: { userId: true },
         }),
     ]);
     const dueAt = sla ? new Date(Date.now() + sla.resolutionMinutes * 60000) : null;
     const snapshot = buildTicketFormSchemaSnapshot(resolved);
-    const agentMap = new Map<string, string>();
-    groupAgents.forEach((member) => agentMap.set(member.user.id, member.user.email));
-    directAgents.forEach((member) => agentMap.set(member.user.id, member.user.email));
-    agentMap.delete(requester.id);
+    const agentIds = new Set([...groupAgents, ...directAgents].map(({ userId }) => userId));
+    agentIds.delete(requester.id);
     const movedFiles: PreparedAttachment[] = [];
 
     let ticket;
@@ -310,7 +308,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
             }
 
             await tx.ticketWatcher.createMany({
-                data: [requester.id, ...agentMap.keys()].map((userId) => ({ ticketId, userId })),
+                data: [requester.id, ...agentIds].map((userId) => ({ ticketId, userId })),
                 skipDuplicates: true,
             });
             await tx.timelineEvent.create({
@@ -323,6 +321,10 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 },
             });
 
+            await enqueueTicketEmails(tx, ticketId,
+                { event: 'TICKET_CREATED', recipientIds: [requester.id] },
+                { event: 'DEPARTMENT_TICKET_CREATED', recipientIds: [...agentIds] },
+            );
             return tx.ticket.findUniqueOrThrow({
                 where: { id: ticketId },
                 include: { queue: true, requester: { select: PUBLIC_REQUESTER_SELECT }, assignments: { include: { user: { select: STAFF_USER_SELECT } } } },
@@ -340,9 +342,6 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
         throw error;
     }
 
-    void sendTicketCreatedEmail(requester.email, ticket.key, ticketPublicTitle(ticket));
-    const agentEmails = [...agentMap.values()].filter(Boolean);
-    if (agentEmails.length > 0) void sendNewTicketForDepartmentEmail(agentEmails, ticket.key, ticketPublicTitle(ticket), ticket.queue.name);
     void fireWebhook('ticket.created', {
         ticketId: ticket.id,
         key: ticket.key,

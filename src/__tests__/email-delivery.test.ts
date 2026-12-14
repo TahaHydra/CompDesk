@@ -1,10 +1,12 @@
 const mockSendMail = jest.fn();
 const mockAuditLog = jest.fn();
 const mockFindMany = jest.fn();
+const mockClose = jest.fn();
+const mockCreateTransport = jest.fn((options: object) => { void options; return { sendMail: mockSendMail, close: mockClose }; });
 
 jest.mock('nodemailer', () => ({
     __esModule: true,
-    default: { createTransport: jest.fn(() => ({ sendMail: mockSendMail })) },
+    default: { createTransport: (options: object) => mockCreateTransport(options) },
 }));
 jest.mock('@/lib/logger', () => ({
     __esModule: true,
@@ -26,10 +28,11 @@ jest.mock('@/lib/branding', () => ({
 }));
 jest.mock('@/lib/audit', () => ({ auditLog: mockAuditLog }));
 
-import { getSmtpConfig, sendEmail } from '@/lib/email';
+import { getSmtpConfig, prepareEmailSender, resetQueueSmtpTransport, sendEmail } from '@/lib/email';
 
 describe('email delivery', () => {
     beforeEach(() => {
+        resetQueueSmtpTransport();
         jest.clearAllMocks();
         mockFindMany.mockResolvedValue([
             { key: 'smtp_host', value: 'smtp.example.com' },
@@ -68,6 +71,43 @@ describe('email delivery', () => {
             action: 'email.delivery_failed',
             metadata: expect.objectContaining({ error: expect.stringContaining('operating system or container network policy') }),
         }));
+    });
+
+    it('lets queued delivery retry a temporary SMTP settings read failure', async () => {
+        mockFindMany.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('database connection dropped'));
+        await expect(prepareEmailSender()).rejects.toThrow('database connection dropped');
+        expect(mockSendMail).not.toHaveBeenCalled();
+    });
+
+    it('reuses one pooled queue transport that never resends a message after a dropped connection', async () => {
+        const first = await prepareEmailSender();
+        const second = await prepareEmailSender();
+        await expect(first.send?.('one@example.com', { subject: 'Ticket', html: '<p>Hi</p>' })).resolves.toBe(true);
+        await expect(second.send?.('two@example.com', { subject: 'Ticket', html: '<p>Hi</p>' })).resolves.toBe(true);
+
+        expect(mockCreateTransport).toHaveBeenCalledTimes(1);
+        expect(mockCreateTransport).toHaveBeenCalledWith(expect.objectContaining({ pool: true, maxConnections: 4, maxRequeues: 0, socketTimeout: 10000 }));
+        expect(mockClose).not.toHaveBeenCalled();
+    });
+
+    it('rebuilds the pooled queue transport when SMTP settings change', async () => {
+        await prepareEmailSender();
+        mockFindMany.mockResolvedValue([
+            { key: 'smtp_host', value: 'relay.example.com' },
+            { key: 'smtp_user', value: 'sender@example.com' },
+            { key: 'smtp_password', value: 'secret' },
+            { key: 'smtp_from', value: 'sender@example.com' },
+        ]);
+        await prepareEmailSender();
+
+        expect(mockCreateTransport).toHaveBeenCalledTimes(2);
+        expect(mockCreateTransport).toHaveBeenLastCalledWith(expect.objectContaining({ host: 'relay.example.com', pool: true }));
+        expect(mockClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps direct sends on a short-lived transport', async () => {
+        await sendEmail({ to: 'one@example.com', subject: 'Ticket update', html: '<p>Update</p>' });
+        expect(mockCreateTransport).toHaveBeenCalledWith(expect.not.objectContaining({ pool: true }));
     });
 });
 test('an environment password bypasses decryption of unused saved credentials', async () => {

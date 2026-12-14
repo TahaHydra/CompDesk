@@ -18,6 +18,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate
 RUN npm run build
+RUN ./node_modules/.bin/esbuild scripts/glpi/cli.ts --bundle --platform=node --format=esm --packages=external --outfile=.next/glpi-migration.mjs
 
 FROM base AS runtime-base
 ENV NODE_ENV=production
@@ -37,6 +38,7 @@ COPY --from=builder /app/scripts/migrate-private-attachments.mjs ./scripts/migra
 COPY --from=builder /app/scripts/validate-runtime-env.mjs ./scripts/validate-runtime-env.mjs
 COPY --from=builder /app/scripts/runtime-network.cjs ./scripts/runtime-network.cjs
 COPY --from=builder /app/scripts/database-schema.mjs ./scripts/database-schema.mjs
+COPY --from=builder /app/.next/glpi-migration.mjs ./scripts/glpi-migration.mjs
 COPY --from=builder /app/scripts/validate-runtime-schema.mjs ./scripts/validate-runtime-schema.mjs
 COPY --from=builder /app/scripts/setup-bootstrap.mjs ./scripts/setup-bootstrap.mjs
 COPY --from=builder /app/scripts/setup-core.mjs ./scripts/setup-core.mjs

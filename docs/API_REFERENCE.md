@@ -63,6 +63,14 @@ Contact details of other people (`email`, `preferredLanguage`, `jobTitle`) follo
 
 Authenticated. The person card. With `ticketId`, the caller must be able to open the ticket and the person must be on it; without it, staff can open cards of staff in a department they can reach. Anything else returns 404. Returns `id`, `name`, `image`, `role`, `isSelf`, `departments` (the department the person is reached through and, for staff, departments the caller also works in; all of them for Super Admins and for oneself), plus, when allowed, `email`, `preferredLanguage`, `jobTitle`; for staff `isActive`, `openRequests` and `requestsHref`; for Super Admins `manageHref`.
 
+### `GET` / `PUT /api/settings/language`
+
+Super Admin only. `GET` returns `{ language, following, chosen }`: the workspace language and how many accounts follow it or picked their own. `PUT { "language": "en" | "fr" }` saves it and updates every account without a personal choice. The response adds `updated` and `yourLanguage`. Changes are audited.
+
+### `POST /api/users/bulk-activation`
+
+Super Admin only. Send `{ "isActive": true, "ids": [uuid, …] }` (up to 1,000) or `{ "isActive": true, "filter": { "q": "", "status": "inactive" } }` to use the Admin → Users search. A filter may match at most 10,000 accounts. Enabling skips addresses ending in `.invalid`; disabling skips your own account, refuses to remove the last active Super Admin and revokes sessions. Returns `{ updated, skippedPlaceholderEmail, skippedSelf }`. `GET /api/users` accepts `status=all|active|inactive` with the paging parameters.
+
 ### `GET` / `PUT /api/settings/people-privacy`
 
 The policy also has `requesterVisibleToHandlers` (boolean, default `true`): staff who can open a ticket always see its requester's details. It may be omitted from `PUT`, in which case it is set to `true`.
@@ -317,6 +325,7 @@ Download or remove an attachment subject to ticket authorization.
 - `/api/users`
 - `/api/groups`
 - `/api/audit-logs`
+- `/api/email-activity` (Super Admin only)
 - `/api/settings`, `/api/settings/test-email`, and `/api/settings/quick-link-icons`
 - `/api/api-clients`
 - `/api/webhooks` and `/api/webhooks/[id]/deliveries` (Super Admin only)

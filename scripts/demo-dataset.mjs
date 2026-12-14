@@ -251,7 +251,7 @@ export async function seedDemoDataset(prisma, options = {}) {
             const user = await prisma.user.upsert({
                 where: { normalizedEmail: normalizeEmail(spec.email) },
                 update: { name: spec.name, role: spec.role, jobTitle: spec.jobTitle, passwordHash, isActive: true, isDemo: true },
-                create: { ...spec, email: normalizeEmail(spec.email), normalizedEmail: normalizeEmail(spec.email), passwordHash, isDemo: true, preferredLanguage: 'en' },
+                create: { ...spec, email: normalizeEmail(spec.email), normalizedEmail: normalizeEmail(spec.email), passwordHash, isDemo: true },
             });
             users.set(normalizeEmail(spec.email), user);
         }

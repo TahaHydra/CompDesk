@@ -61,6 +61,14 @@ test('the migration CLI and its dependency closure are installed as production d
         }
     }
     visit('node_modules/prisma');
+    visit('node_modules/mysql2');
+    visit('node_modules/html-to-text');
+});
+
+test('the bundled GLPI CLI is built and packaged at its documented Docker entry point', () => {
+    const dockerfile = source('Dockerfile');
+    assert.match(dockerfile, /esbuild scripts\/glpi\/cli\.ts --bundle .*--outfile=\.next\/glpi-migration\.mjs/);
+    assert.match(dockerfile, /COPY --from=builder \/app\/\.next\/glpi-migration\.mjs \.\/scripts\/glpi-migration\.mjs/);
 });
 
 function composeConfig(composeFile, extraEnv, isolatedEnvFile, extraFiles = []) {

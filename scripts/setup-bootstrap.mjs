@@ -35,6 +35,7 @@ import {
     renderEnvironment,
     sanitizeSetupError,
     saveNonSecretState,
+    setupLanguage,
     timingSafeEqual,
     validateDatabaseInput,
     validatePublicUrl,
@@ -503,7 +504,8 @@ function validateInstall(input) {
             throw Object.assign(new Error('Enter a valid ClamAV daemon hostname and port.'), { statusCode: 400 });
         }
     }
-    return { ...input, identity: { ...input.identity, applicationUrl: url.origin }, authentication: { ...auth, adminEmail: email } };
+    const defaultLanguage = setupLanguage(input.identity.defaultLanguage);
+    return { ...input, identity: { ...input.identity, defaultLanguage, applicationUrl: url.origin }, authentication: { ...auth, adminEmail: email } };
 }
 
 async function runMigrations(environment) {
@@ -604,9 +606,10 @@ async function install(input) {
                 } else {
                     await client.query(
                         'INSERT INTO users (id, email, name, password_hash, role, is_active, preferred_language, created_at, updated_at) VALUES ($1,$2,$3,$4,$5::"Role",true,$6,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)',
-                        [userId, config.authentication.adminEmail, config.authentication.adminName.trim(), passwordHash, 'SUPER_ADMIN', 'en']
+                        [userId, config.authentication.adminEmail, config.authentication.adminName.trim(), passwordHash, 'SUPER_ADMIN', config.identity.defaultLanguage]
                     );
                 }
+                const french = config.identity.defaultLanguage === 'fr';
                 const branding = {
                     applicationName: config.identity.applicationName.trim(),
                     shortApplicationName: config.identity.applicationName.trim().slice(0, 24),
@@ -615,16 +618,17 @@ async function install(input) {
                     mainLogoUrl: '', compactLogoUrl: '', lightLogoUrl: '', darkLogoUrl: '', faviconUrl: '',
                     primaryColor: config.identity.primaryColor,
                     accentColor: config.identity.accentColor,
-                    loginHeading: `Welcome to ${config.identity.applicationName.trim()}`,
-                    loginDescription: 'Sign in to access your helpdesk portal.',
+                    loginHeading: `${french ? 'Bienvenue sur' : 'Welcome to'} ${config.identity.applicationName.trim()}`,
+                    loginDescription: french ? 'Connectez-vous pour accéder à votre portail d’assistance.' : 'Sign in to access your helpdesk portal.',
                     loginBackgroundImageUrl: '',
                     supportEmail: config.identity.supportEmail?.trim() || '',
                     footerText: '',
                     showDemoAccounts: false,
                     demoAccountInfo: '',
-                    microsoftButtonText: `Sign in with ${ssoProviderLabel(config.authentication.provider)}`,
+                    microsoftButtonText: `${french ? 'Se connecter avec' : 'Sign in with'} ${ssoProviderLabel(config.authentication.provider)}`,
                 };
                 const settings = {
+                    default_language: config.identity.defaultLanguage,
                     branding_config: JSON.stringify(branding),
                     login_local_enabled: String(config.authentication.localEnabled),
                     login_sso_enabled: String(config.authentication.ssoEnabled),

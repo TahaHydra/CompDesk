@@ -12,6 +12,17 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: glpi_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 8
       postgres:
         image: postgres:16-alpine
         env:
@@ -41,6 +52,10 @@ jobs:
       - run: npm run db:generate
       - run: npm run db:migrate:prod
       - run: npx prisma migrate status
+      - run: npm run test:migration:glpi
+        env:
+          GLPI_TEST_MYSQL_URL: mysql://root:glpi_ci@127.0.0.1:3306
+          GLPI_TEST_POSTGRES_URL: postgresql://compdesk:compdesk_ci@127.0.0.1:5432/postgres
       - run: npm run test:migration:upgrade
         env:
           MIGRATION_TEST_DATABASE_URL: postgresql://compdesk:compdesk_ci@localhost:5432/postgres

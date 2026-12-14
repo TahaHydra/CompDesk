@@ -169,6 +169,8 @@ export default function TicketsPage() {
         },
     });
     const tickets = ticketsQuery.data?.tickets ?? [];
+    // Historical links can target a department no longer in the active picker.
+    const unlistedDepartment = queueId !== 'all' && queuesQuery.data && !queuesQuery.data.some((queue) => queue.id === queueId);
     const pagination = ticketsQuery.data?.pagination ?? { page: 1, pages: 1, total: 0 };
     const hasFilters = Boolean(searchInput.trim() || status !== 'all' || priority !== 'all' || queueId !== 'all' || categoryId !== 'all' || requesterId !== 'all' || assigneeId !== 'all' || tagIds.length || ticketRef.trim());
     const reset = () => { scopeExplicit.current = false; setView('my'); setSearchInput(''); setSearch(''); setStatus('all'); setPriority('all'); setQueueId('all'); setCategoryId('all'); setRequesterId('all'); setAssigneeId('all'); setTagIds([]); setTicketRef(''); setPage(1); };
@@ -183,7 +185,16 @@ export default function TicketsPage() {
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                 <Filter label={t("Status")}><Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t("All statuses")}</SelectItem><SelectItem value="pending">{t("Pending (user or agent)")}</SelectItem><SelectItem value="NEW,OPEN">{t("New or open")}</SelectItem><SelectItem value="NEW,OPEN,PENDING_USER,PENDING_AGENT">{t("Active")}</SelectItem><SelectItem value="NEW">{t("New")}</SelectItem><SelectItem value="OPEN">{t("Open")}</SelectItem><SelectItem value="PENDING_USER">{t("Pending user")}</SelectItem><SelectItem value="PENDING_AGENT">{t("Pending agent")}</SelectItem><SelectItem value="RESOLVED">{t("Resolved")}</SelectItem><SelectItem value="CLOSED">{t("Closed")}</SelectItem><SelectItem value="RESOLVED,CLOSED">{t("Resolved or closed")}</SelectItem></SelectContent></Select></Filter>
                 <Filter label={t("Priority")}><Select value={priority} onValueChange={(value) => { setPriority(value); setPage(1); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{PRIORITY_VALUES.map((value) => <SelectItem key={value} value={value}>{value === 'all' ? t("All priorities") : value}</SelectItem>)}</SelectContent></Select></Filter>
-                {role !== 'USER' ? <Filter label={t("Department")}><Select value={queueId} onValueChange={(value) => { setQueueId(value); setCategoryId('all'); setPage(1); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t("All permitted departments")}</SelectItem>{(queuesQuery.data ?? []).map((queue) => <SelectItem key={queue.id} value={queue.id}>{queue.name}</SelectItem>)}</SelectContent></Select></Filter> : null}
+                {role !== 'USER' ? <Filter label={t("Department")}>
+                    <Select value={queueId} onValueChange={(value) => { setQueueId(value); setCategoryId('all'); setPage(1); }}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">{t("All permitted departments")}</SelectItem>
+                            {unlistedDepartment && <SelectItem disabled value={queueId}>{tickets[0]?.queue?.name ?? (ticketsQuery.isLoading ? t('Loading…') : t('Unavailable department'))}</SelectItem>}
+                            {(queuesQuery.data ?? []).map((queue) => <SelectItem key={queue.id} value={queue.id}>{queue.name}</SelectItem>)}
+                        </SelectContent>
+                    </Select>
+                </Filter> : null}
                 {role !== 'USER' ? <Filter label={t("Category")}><Select value={categoryId} disabled={queueId === 'all'} onValueChange={(value) => { setCategoryId(value); setPage(1); }}><SelectTrigger><SelectValue placeholder={t("Select department first")} /></SelectTrigger><SelectContent><SelectItem value="all">{t("All categories")}</SelectItem>{(categoriesQuery.data ?? []).map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}</SelectContent></Select></Filter> : null}
                 {role !== 'USER' ? <Filter label={t("Requester")}><UserSearchCombobox kind="requester" queueId={queueId === 'all' ? undefined : queueId} value={requesterId} allowAny onValueChange={(value) => { setRequesterId(value); setPage(1); }} /></Filter> : null}
                 {role !== 'USER' ? <Filter label={t("Assignee")}><UserSearchCombobox kind="assignee" queueId={queueId === 'all' ? undefined : queueId} value={assigneeId} allowAny allowUnassigned onValueChange={(value) => { setAssigneeId(value); setPage(1); }} /></Filter> : null}

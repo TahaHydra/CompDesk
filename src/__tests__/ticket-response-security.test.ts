@@ -10,7 +10,7 @@ const mockPrisma = {
     user: { upsert: jest.fn(), findMany: jest.fn() },
     groupMember: { findMany: jest.fn() },
     queueMember: { findMany: jest.fn() },
-    timelineEvent: { createMany: jest.fn(), create: jest.fn() },
+    timelineEvent: { createManyAndReturn: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
@@ -27,7 +27,7 @@ jest.mock('@/lib/api-clients', () => ({
 jest.mock('@/lib/database-rate-limit', () => ({ consumeDatabaseRateLimit: jest.fn().mockResolvedValue({ allowed: true }) }));
 jest.mock('@/lib/feature-flags', () => ({ getFeatureFlag: jest.fn().mockResolvedValue(true) }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
-jest.mock('@/lib/email', () => ({ sendTicketCreatedEmail: jest.fn(), sendNewTicketForDepartmentEmail: jest.fn(), sendTicketUpdatedEmail: jest.fn() }));
+jest.mock('@/lib/email-queue', () => ({ enqueueTicketEmails: jest.fn() }));
 jest.mock('@/lib/webhooks', () => ({ fireWebhook: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn(), info: jest.fn() } }));
 
@@ -78,6 +78,7 @@ beforeEach(() => {
     mockPrisma.ticket.findUnique.mockResolvedValue(rawTicket());
     mockPrisma.ticket.findUniqueOrThrow.mockResolvedValue(rawTicket());
     mockPrisma.ticket.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.timelineEvent.createManyAndReturn.mockResolvedValue([{ id: 'status-change' }]);
     mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
     mockAuthenticate.mockResolvedValue({ ok: true, client: { id: 'client', name: 'Client', allowedQueueIds: [queueId] } });
 });
