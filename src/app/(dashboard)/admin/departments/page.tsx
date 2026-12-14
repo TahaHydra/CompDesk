@@ -133,9 +133,9 @@ export default function AdminDepartmentsPage() {
         onSuccess: async () => {
             await queryClient.invalidateQueries({ queryKey: ['queues'] });
             setDialogOpen(false);
-            toast({ title: isSuperAdmin ? (editing ? 'Department updated' : 'Department created') : 'Department template assigned' });
+            toast({ title: isSuperAdmin ? (editing ? t('Department updated') : t('Department created')) : t('Department template assigned') });
         },
-        onError: (error: Error) => toast({ title: t("Department could not be saved"), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t("Department could not be saved"), description: t(error.message), variant: 'destructive' }),
     });
     const remove = useMutation({
         mutationFn: async (id: string) => {
@@ -147,7 +147,7 @@ export default function AdminDepartmentsPage() {
             await queryClient.invalidateQueries({ queryKey: ['queues'] });
             toast({ title: t("Department deleted") });
         },
-        onError: (error: Error) => toast({ title: t("Department could not be deleted"), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t("Department could not be deleted"), description: t(error.message), variant: 'destructive' }),
     });
 
     const toggleAdministrator = (userId: string, checked: boolean) => {
@@ -161,7 +161,7 @@ export default function AdminDepartmentsPage() {
 
     return (
         <div className="space-y-6">
-            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? readError.message : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => readQueries.forEach((query) => void query.refetch())}>{t('Try again')}</Button></div> : null}
+            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => readQueries.forEach((query) => void query.refetch())}>{t('Try again')}</Button></div> : null}
             {!hasContent && !readError && readQueries.some((query) => query.isLoading) ? <p role="status">{t('Loading...')}</p> : null}
             <PageHeader
                 icon={FolderKanban}
@@ -232,7 +232,7 @@ export default function AdminDepartmentsPage() {
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                 <DialogContent className="max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle>{isSuperAdmin ? (editing ? t("Edit department") : t("Create department")) : `Assign template · ${editing?.name ?? ''}`}</DialogTitle>
+                        <DialogTitle>{isSuperAdmin ? (editing ? t("Edit department") : t("Create department")) : `${t('Assign template')} · ${editing?.name ?? ''}`}</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4">
                         {isSuperAdmin ? (

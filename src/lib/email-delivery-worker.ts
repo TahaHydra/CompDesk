@@ -8,7 +8,9 @@ import {
     EMAIL_CONCURRENCY, EMAIL_LEASE_MS, EMAIL_MIN_SEND_LEASE_MS, EMAIL_SEND_TIMEOUT_MS, EMAIL_TICK_LIMIT,
     emailErrorIdentity, getEmailFailure, nextEmailAttempt,
 } from '@/lib/email-queue-policy';
+import { normalizeLanguage, translate, type AppLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
+import { ticketHistoryText } from '@/lib/ticket-history';
 import { canAccessTicket, getAgentAccessibleQueueIds } from '@/lib/permissions';
 import { projectPublicTicketTimelineEvent, ticketPublicTitle } from '@/lib/ticket-form/privacy';
 
@@ -83,20 +85,23 @@ async function startSending(owned: Owned, attempts: number, provider: string) {
     return sending;
 }
 
-function escalationDetails({ content, metadata }: { content: string | null; metadata: Prisma.JsonValue }) {
+function escalationDetails({ content, metadata }: { content: string | null; metadata: Prisma.JsonValue }, language: AppLanguage) {
     const data = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
     const level = typeof data.level === 'number' && Number.isInteger(data.level) && data.level > 0 ? data.level : null;
     const reason = data.reasonProvided === false ? '' : (content ?? '').trim();
-    return `This ticket has been escalated to you${level ? ` (Level ${level})` : ''}. Reason: ${reason || 'No reason provided'}`;
+    return translate(language, level ? 'This ticket has been escalated to you (Level {level}). Reason: {reason}' : 'This ticket has been escalated to you. Reason: {reason}', {
+        level: level ?? '', reason: reason || translate(language, 'No reason provided'),
+    });
 }
 
 async function renderEmail(job: QueuedEmail, ticket: {
     id: string; key: string; title: string; formSchemaSnapshot: unknown; queue: { name: string };
-}, branding: BrandingConfig) {
+}, branding: BrandingConfig, language: AppLanguage) {
     const title = ticketPublicTitle(ticket);
-    if (job.event === 'TICKET_CREATED') return ticketCreatedEmail(branding, ticket.key, title);
-    if (job.event === 'TICKET_ASSIGNED') return ticketAssignedEmail(branding, ticket.key, title);
-    if (job.event === 'DEPARTMENT_TICKET_CREATED') return newTicketForDepartmentEmail(branding, ticket.key, title, ticket.queue.name);
+    const t = (key: string, values?: Record<string, string | number>) => translate(language, key, values);
+    if (job.event === 'TICKET_CREATED') return ticketCreatedEmail(branding, ticket.key, title, language);
+    if (job.event === 'TICKET_ASSIGNED') return ticketAssignedEmail(branding, ticket.key, title, language);
+    if (job.event === 'DEPARTMENT_TICKET_CREATED') return newTicketForDepartmentEmail(branding, ticket.key, title, ticket.queue.name, language);
 
     const entries = await prisma.timelineEvent.findMany({
         where: { id: { in: job.timelineIds }, ticketId: ticket.id, deletedAt: null },
@@ -104,16 +109,16 @@ async function renderEmail(job: QueuedEmail, ticket: {
     });
     if (job.event === 'PUBLIC_COMMENT') {
         const comment = entries.find(({ type }) => type === 'COMMENT');
-        return comment ? newCommentEmail(branding, ticket.key, title, (comment.content ?? '').slice(0, 200)) : null;
+        return comment ? newCommentEmail(branding, ticket.key, title, (comment.content ?? '').slice(0, 200), language) : null;
     }
     if (job.event === 'TICKET_ESCALATED') {
         const escalation = entries.find(({ type }) => type === 'ESCALATED');
-        return escalation ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Escalated', escalationDetails(escalation)) : null;
+        return escalation ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Escalated', escalationDetails(escalation, language), language) : null;
     }
     const details = entries.filter(({ type }) => type === 'STATUS_CHANGE' || type === 'PRIORITY_CHANGE')
-        .map((entry) => projectPublicTicketTimelineEvent(ticket, entry).content)
+        .map((entry) => ticketHistoryText(projectPublicTicketTimelineEvent(ticket, entry), language, t))
         .filter(Boolean).join(', ');
-    return details ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Updated', details) : null;
+    return details ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Updated', details, language) : null;
 }
 
 async function validateRecipient(event: QueuedEmail['event'], target: {
@@ -173,7 +178,7 @@ async function deliverEmail(job: QueuedEmail, loads: { branding: () => Promise<B
             where: owned,
             select: {
                 ticket: { select: { id: true, requesterId: true, queueId: true, key: true, title: true, formSchemaSnapshot: true, queue: { select: { name: true } } } },
-                recipient: { select: { id: true, role: true, email: true, isActive: true } },
+                recipient: { select: { id: true, role: true, email: true, isActive: true, preferredLanguage: true } },
             },
         });
         if (!target?.recipient || !target.ticket || !await validateRecipient(job.event, target)) {
@@ -182,7 +187,7 @@ async function deliverEmail(job: QueuedEmail, loads: { branding: () => Promise<B
         const address = emailAddress.safeParse(target.recipient.email);
         if (!address.success) return finish({ state: 'SKIPPED', reason: 'RECIPIENT_ADDRESS_INVALID' });
         recipientEmail = address.data;
-        const rendered = await renderEmail(job, target.ticket, branding);
+        const rendered = await renderEmail(job, target.ticket, branding, normalizeLanguage(target.recipient.preferredLanguage));
         if (!rendered) return finish({ state: 'SKIPPED', reason: 'EVENT_UNAVAILABLE' });
         content = rendered;
         if (!sender.send) return finish({ state: 'FAILED', reason: 'PROVIDER_NOT_CONFIGURED' }, { provider: sender.provider });

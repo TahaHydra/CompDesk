@@ -62,6 +62,8 @@ async function request(method: 'GET' | 'PUT', body?: PeoplePrivacyPolicy) {
 }
 
 /** Admin → Settings → Privacy: who sees each person's contact and profile details. */
+const ALWAYS_VISIBLE = { label: 'Name, photo, role and department', visible: true };
+
 export function PeoplePrivacySettings() {
     const { t } = useLanguage();
     const { toast } = useToast();
@@ -80,7 +82,7 @@ export function PeoplePrivacySettings() {
             void queryClient.invalidateQueries({ queryKey: ['person-card'] });
             toast({ title: t('Privacy settings saved') });
         },
-        onError: (error: Error) => toast({ title: t('Could not save privacy settings'), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Could not save privacy settings'), description: t(error.message), variant: 'destructive' }),
     });
 
     const preview = useMemo(() => {
@@ -174,7 +176,7 @@ export function PeoplePrivacySettings() {
                     </div>
                     {preview ? (
                         <ul className="grid gap-2 sm:grid-cols-2">
-                            {[{ label: 'Name, photo, role and department' as const, visible: true }, ...PRIVACY_FIELDS.map((field) => ({ label: FIELD_LABELS[field], visible: preview[field] }))].map((item) => (
+                            {[ALWAYS_VISIBLE, ...PRIVACY_FIELDS.map((field) => ({ label: FIELD_LABELS[field], visible: preview[field] }))].map((item) => (
                                 <li key={item.label} className="flex items-center gap-2 rounded-md border p-2 text-sm">
                                     {item.visible ? <Check className="h-4 w-4 text-emerald-600" /> : <Minus className="h-4 w-4 text-muted-foreground" />}
                                     <span className={item.visible ? '' : 'text-muted-foreground line-through'}>{t(item.label)}</span>

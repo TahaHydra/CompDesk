@@ -61,7 +61,7 @@ export default function HelpArticlePage() {
                 <FileText className="mx-auto h-9 w-9 text-muted-foreground" />
                 <h1 className="mt-4 text-xl font-semibold">{t('This article could not be loaded')}</h1>
                 <p className="mt-2 text-sm text-muted-foreground">
-                    {articleQuery.error instanceof Error ? articleQuery.error.message : 'The article may have been removed or is temporarily unavailable.'}
+                    {articleQuery.error instanceof Error ? t(articleQuery.error.message) : t('The article may have been removed or is temporarily unavailable.')}
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-2">
                     <Button asChild variant="outline"><Link href="/help"><ArrowLeft className="mr-2 h-4 w-4" />{t('Back to Help Center')}</Link></Button>
@@ -77,7 +77,7 @@ export default function HelpArticlePage() {
 
     return (
         <div className="mx-auto max-w-7xl">
-            {articleQuery.error ? <div role="alert" className="mb-4 rounded-lg border p-4">{articleQuery.error instanceof Error ? articleQuery.error.message : t('Request failed')}<Button className="ml-3" onClick={() => void articleQuery.refetch()}>{t('Try again')}</Button></div> : null}
+            {articleQuery.error ? <div role="alert" className="mb-4 rounded-lg border p-4">{articleQuery.error instanceof Error ? t(articleQuery.error.message) : t('Request failed')}<Button className="ml-3" onClick={() => void articleQuery.refetch()}>{t('Try again')}</Button></div> : null}
             <div className="mb-6 flex items-center justify-between gap-4 border-b pb-4">
                 <Link href="/help" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
                     <ArrowLeft className="h-4 w-4" />{t('Back to Help Center')}

@@ -186,7 +186,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
         }
         if (error instanceof TicketFormValidationError) {
-            return NextResponse.json({ error: error.message, details: error.errors }, { status: 400 });
+            return NextResponse.json({ error: error.message, details: error.errors, issues: error.issues }, { status: 400 });
         }
         if (error instanceof Error && error.message === 'FORBIDDEN_QUEUE') {
             return NextResponse.json({ error: 'You do not have access to this department' }, { status: 403 });

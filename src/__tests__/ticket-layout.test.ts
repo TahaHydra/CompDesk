@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { pureModules } from './helpers/pure-modules';
 import { isFieldConditionVisible } from '@/lib/ticket-form/conditions';
 import { ticketFormSubmissionValues } from '@/lib/ticket-form/client-submission';
 
@@ -17,7 +18,7 @@ function render(file: string, props: any, ticket?: any, globals = {}, overrides 
         '@/components/providers/language-provider': { useLanguage: () => ({ language: 'en', t: (key: string) => key }) },
         '@/lib/utils': { cn: (...parts: any[]) => parts.filter(Boolean).join(' ') },
         '@/lib/ticket-content': { parseTicketContent: (value: string) => [{ kind: 'text', value }] },
-        '@/lib/ticket-display': { formatTicketValue: (value: string) => value, getStatusBadgeClass: () => '', getPriorityBadgeClass: () => '' },
+        ...pureModules,
         '@/lib/ticket-form/conditions': { isFieldConditionVisible },
         '@/lib/ticket-form/client-submission': { ticketFormSubmissionValues },
         '@/components/people/person-name': { PersonName: 'PersonName', roleLabel: (role?: string) => role ?? null },
@@ -51,7 +52,7 @@ test.each(['dashboard', 'queue'])('%s still renders redacted priority without a 
     };
     const flat = nodes(render(`src/app/(dashboard)/${page}/page.tsx`, {}, redacted, {}, overrides));
     expect(flat).toContain('Support request');
-    expect(flat.filter((node) => node?.type === 'Badge' && node.props.className?.includes('priority-'))).toHaveLength(0);
+    expect(flat.filter((node) => node?.type === 'PriorityBadge' && node.props.value != null)).toHaveLength(0);
 });
 
 test('detail renders redacted description and priority without badges or empty priority selectors', () => {
@@ -59,7 +60,7 @@ test('detail renders redacted description and priority without badges or empty p
     const flat = nodes(render('src/app/(dashboard)/tickets/[id]/page.tsx', { params: { id: 't' } }, redacted));
     expect(flat).toContain('Support request');
     expect(flat).toContain('No description provided');
-    expect(flat.filter((node) => node?.type?.name === 'PriorityBadge' && node.props.value == null)).toHaveLength(0);
+    expect(flat.filter((node) => node?.type === 'PriorityBadge' && node.props.value == null)).toHaveLength(0);
     expect(flat.filter((node) => node?.type === 'Select' && node.props.value == null)).toHaveLength(0);
 });
 

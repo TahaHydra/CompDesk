@@ -22,10 +22,9 @@ test.each([['dashboard', DashboardPage], ['department inbox', QueueInboxPage], [
     mockPriority = null;
     const hidden = renderToStaticMarkup(React.createElement(Page));
     expect(hidden).toContain('Support request');
-    expect(hidden).not.toContain('priority-normal');
-    expect(hidden).not.toMatch(/<td[^>]*><(?:div|span)[^>]*>NORMAL<\/(?:div|span)>/);
+    expect(hidden).not.toMatch(/>Normal<\/span>/);
     mockPriority = 'NORMAL';
     const normal = renderToStaticMarkup(React.createElement(Page));
     expect(normal).toContain('Support request');
-    expect(normal).toMatch(/<td[^>]*><(?:div|span)[^>]*>NORMAL<\/(?:div|span)>/);
+    expect(normal).toMatch(/<span class="[^"]*tone-blue[^"]*"><svg[^>]*>.*?<\/svg>Normal<\/span>/);
 });

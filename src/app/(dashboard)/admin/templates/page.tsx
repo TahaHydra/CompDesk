@@ -16,6 +16,8 @@ import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-ac
 import { TemplateEditor } from '@/components/admin/template-editor';
 import { useLanguage } from '@/components/providers/language-provider';
 import { activationLabel } from '@/lib/i18n';
+import { localizedTemplateText } from '@/lib/ticket-form/built-in-text';
+import { formatDateTime } from '@/lib/dates';
 import type { TicketFormTemplateDefinition } from '@/lib/ticket-form/types';
 
 interface TemplateListItem extends TicketFormTemplateDefinition {
@@ -28,7 +30,7 @@ interface TemplateListItem extends TicketFormTemplateDefinition {
 }
 
 export default function AdminTemplatesPage() {
-    const { language } = useLanguage();
+    const { t, language } = useLanguage();
     const queryClient = useQueryClient();
     const { toast } = useToast();
     const [createOpen, setCreateOpen] = useState(false);
@@ -58,10 +60,10 @@ export default function AdminTemplatesPage() {
         onSuccess: async (template) => {
             await refresh();
             setCreateOpen(false); setName(''); setDescription('');
-            toast({ title: 'Template created' });
+            toast({ title: t('Template created') });
             setEditing(template);
         },
-        onError: (error: Error) => toast({ title: 'Template could not be created', description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Template could not be created'), description: t(error.message), variant: 'destructive' }),
     });
     const lifecycle = useMutation({
         mutationFn: async ({ template, action }: { template: TemplateListItem; action: 'archive' | 'restore' | 'delete' }) => {
@@ -70,26 +72,27 @@ export default function AdminTemplatesPage() {
                 : `/api/ticket-form-templates/${template.id}?mode=${action === 'delete' ? 'hard' : 'archive'}`;
             const response = await fetch(endpoint, { method: action === 'restore' ? 'POST' : 'DELETE' });
             const payload = await response.json();
-            if (!response.ok) throw new Error(payload.error || `Failed to ${action} template`);
+            if (!response.ok) throw new Error(payload.error || 'Template action failed');
             return { action };
         },
-        onSuccess: async ({ action }) => { await refresh(); toast({ title: `Template ${action === 'delete' ? 'deleted' : action === 'restore' ? 'restored' : 'archived'}` }); },
-        onError: (error: Error) => toast({ title: 'Template action failed', description: error.message, variant: 'destructive' }),
+        onSuccess: async ({ action }) => { await refresh(); toast({ title: t(action === 'delete' ? 'Template deleted' : action === 'restore' ? 'Template restored' : 'Template archived') }); },
+        onError: (error: Error) => toast({ title: t('Template action failed'), description: t(error.message), variant: 'destructive' }),
     });
 
     const templates = templatesQuery.data ?? [];
     return (
         <div className="space-y-6">
-            <PageHeader icon={FileText} title="Ticket Templates" description="Build reusable forms and assign them to departments or category overrides.">
-                <Button onClick={() => setCreateOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> New template</Button>
+            <PageHeader icon={FileText} title={t('Ticket Templates')} description={t('Build reusable forms and assign them to departments or category overrides.')}>
+                <Button onClick={() => setCreateOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> {t('New template')}</Button>
             </PageHeader>
 
-            {templatesQuery.isLoading ? <div className="rounded-lg border p-10 text-center text-muted-foreground">Loading templates…</div> : null}
-            {templatesQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-destructive">{templatesQuery.error.message}</div> : null}
-            {!templatesQuery.isLoading && templates.length === 0 ? <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">No ticket templates are available yet.</div> : null}
+            {templatesQuery.isLoading ? <div className="rounded-lg border p-10 text-center text-muted-foreground">{t('Loading templates…')}</div> : null}
+            {templatesQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-destructive">{t(templatesQuery.error.message)}</div> : null}
+            {!templatesQuery.isLoading && templates.length === 0 ? <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">{t('No ticket templates are available yet.')}</div> : null}
 
             <div className="grid gap-4 lg:grid-cols-2">{templates.map((template) => {
                 const assigned = template.usage.departments.length + template.usage.categories.length;
+                const text = localizedTemplateText(template, t);
                 const canHardDelete = !template.isSystemDefault && assigned === 0 && template.usage.historicalTickets === 0;
                 return (
                     <Card key={template.id} className={template.isSystemDefault ? 'border-primary/40 shadow-sm' : 'shadow-sm'}>
@@ -97,23 +100,23 @@ export default function AdminTemplatesPage() {
                             <div className="flex items-start justify-between gap-4">
                                 <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <h2 className="font-semibold">{template.name}</h2>
-                                        {template.isSystemDefault ? <Badge className="gap-1"><ShieldCheck className="h-3.5 w-3.5" /> Protected default</Badge> : null}
+                                        <h2 className="font-semibold">{text.name}</h2>
+                                        {template.isSystemDefault ? <Badge className="gap-1"><ShieldCheck className="h-3.5 w-3.5" /> {t('Protected default')}</Badge> : null}
                                         <Badge variant={template.archivedAt ? 'inactive' : 'active'}>{activationLabel(language, 'template', !template.archivedAt)}</Badge>
                                     </div>
-                                    <p className="mt-1 text-sm text-muted-foreground">{template.description || 'No description'}</p>
+                                    <p className="mt-1 text-sm text-muted-foreground">{text.description || t('No description')}</p>
                                 </div>
                                 <Badge variant="outline">v{template.version}</Badge>
                             </div>
-                            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4"><div><p className="text-xs text-muted-foreground">Fields</p><p className="font-medium">{template.fields.length}</p></div><div><p className="text-xs text-muted-foreground">Departments</p><p className="font-medium">{template.usage.departments.length}</p></div><div><p className="text-xs text-muted-foreground">Overrides</p><p className="font-medium">{template.usage.categories.length}</p></div><div><p className="text-xs text-muted-foreground">Historical tickets</p><p className="font-medium">{template.usage.historicalTickets}</p></div></div>
-                            {assigned > 0 ? <div className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground"><p className="font-medium text-foreground">Assignments</p>{template.usage.departments.length ? <p>Departments: {template.usage.departments.map((item) => item.name).join(', ')}</p> : null}{template.usage.categories.length ? <p>Category overrides: {template.usage.categories.map((item) => `${item.queue.name} / ${item.name}`).join(', ')}</p> : null}</div> : null}
-                            <p className="text-xs text-muted-foreground">Updated {new Date(template.updatedAt).toLocaleString()}</p>
+                            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4"><div><p className="text-xs text-muted-foreground">{t('Fields')}</p><p className="font-medium">{template.fields.length}</p></div><div><p className="text-xs text-muted-foreground">{t('Departments')}</p><p className="font-medium">{template.usage.departments.length}</p></div><div><p className="text-xs text-muted-foreground">{t('Overrides')}</p><p className="font-medium">{template.usage.categories.length}</p></div><div><p className="text-xs text-muted-foreground">{t('Historical tickets')}</p><p className="font-medium">{template.usage.historicalTickets}</p></div></div>
+                            {assigned > 0 ? <div className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground"><p className="font-medium text-foreground">{t('Assignments')}</p>{template.usage.departments.length ? <p>{t('Departments: {names}', { names: template.usage.departments.map((item) => item.name).join(', ') })}</p> : null}{template.usage.categories.length ? <p>{t('Category overrides: {names}', { names: template.usage.categories.map((item) => `${item.queue.name} / ${item.name}`).join(', ') })}</p> : null}</div> : null}
+                            <p className="text-xs text-muted-foreground">{t('Updated {date}', { date: formatDateTime(template.updatedAt, language) })}</p>
                             <div className="flex flex-wrap gap-2">
-                                <Button size="sm" variant="outline" onClick={() => setEditing(template)}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Button>
-                                <Button size="sm" variant="outline" onClick={() => createTemplate.mutate({ sourceTemplateId: template.id, name: `${template.name} Copy`, description: template.description })}><Copy className="mr-1 h-3.5 w-3.5" /> Duplicate</Button>
-                                {!template.isSystemDefault && !template.archivedAt ? <Button size="sm" variant="outline" onClick={() => lifecycle.mutate({ template, action: 'archive' })}><Archive className="mr-1 h-3.5 w-3.5" /> Archive</Button> : null}
-                                {template.archivedAt ? <Button size="sm" variant="outline" onClick={() => lifecycle.mutate({ template, action: 'restore' })}><RotateCcw className="mr-1 h-3.5 w-3.5" /> Restore</Button> : null}
-                                {canHardDelete ? <ConfirmDestructiveAction title="Delete template?" description={<>The unused template <strong>{template.name}</strong> will be permanently deleted.</>} pending={lifecycle.isPending} onConfirm={() => lifecycle.mutate({ template, action: 'delete' })} trigger={<Button size="sm" variant="destructive"><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete</Button>} /> : null}
+                                <Button size="sm" variant="outline" onClick={() => setEditing(template)}><Pencil className="mr-1 h-3.5 w-3.5" /> {t('Edit')}</Button>
+                                <Button size="sm" variant="outline" onClick={() => createTemplate.mutate({ sourceTemplateId: template.id, name: t('{name} (copy)', { name: text.name }), description: text.description })}><Copy className="mr-1 h-3.5 w-3.5" /> {t('Duplicate')}</Button>
+                                {!template.isSystemDefault && !template.archivedAt ? <Button size="sm" variant="outline" onClick={() => lifecycle.mutate({ template, action: 'archive' })}><Archive className="mr-1 h-3.5 w-3.5" /> {t('Archive')}</Button> : null}
+                                {template.archivedAt ? <Button size="sm" variant="outline" onClick={() => lifecycle.mutate({ template, action: 'restore' })}><RotateCcw className="mr-1 h-3.5 w-3.5" /> {t('Restore')}</Button> : null}
+                                {canHardDelete ? <ConfirmDestructiveAction title={t('Delete template?')} description={<>{t('The unused template')} <strong>{text.name}</strong> {t('will be permanently deleted.')}</>} pending={lifecycle.isPending} onConfirm={() => lifecycle.mutate({ template, action: 'delete' })} trigger={<Button size="sm" variant="destructive"><Trash2 className="mr-1 h-3.5 w-3.5" /> {t('Delete')}</Button>} /> : null}
                             </div>
                         </CardContent>
                     </Card>
@@ -121,7 +124,7 @@ export default function AdminTemplatesPage() {
             })}</div>
 
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-                <DialogContent><DialogHeader><DialogTitle>Create Ticket Template</DialogTitle></DialogHeader><div className="space-y-4"><div className="space-y-2"><Label>Name</Label><Input value={name} onChange={(event) => setName(event.target.value)} autoFocus /></div><div className="space-y-2"><Label>Description</Label><Textarea value={description} onChange={(event) => setDescription(event.target.value)} /></div><p className="text-sm text-muted-foreground">The new template will clone the current protected system default and can then be customized.</p></div><DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button><Button disabled={!name.trim() || createTemplate.isPending} onClick={() => createTemplate.mutate({ name, description: description || null })}>Create and edit</Button></DialogFooter></DialogContent>
+                <DialogContent><DialogHeader><DialogTitle>{t('Create Ticket Template')}</DialogTitle></DialogHeader><div className="space-y-4"><div className="space-y-2"><Label>{t('Name')}</Label><Input value={name} onChange={(event) => setName(event.target.value)} autoFocus /></div><div className="space-y-2"><Label>{t('Description')}</Label><Textarea value={description} onChange={(event) => setDescription(event.target.value)} /></div><p className="text-sm text-muted-foreground">{t('The new template will clone the current protected system default and can then be customized.')}</p></div><DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>{t('Cancel')}</Button><Button disabled={!name.trim() || createTemplate.isPending} onClick={() => createTemplate.mutate({ name, description: description || null })}>{t('Create and edit')}</Button></DialogFooter></DialogContent>
             </Dialog>
             <TemplateEditor template={editing} open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(null); }} onSaved={() => void refresh()} />
         </div>

@@ -15,6 +15,8 @@ import { DynamicTicketForm } from '@/components/ticket-form/dynamic-ticket-form'
 import { HelpSuggestionsPanel } from '@/components/help/help-suggestions-panel';
 import { useLanguage } from '@/components/providers/language-provider';
 import { createBrowserUuid } from '@/lib/browser-uuid';
+import { localizedFieldText, localizedTemplateText } from '@/lib/ticket-form/built-in-text';
+import type { FieldIssue } from '@/lib/ticket-form/validation';
 import { missingRequiredTicketFields, ticketFormSubmissionValues } from '@/lib/ticket-form/client-submission';
 import type { Role } from '@prisma/client';
 import type { TicketFormFieldDefinition, TicketFormTemplateDefinition, TemplateResolutionSource } from '@/lib/ticket-form/types';
@@ -150,7 +152,7 @@ export default function NewTicketPage() {
         const resolved = templateQuery.data;
         if (!resolved) return next;
         for (const field of missingRequiredTicketFields(resolved.fields, values, resolved.role)) {
-            next[field.fieldKey] = t('{field} is required', { field: field.label });
+            next[field.fieldKey] = t('{field} is required', { field: localizedFieldText(field, t).label });
         }
         return next;
     }, [t, templateQuery.data, values]);
@@ -183,8 +185,8 @@ export default function NewTicketPage() {
             });
             const payload = await response.json();
             if (!response.ok) {
-                const error = new Error(payload.error || 'Failed to create ticket') as Error & { details?: Record<string, string> };
-                if (payload.details && typeof payload.details === 'object') error.details = payload.details;
+                const error = new Error(payload.error || 'Failed to create ticket') as Error & { issues?: Record<string, FieldIssue> };
+                if (payload.issues && typeof payload.issues === 'object') error.issues = payload.issues;
                 throw error;
             }
             return payload;
@@ -195,9 +197,15 @@ export default function NewTicketPage() {
             toast({ title: t('Ticket created'), description: t('{key} was submitted successfully.', { key: ticket.key }) });
             router.push(`/tickets/${ticket.id}`);
         },
-        onError: (error: Error & { details?: Record<string, string> }) => {
-            if (error.details) setErrors(error.details);
-            toast({ title: t('Ticket could not be created'), description: error.message, variant: 'destructive' });
+        onError: (error: Error & { issues?: Record<string, FieldIssue> }) => {
+            if (error.issues) {
+                const labels = new Map((templateQuery.data?.fields ?? []).map((field) => [field.fieldKey, localizedFieldText(field, t).label]));
+                setErrors(Object.fromEntries(Object.entries(error.issues).map(([key, issue]) => [
+                    key,
+                    t(issue.message, { ...issue.values, ...(labels.has(key) ? { field: labels.get(key)! } : {}) }),
+                ])));
+            }
+            toast({ title: t('Ticket could not be created'), description: t(error.message), variant: 'destructive' });
         },
     });
 
@@ -215,7 +223,7 @@ export default function NewTicketPage() {
             </div>
 
             {departmentsQuery.isError || categoriesQuery.isError ? <div role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">{t('Routing options could not be loaded')} <Button variant="outline" onClick={() => { void departmentsQuery.refetch(); if (queueId) void categoriesQuery.refetch(); }}>{t('Retry')}</Button></div> : null}
-            {routingMessage ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{routingMessage}</div> : null}
+            {routingMessage ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{t(routingMessage)}</div> : null}
             <Card className="border shadow-sm">
                 <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Route className="h-5 w-5 text-primary" />{t('1. Route the request')}</CardTitle></CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -235,10 +243,10 @@ export default function NewTicketPage() {
 
             {routeComplete ? (
                 <Card className="border shadow-sm">
-                    <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle className="flex items-center gap-2 text-lg"><Sparkles className="h-5 w-5 text-primary" />{t('2. Complete the form')}</CardTitle>{templateQuery.data ? <Badge variant="outline" className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />{templateQuery.data.template.name} · {t(templateQuery.data.source === 'category' ? 'Category override' : templateQuery.data.source === 'department' ? 'Department default' : 'System default')}</Badge> : null}</div></CardHeader>
+                    <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle className="flex items-center gap-2 text-lg"><Sparkles className="h-5 w-5 text-primary" />{t('2. Complete the form')}</CardTitle>{templateQuery.data ? <Badge variant="outline" className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />{localizedTemplateText(templateQuery.data.template, t).name} · {t(templateQuery.data.source === 'category' ? 'Category override' : templateQuery.data.source === 'department' ? 'Department default' : 'System default')}</Badge> : null}</div></CardHeader>
                     <CardContent className="space-y-6">
                         {templateQuery.isLoading ? <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />{t('Loading ticket form…')}</div> : null}
-                        {templateQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{templateQuery.error.message}</div> : null}
+                        {templateQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{t(templateQuery.error.message)}</div> : null}
                         {templateQuery.data ? <DynamicTicketForm fields={templateQuery.data.fields} values={values} role={templateQuery.data.role} errors={errors} tags={tagsQuery.data ?? []} disabled={createTicket.isPending} onUploadingChange={setFilesUploading} onChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setErrors((current) => { const next = { ...current }; delete next[key]; return next; }); }} /> : null}
                         <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:justify-end"><Button asChild variant="outline"><Link href="/tickets">{t('Cancel')}</Link></Button><Button onClick={submit} disabled={!templateQuery.data || createTicket.isPending || filesUploading}>{createTicket.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{t('Submit Ticket')}</Button></div>
                     </CardContent>

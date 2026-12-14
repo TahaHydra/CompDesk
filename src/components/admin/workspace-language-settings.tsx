@@ -48,7 +48,7 @@ export function WorkspaceLanguageSettings() {
             });
             router.refresh();
         },
-        onError: (error: Error) => toast({ title: t('Could not save the workspace language'), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Could not save the workspace language'), description: t(error.message), variant: 'destructive' }),
     });
 
     if (isLoading || !data || !selected) {

@@ -7,6 +7,8 @@ import type { Session } from 'next-auth';
 import type { LucideIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { localizedBrandingText } from '@/lib/branding-schema';
+import { formatRole } from '@/lib/ticket-display';
 import { notificationText } from '@/lib/notification-text';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -240,11 +242,13 @@ export default function AppShell({
                 )}
             >
                 {/* Logo */}
-                <Link href="/" className="flex h-16 items-center gap-3 border-b px-4 transition-colors hover:bg-accent/50">
-                    <BrandLogo compact={collapsed} className="h-9 w-9 shrink-0 rounded-xl shadow-md shadow-primary/25" />
-                    <div className={cn('min-w-0', collapsed && 'lg:hidden')}>
+                <Link href="/" className={cn('flex h-16 items-center gap-3 border-b px-4 transition-colors hover:bg-accent/50', collapsed && 'lg:justify-center')}>
+                    {branding.showNavigationLogo !== false ? <BrandLogo compact={collapsed} decorative className="h-9 w-9 shrink-0 rounded-xl shadow-md shadow-primary/25" /> : collapsed ? (
+                        <span className="hidden font-display text-lg font-bold text-primary lg:inline" aria-hidden="true">{branding.shortApplicationName.charAt(0)}</span>
+                    ) : null}
+                    <div className={cn('min-w-0', collapsed && 'lg:sr-only')}>
                         <h1 className="truncate font-display text-lg font-bold leading-tight gradient-text">{branding.shortApplicationName}</h1>
-                        <p className="-mt-0.5 truncate text-[10px] uppercase tracking-widest text-muted-foreground">{branding.subtitle}</p>
+                        <p className="-mt-0.5 truncate text-[10px] uppercase tracking-widest text-muted-foreground">{localizedBrandingText('subtitle', branding.subtitle, t)}</p>
                     </div>
                 </Link>
 
@@ -297,7 +301,7 @@ export default function AppShell({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
-                            aria-label={collapsed ? 'GitHub — github.com/TahaHydra/CompDesk' : undefined}
+                            aria-label={collapsed ? t('GitHub — github.com/TahaHydra/CompDesk') : undefined}
                         >
                             <Github className="h-3 w-3 shrink-0" aria-hidden="true" />
                             {!collapsed && <span>GitHub</span>}
@@ -382,7 +386,7 @@ export default function AppShell({
                                     ) : (
                                         <div className="divide-y">
                                             {notifications.items.map((n: any) => {
-                                                const { title, detail } = notificationText(n, t);
+                                                const { title, detail } = notificationText(n, t, language);
                                                 return (
                                                     <Link
                                                         key={n.id}
@@ -421,7 +425,7 @@ export default function AppShell({
                                     </Avatar>
                                     <div className="hidden text-left sm:block">
                                         <p className="max-w-[140px] truncate text-sm font-medium leading-tight">{session?.user?.name}</p>
-                                        <p className="text-xs text-muted-foreground">{userRole.replace('_', ' ')}</p>
+                                        <p className="text-xs text-muted-foreground">{formatRole(userRole, language)}</p>
                                     </div>
                                 </Button>
                             </DropdownMenuTrigger>

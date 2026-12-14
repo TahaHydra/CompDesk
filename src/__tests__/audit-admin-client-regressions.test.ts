@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { pureModules } from './helpers/pure-modules';
 import * as i18n from '@/lib/i18n';
 
 function harness(file: string, values: any[] = [], initialUrl = '', deferTimers = false) {
@@ -30,6 +31,7 @@ function harness(file: string, values: any[] = [], initialUrl = '', deferTimers 
         '@/components/providers/branding-provider': { useBranding: () => ({ shortApplicationName: 'CompDesk' }) },
         '@/components/help/markdown-article': { extractHelpHeadings: () => [], MarkdownArticle: 'MarkdownArticle' },
         '@/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
+        ...pureModules,
         '@/lib/i18n': i18n,
         '@/lib/help-center': { HELP_ICON_KEYS: [], helpContentLanguages: () => ['en'], localizedHelpTitle: () => 'Help' },
     };

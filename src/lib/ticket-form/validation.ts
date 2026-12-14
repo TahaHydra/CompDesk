@@ -1,4 +1,5 @@
 import { BuiltInTicketField, FormFieldType, Role } from '@prisma/client';
+import { translate } from '@/lib/i18n';
 import { sanitizeHtml } from '@/lib/utils';
 import { isFieldConditionVisible } from '@/lib/ticket-form/conditions';
 import type {
@@ -12,10 +13,22 @@ import type {
 const PRIORITIES = new Set(['LOW', 'NORMAL', 'HIGH', 'URGENT']);
 const SEVERITIES = new Set(['S1', 'S2', 'S3', 'S4']);
 
+/** A message template and its values, so the interface can show it in the reader's language. */
+export interface FieldIssue {
+    message: string;
+    values?: Record<string, string | number>;
+}
+
 export class TicketFormValidationError extends Error {
-    constructor(public errors: Record<string, string>) {
+    /** Finished English sentences, part of the external API. */
+    public errors: Record<string, string>;
+    public issues: Record<string, FieldIssue>;
+
+    constructor(issues: Record<string, FieldIssue | string>) {
         super('Ticket form validation failed');
         this.name = 'TicketFormValidationError';
+        this.issues = Object.fromEntries(Object.entries(issues).map(([key, issue]) => [key, typeof issue === 'string' ? { message: issue } : issue]));
+        this.errors = Object.fromEntries(Object.entries(this.issues).map(([key, issue]) => [key, translate('en', issue.message, issue.values)]));
     }
 }
 
@@ -45,30 +58,30 @@ function parseUploadedFiles(value: unknown): UploadedFieldFile[] | null {
     return files;
 }
 
-function validateText(field: TicketFormFieldDefinition, value: unknown, errors: Record<string, string>): string | null {
+function validateText(field: TicketFormFieldDefinition, value: unknown, errors: Record<string, FieldIssue>): string | null {
     if (typeof value !== 'string') {
-        errors[field.fieldKey] = `${field.label} must be text`;
+        errors[field.fieldKey] = { message: '{field} must be text', values: { field: field.label } };
         return null;
     }
     const cleaned = sanitizeHtml(value.trim());
     const min = field.validationRules?.minLength;
     const max = field.validationRules?.maxLength;
     if (min !== undefined && cleaned.length < min) {
-        errors[field.fieldKey] = `${field.label} must be at least ${min} characters`;
+        errors[field.fieldKey] = { message: '{field} must be at least {min} characters', values: { field: field.label, min } };
         return null;
     }
     if (max !== undefined && cleaned.length > max) {
-        errors[field.fieldKey] = `${field.label} must be at most ${max} characters`;
+        errors[field.fieldKey] = { message: '{field} must be at most {max} characters', values: { field: field.label, max } };
         return null;
     }
     if (field.validationRules?.regex) {
         try {
             if (!new RegExp(field.validationRules.regex).test(cleaned)) {
-                errors[field.fieldKey] = `${field.label} format is invalid`;
+                errors[field.fieldKey] = { message: '{field} format is invalid', values: { field: field.label } };
                 return null;
             }
         } catch {
-            errors[field.fieldKey] = `${field.label} has an invalid configured pattern`;
+            errors[field.fieldKey] = { message: '{field} has an invalid configured pattern', values: { field: field.label } };
             return null;
         }
     }
@@ -78,48 +91,48 @@ function validateText(field: TicketFormFieldDefinition, value: unknown, errors: 
 function validateFieldValue(
     field: TicketFormFieldDefinition,
     value: unknown,
-    errors: Record<string, string>
+    errors: Record<string, FieldIssue>
 ): unknown {
     if (field.type === FormFieldType.TEXT || field.type === FormFieldType.TEXTAREA) {
         return validateText(field, value, errors);
     }
     if (field.type === FormFieldType.DROPDOWN) {
         if (typeof value !== 'string') {
-            errors[field.fieldKey] = `${field.label} must be a single selection`;
+            errors[field.fieldKey] = { message: '{field} must be a single selection', values: { field: field.label } };
             return undefined;
         }
         if (field.options.length > 0 && !field.options.includes(value)) {
-            errors[field.fieldKey] = `${field.label} has an invalid option`;
+            errors[field.fieldKey] = { message: '{field} has an invalid option', values: { field: field.label } };
             return undefined;
         }
         return value;
     }
     if (field.type === FormFieldType.MULTISELECT) {
         if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
-            errors[field.fieldKey] = `${field.label} must be a list of selections`;
+            errors[field.fieldKey] = { message: '{field} must be a list of selections', values: { field: field.label } };
             return undefined;
         }
         const selected = [...new Set(value.map((item) => item.trim()).filter(Boolean))];
         if (field.builtIn !== BuiltInTicketField.TAGS && field.options.length > 0 && selected.some((item) => !field.options.includes(item))) {
-            errors[field.fieldKey] = `${field.label} contains an invalid option`;
+            errors[field.fieldKey] = { message: '{field} contains an invalid option', values: { field: field.label } };
             return undefined;
         }
         return selected;
     }
     if (field.type === FormFieldType.CHECKBOX) {
         if (typeof value !== 'boolean') {
-            errors[field.fieldKey] = `${field.label} must be true or false`;
+            errors[field.fieldKey] = { message: '{field} must be true or false', values: { field: field.label } };
             return undefined;
         }
         if (field.required && !value) {
-            errors[field.fieldKey] = `${field.label} must be checked`;
+            errors[field.fieldKey] = { message: '{field} must be checked', values: { field: field.label } };
             return undefined;
         }
         return value;
     }
     if (field.type === FormFieldType.DATE) {
         if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || (Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value)) {
-            errors[field.fieldKey] = `${field.label} must be a valid date`;
+            errors[field.fieldKey] = { message: '{field} must be a valid date', values: { field: field.label } };
             return undefined;
         }
         return value;
@@ -127,17 +140,17 @@ function validateFieldValue(
     if (field.type === FormFieldType.FILE) {
         const files = parseUploadedFiles(value);
         if (!files) {
-            errors[field.fieldKey] = `${field.label} contains invalid file references`;
+            errors[field.fieldKey] = { message: '{field} contains invalid file references', values: { field: field.label } };
             return undefined;
         }
         const allowedTypes = field.validationRules?.allowedFileTypes ?? [];
         if (allowedTypes.length > 0 && files.some((file) => !allowedTypes.includes(file.mimetype))) {
-            errors[field.fieldKey] = `${field.label} contains a file type that is not allowed`;
+            errors[field.fieldKey] = { message: '{field} contains a file type that is not allowed', values: { field: field.label } };
             return undefined;
         }
         return files;
     }
-    errors[field.fieldKey] = `${field.label} has an unsupported field type`;
+    errors[field.fieldKey] = { message: '{field} has an unsupported field type', values: { field: field.label } };
     return undefined;
 }
 
@@ -145,15 +158,15 @@ export function validateTicketFormSubmission(
     resolved: ResolvedTicketForm,
     inputValues: Record<string, unknown>
 ): ValidatedTicketSubmission {
-    const errors: Record<string, string> = {};
+    const errors: Record<string, FieldIssue> = {};
     const knownFields = new Map(resolved.allFields.map((field) => [field.fieldKey, field]));
     const visibleFields = new Map(resolved.fields.map((field) => [field.fieldKey, field]));
 
     for (const key of Object.keys(inputValues)) {
         const known = knownFields.get(key);
-        if (!known) errors[key] = 'Unknown field';
-        else if (!visibleFields.has(key) || !known.editableBy.includes(resolved.role)) errors[key] = 'This field is not editable for your role';
-        else if (!isFieldConditionVisible(known.conditionalRules, inputValues)) errors[key] = 'A hidden conditional field cannot be submitted';
+        if (!known) errors[key] = { message: 'Unknown field' };
+        else if (!visibleFields.has(key) || !known.editableBy.includes(resolved.role)) errors[key] = { message: 'This field is not editable for your role' };
+        else if (!isFieldConditionVisible(known.conditionalRules, inputValues)) errors[key] = { message: 'A hidden conditional field cannot be submitted' };
     }
 
     const sanitized: Record<string, unknown> = {};
@@ -163,7 +176,7 @@ export function validateTicketFormSubmission(
         const supplied = inputValues[field.fieldKey];
         const value = empty(supplied) ? field.defaultValue : supplied;
         if (empty(value)) {
-            if (field.required) errors[field.fieldKey] = `${field.label} is required`;
+            if (field.required) errors[field.fieldKey] = { message: '{field} is required', values: { field: field.label } };
             continue;
         }
         const validated = validateFieldValue(field, value, errors);

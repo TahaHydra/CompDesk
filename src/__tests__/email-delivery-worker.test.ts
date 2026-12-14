@@ -182,7 +182,7 @@ it('restores the full escalation wording from the timeline level and reason', as
         'This ticket has been escalated to you (Level 2). Reason: Customer outage',
         'This ticket has been escalated to you (Level 3). Reason: No reason provided',
     ]);
-    expect(mockUpdatedEmail).toHaveBeenCalledWith({}, 'TCK-1', 'Demo ticket', 'Ticket Escalated', expect.any(String));
+    expect(mockUpdatedEmail).toHaveBeenCalledWith({}, 'TCK-1', 'Demo ticket', 'Ticket Escalated', expect.any(String), 'en');
 });
 
 it('runs retention cleanup after a processing failure and logs only sanitized identifiers', async () => {

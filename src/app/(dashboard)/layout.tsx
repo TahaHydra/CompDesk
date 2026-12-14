@@ -5,6 +5,8 @@ import { normalizeLanguage } from '@/lib/i18n';
 import AppShell from '@/components/layout/app-shell';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { LanguageProvider } from '@/components/providers/language-provider';
+import { LevelColorsProvider } from '@/components/providers/level-colors-provider';
+import { LEVEL_COLORS_SETTING, parseLevelColors } from '@/lib/ticket-levels';
 import { APP_VERSION } from '@/lib/version';
 
 export default async function DashboardLayout({
@@ -18,16 +20,18 @@ export default async function DashboardLayout({
         redirect('/auth/signin');
     }
 
-    const preference = await prisma.user.findUnique({
-        where: { id: session.user.id },
-        select: { preferredLanguage: true },
-    });
+    const [preference, levelColors] = await Promise.all([
+        prisma.user.findUnique({ where: { id: session.user.id }, select: { preferredLanguage: true } }),
+        prisma.appSetting.findUnique({ where: { key: LEVEL_COLORS_SETTING }, select: { value: true } }),
+    ]);
     const initialLanguage = normalizeLanguage(preference?.preferredLanguage);
 
     return (
         <AuthProvider session={session}>
             <LanguageProvider initialLanguage={initialLanguage}>
-                <AppShell initialSession={session} version={APP_VERSION}>{children}</AppShell>
+                <LevelColorsProvider initialColors={parseLevelColors(levelColors?.value)}>
+                    <AppShell initialSession={session} version={APP_VERSION}>{children}</AppShell>
+                </LevelColorsProvider>
             </LanguageProvider>
         </AuthProvider>
     );

@@ -24,7 +24,9 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { formatTicketValue, getPriorityBadgeClass, getStatusBadgeClass } from '@/lib/ticket-display';
+import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
+import { ticketHistoryText } from '@/lib/ticket-history';
+import { PRIORITIES } from '@/lib/ticket-levels';
 import { TicketReminders } from '@/components/tickets/ticket-reminders';
 import { TagChip } from '@/components/tags/tag-chip';
 import { TagPicker, type TagPickerOption } from '@/components/tags/tag-picker';
@@ -45,26 +47,6 @@ function formatFileSize(bytes: number) {
 
 const CONVERSATION_EVENT_TYPES = ['COMMENT', 'INTERNAL_NOTE'];
 const STATUS_OPTIONS = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT', 'RESOLVED', 'CLOSED'];
-const PRIORITY_OPTIONS = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
-
-function StatusBadge({ value }: { value: string }) {
-    const { t } = useLanguage();
-    return (
-        <Badge className={cn('text-xs', getStatusBadgeClass(value))}>
-            {t(formatTicketValue(value))}
-        </Badge>
-    );
-}
-
-function PriorityBadge({ value }: { value: string | null | undefined }) {
-    const { t } = useLanguage();
-    if (!value) return null;
-    return (
-        <Badge variant="outline" className={cn('text-xs', getPriorityBadgeClass(value))}>
-            {t(formatTicketValue(value))}
-        </Badge>
-    );
-}
 
 function RenderDescription({ text }: { text: string }) {
     const { t } = useLanguage();
@@ -174,7 +156,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             toast({ title: t('Ticket updated') });
         },
         onError: (e: Error) => {
-            toast({ title: t('Error'), description: e.message, variant: 'destructive' });
+            toast({ title: t('Error'), description: t(e.message), variant: 'destructive' });
         },
     });
 
@@ -203,7 +185,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             toast({ title: t(payload.alreadyAssigned ? 'Already assigned' : operation === 'remove' || operation === 'unclaim' ? 'Assignee removed' : 'Assignee added') });
         },
-        onError: (error: Error) => toast({ title: t('Assignment failed'), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Assignment failed'), description: t(error.message), variant: 'destructive' }),
         onSettled: () => { assignmentRequestLock.current = false; },
     });
     const runAssignment = (operation: 'add' | 'remove' | 'claim' | 'unclaim', userId?: string) => {
@@ -229,7 +211,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
             toast({ title: t(isInternal ? 'Internal note added' : 'Comment added') });
         },
-        onError: (error: Error) => toast({ title: t('Reply could not be sent'), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Reply could not be sent'), description: t(error.message), variant: 'destructive' }),
     });
 
     const editComment = useMutation({
@@ -252,7 +234,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             toast({ title: t('Timeline entry updated') });
         },
         onError: (e: Error) => {
-            toast({ title: t('Error'), description: e.message, variant: 'destructive' });
+            toast({ title: t('Error'), description: t(e.message), variant: 'destructive' });
         },
     });
 
@@ -272,7 +254,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             toast({ title: t('Timeline entry removed from conversation') });
         },
         onError: (e: Error) => {
-            toast({ title: t('Error'), description: e.message, variant: 'destructive' });
+            toast({ title: t('Error'), description: t(e.message), variant: 'destructive' });
         },
     });
 
@@ -290,7 +272,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             router.push('/tickets');
         },
         onError: (e: Error) => {
-            toast({ title: t('Error'), description: e.message, variant: 'destructive' });
+            toast({ title: t('Error'), description: t(e.message), variant: 'destructive' });
         },
     });
 
@@ -307,9 +289,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         onSuccess: (data) => {
             setEscalateOpen(false); setEscalateReason(''); setEscalateToId('');
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-            toast({ title: `Ticket escalated to level ${data.escalationLevel}` });
+            toast({ title: t('Ticket escalated to level {level}', { level: data.escalationLevel }) });
         },
-        onError: (e: Error) => toast({ title: t('Escalation failed'), description: e.message, variant: 'destructive' }),
+        onError: (e: Error) => toast({ title: t('Escalation failed'), description: t(e.message), variant: 'destructive' }),
     });
 
     // File upload to existing ticket
@@ -324,7 +306,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
             toast({ title: t('File uploaded') });
         } catch (err: any) {
-            toast({ title: t('Upload failed'), description: err.message, variant: 'destructive' });
+            toast({ title: t('Upload failed'), description: t(err.message), variant: 'destructive' });
         }
     }, [id, isInternal, queryClient, toast, t]);
 
@@ -531,7 +513,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             </div>
                         </div>
                     ) : (
-                        event.content && <RenderDescription text={event.content} />
+                        event.content && <RenderDescription text={ticketHistoryText(event, language, t)} />
                     )}
                 </div>
             </div>
@@ -549,6 +531,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             <span className="font-mono text-sm text-muted-foreground">{ticket.key}</span>
                             <StatusBadge value={ticket.status} />
                             {ticket.priority ? <PriorityBadge value={ticket.priority} /> : null}
+                            {ticket.severity ? <SeverityBadge value={ticket.severity} /> : null}
                             {ticket.escalationLevel > 0 && (
                                 <Badge variant="destructive" className="gap-1"><ArrowUpCircle className="h-3 w-3" /> {t("Escalated L")}{ticket.escalationLevel}</Badge>
                             )}
@@ -884,7 +867,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                             <PriorityBadge value={ticket.priority} />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            {PRIORITY_OPTIONS.map((p) => (
+                                            {PRIORITIES.map((p) => (
                                                 <SelectItem key={p} value={p}>
                                                     <PriorityBadge value={p} />
                                                 </SelectItem>

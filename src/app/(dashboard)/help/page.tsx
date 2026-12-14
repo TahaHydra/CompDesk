@@ -57,11 +57,11 @@ export default function HelpCenterPage() {
     const articles = articlesQuery.data ?? [];
 
     const readError = collectionsQuery.error || articlesQuery.error;
-    if (readError && !collectionsQuery.data && !articlesQuery.data) return <div role="alert" className="rounded-lg border p-6">{readError instanceof Error ? readError.message : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div>;
+    if (readError && !collectionsQuery.data && !articlesQuery.data) return <div role="alert" className="rounded-lg border p-6">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div>;
 
     return (
         <div className="mx-auto max-w-6xl space-y-10 pb-10">
-            {readError ? <div role="alert" className="rounded-lg border p-4">{readError instanceof Error ? readError.message : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div> : null}
+            {readError ? <div role="alert" className="rounded-lg border p-4">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div> : null}
             <section className="rounded-2xl border bg-card px-5 py-10 text-center shadow-sm sm:px-10 sm:py-14">
                 <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border bg-muted/40">
                     <BookOpen className="h-5 w-5 text-primary" />

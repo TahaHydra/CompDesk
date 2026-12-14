@@ -14,7 +14,11 @@ import { useToast } from '@/components/ui/use-toast';
 import { DynamicTicketForm } from '@/components/ticket-form/dynamic-ticket-form';
 import { copyTemplateFieldForEditing, createBlankTemplateField } from '@/lib/ticket-form/client-field-draft';
 import type { ConditionalOperator, TicketFormFieldDefinition, TicketFormTemplateDefinition } from '@/lib/ticket-form/types';
+import { BUILT_IN_FIELD_TEXT, localizedFieldText, localizedTemplateText, usesShippedLabel } from '@/lib/ticket-form/built-in-text';
+import { PRIORITIES, SEVERITIES } from '@/lib/ticket-levels';
+import { formatFieldOption, formatRole } from '@/lib/ticket-display';
 import type { BuiltInTicketField, FormFieldType, Role } from '@prisma/client';
+import { useLanguage } from '@/components/providers/language-provider';
 
 const FIELD_TYPES: Array<{ value: FormFieldType; label: string }> = [
     { value: 'TEXT', label: 'Single-line text' }, { value: 'TEXTAREA', label: 'Multiline text' },
@@ -22,16 +26,14 @@ const FIELD_TYPES: Array<{ value: FormFieldType; label: string }> = [
     { value: 'CHECKBOX', label: 'Checkbox' }, { value: 'DATE', label: 'Date' }, { value: 'FILE', label: 'File' },
 ];
 const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'];
-const BUILT_INS: Array<{ value: BuiltInTicketField; key: string; label: string; type: FormFieldType }> = [
-    { value: 'TITLE', key: 'title', label: 'Title', type: 'TEXT' },
-    { value: 'DESCRIPTION', key: 'description', label: 'Description', type: 'TEXTAREA' },
-    { value: 'PRIORITY', key: 'priority', label: 'Priority', type: 'DROPDOWN' },
-    { value: 'SEVERITY', key: 'severity', label: 'Severity', type: 'DROPDOWN' },
-    { value: 'ATTACHMENTS', key: 'attachments', label: 'Attachments', type: 'FILE' },
-    { value: 'TAGS', key: 'tags', label: 'Tags', type: 'MULTISELECT' },
+const BUILT_INS: Array<{ value: BuiltInTicketField; key: string; type: FormFieldType; options?: readonly string[] }> = [
+    { value: 'TITLE', key: 'title', type: 'TEXT' },
+    { value: 'DESCRIPTION', key: 'description', type: 'TEXTAREA' },
+    { value: 'PRIORITY', key: 'priority', type: 'DROPDOWN', options: PRIORITIES },
+    { value: 'SEVERITY', key: 'severity', type: 'DROPDOWN', options: SEVERITIES },
+    { value: 'ATTACHMENTS', key: 'attachments', type: 'FILE' },
+    { value: 'TAGS', key: 'tags', type: 'MULTISELECT' },
 ];
-
-function roleButton(role: Role) { return role.replace('_', ' '); }
 
 export function TemplateEditor({
     template,
@@ -44,6 +46,7 @@ export function TemplateEditor({
     onOpenChange: (open: boolean) => void;
     onSaved: () => void;
 }) {
+    const { t, language } = useLanguage();
     const { toast } = useToast();
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
@@ -57,14 +60,18 @@ export function TemplateEditor({
 
     useEffect(() => {
         if (!template) return;
-        setName(template.name);
-        setDescription(template.description ?? '');
+        const text = localizedTemplateText(template, t);
+        setName(text.name);
+        setDescription(text.description ?? '');
         setFields(template.fields.map((field) => ({ ...field, visibleTo: [...field.visibleTo], editableBy: [...field.editableBy] })));
         setPreviewValues({});
+        // Reloading the draft when only the language changes would discard unsaved edits.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [template]);
 
     const previewFields = useMemo(() => fields.filter((field) => field.isActive && field.visibleTo.includes(previewRole)), [fields, previewRole]);
     const availableDependencies = draft ? fields.filter((field) => field.id !== draft.id) : [];
+    const draftLevels = BUILT_INS.find((item) => item.value === draft?.builtIn)?.options;
     const updateDraft = (update: (current: TicketFormFieldDefinition) => TicketFormFieldDefinition) => {
         setDraft((current) => current ? update(current) : null);
     };
@@ -86,8 +93,14 @@ export function TemplateEditor({
         }
         const builtIn = BUILT_INS.find((candidate) => candidate.value === value);
         if (!builtIn) return;
-        const options = builtIn.value === 'PRIORITY' ? ['LOW', 'NORMAL', 'HIGH', 'URGENT'] : builtIn.value === 'SEVERITY' ? ['S1', 'S2', 'S3', 'S4'] : [];
-        updateDraft((current) => ({ ...current, builtIn: builtIn.value, fieldKey: builtIn.key, label: builtIn.label, type: builtIn.type, options }));
+        updateDraft((current) => ({ ...current, builtIn: builtIn.value, fieldKey: builtIn.key, label: BUILT_IN_FIELD_TEXT[builtIn.value].label, type: builtIn.type, options: [...(builtIn.options ?? [])] }));
+    };
+    // Built-in levels keep their stored values and order; only which ones are offered can change.
+    const toggleLevel = (levels: readonly string[], level: string) => {
+        updateDraft((current) => {
+            const selected = levels.filter((item) => item === level ? !current.options.includes(item) : current.options.includes(item));
+            return selected.length ? { ...current, options: selected } : current;
+        });
     };
     const toggleRole = (property: 'visibleTo' | 'editableBy', role: Role) => {
         updateDraft((current) => {
@@ -103,11 +116,11 @@ export function TemplateEditor({
     const commitField = () => {
         if (!draft) return;
         if (!draft.label.trim() || !/^[a-z_][a-z0-9_]*$/.test(draft.fieldKey)) {
-            toast({ title: 'Enter a valid label and snake_case field key', variant: 'destructive' });
+            toast({ title: t('Enter a valid label and snake_case field key'), variant: 'destructive' });
             return;
         }
         if (fields.some((field) => field.id !== editingId && field.fieldKey === draft.fieldKey)) {
-            toast({ title: 'Field keys must be unique', variant: 'destructive' });
+            toast({ title: t('Field keys must be unique'), variant: 'destructive' });
             return;
         }
         const committed = {
@@ -134,18 +147,22 @@ export function TemplateEditor({
     const save = async () => {
         if (!template || !name.trim() || fields.length === 0) return;
         setSaving(true);
+        // Untouched system text is saved back in its stored form, not in the administrator's language.
+        const shown = localizedTemplateText(template, t);
+        const storedName = name === shown.name ? template.name : name;
+        const storedDescription = description === (shown.description ?? '') ? template.description : description || null;
         try {
             const response = await fetch(`/api/ticket-form-templates/${template.id}`, {
                 method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name, description: description || null, fields }),
+                body: JSON.stringify({ name: storedName, description: storedDescription, fields }),
             });
             const payload = await response.json();
             if (!response.ok) throw new Error(payload.error || 'Failed to save template');
-            toast({ title: 'Template saved', description: `Version ${payload.version}` });
+            toast({ title: t('Template saved'), description: t('Version {version}', { version: payload.version }) });
             onSaved();
             onOpenChange(false);
         } catch (error) {
-            toast({ title: 'Template could not be saved', description: error instanceof Error ? error.message : 'Unknown error', variant: 'destructive' });
+            toast({ title: t('Template could not be saved'), description: error instanceof Error ? t(error.message) : t('Unknown error'), variant: 'destructive' });
         } finally { setSaving(false); }
     };
 
@@ -153,54 +170,57 @@ export function TemplateEditor({
         <>
             <Dialog open={open} onOpenChange={onOpenChange}>
                 <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
-                    <DialogHeader><DialogTitle>Edit Ticket Template</DialogTitle></DialogHeader>
+                    <DialogHeader><DialogTitle>{t('Edit Ticket Template')}</DialogTitle></DialogHeader>
                     {template ? <div className="space-y-6">
                         <div className="grid gap-4 sm:grid-cols-2">
-                            <div className="space-y-2"><Label htmlFor="template-name">Name</Label><Input id="template-name" value={name} onChange={(event) => setName(event.target.value)} /></div>
-                            <div className="space-y-2"><Label htmlFor="template-description">Description</Label><Input id="template-description" value={description} onChange={(event) => setDescription(event.target.value)} /></div>
+                            <div className="space-y-2"><Label htmlFor="template-name">{t('Name')}</Label><Input id="template-name" value={name} onChange={(event) => setName(event.target.value)} /></div>
+                            <div className="space-y-2"><Label htmlFor="template-description">{t('Description')}</Label><Input id="template-description" value={description} onChange={(event) => setDescription(event.target.value)} /></div>
                         </div>
                         <div className="space-y-3">
-                            <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">Form Fields</h3><p className="text-sm text-muted-foreground">Routing controls are resolved before these fields and cannot be removed.</p></div><Button type="button" size="sm" onClick={openNewField}><Plus className="mr-1 h-4 w-4" /> Add field</Button></div>
-                            <div className="space-y-2">{fields.map((field, index) => (
-                                <div key={field.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-                                    <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{field.label}</span><Badge variant="secondary">{field.type}</Badge>{field.builtIn ? <Badge variant="outline">Built-in</Badge> : null}{field.required ? <Badge variant="outline">Required</Badge> : null}{!field.isActive ? <Badge variant="inactive">Hidden</Badge> : null}</div><p className="mt-1 text-xs text-muted-foreground">{field.fieldKey} · {field.width}/12 columns · {field.visibleTo.map(roleButton).join(', ')}</p></div>
-                                    <Button type="button" variant="ghost" size="icon" aria-label={`Move ${field.label} up`} disabled={index === 0} onClick={() => moveField(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
-                                    <Button type="button" variant="ghost" size="icon" aria-label={`Move ${field.label} down`} disabled={index === fields.length - 1} onClick={() => moveField(index, 1)}><ArrowDown className="h-4 w-4" /></Button>
-                                    <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${field.label}`} onClick={() => openEditField(field)}><Pencil className="h-4 w-4" /></Button>
-                                    <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${field.label}`} className="text-destructive" onClick={() => setFields((current) => current.filter((item) => item.id !== field.id))}><Trash2 className="h-4 w-4" /></Button>
-                                </div>
-                            ))}</div>
+                            <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">{t('Form Fields')}</h3><p className="text-sm text-muted-foreground">{t('Routing controls are resolved before these fields and cannot be removed.')}</p></div><Button type="button" size="sm" onClick={openNewField}><Plus className="mr-1 h-4 w-4" /> {t('Add field')}</Button></div>
+                            <div className="space-y-2">{fields.map((field, index) => {
+                                const { label } = localizedFieldText(field, t);
+                                const type = FIELD_TYPES.find((item) => item.value === field.type);
+                                return <div key={field.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+                                    <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{label}</span><Badge variant="secondary">{type ? t(type.label) : field.type}</Badge>{field.builtIn ? <Badge variant="outline">{t('Built-in')}</Badge> : null}{field.required ? <Badge variant="outline">{t('Required')}</Badge> : null}{!field.isActive ? <Badge variant="inactive">{t('Hidden')}</Badge> : null}</div><p className="mt-1 text-xs text-muted-foreground">{field.fieldKey} · {t('{count}/12 columns', { count: field.width })} · {field.visibleTo.map((role) => formatRole(role, language)).join(', ')}</p></div>
+                                    <Button type="button" variant="ghost" size="icon" aria-label={t('Move {name} up', { name: label })} disabled={index === 0} onClick={() => moveField(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
+                                    <Button type="button" variant="ghost" size="icon" aria-label={t('Move {name} down', { name: label })} disabled={index === fields.length - 1} onClick={() => moveField(index, 1)}><ArrowDown className="h-4 w-4" /></Button>
+                                    <Button type="button" variant="ghost" size="icon" aria-label={t('Edit {name}', { name: label })} onClick={() => openEditField(field)}><Pencil className="h-4 w-4" /></Button>
+                                    <Button type="button" variant="ghost" size="icon" aria-label={t('Remove {name}', { name: label })} className="text-destructive" onClick={() => setFields((current) => current.filter((item) => item.id !== field.id))}><Trash2 className="h-4 w-4" /></Button>
+                                </div>;
+                            })}</div>
                         </div>
                         <div className="space-y-3 rounded-lg border p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="flex items-center gap-2 font-semibold"><Eye className="h-4 w-4" /> Preview</h3><div className="flex flex-wrap gap-1">{ROLES.map((role) => <Button key={role} type="button" size="sm" variant={previewRole === role ? 'default' : 'outline'} onClick={() => { setPreviewRole(role); setPreviewValues({}); }}>{roleButton(role)}</Button>)}</div></div>
+                            <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="flex items-center gap-2 font-semibold"><Eye className="h-4 w-4" /> {t('Preview')}</h3><div className="flex flex-wrap gap-1">{ROLES.map((role) => <Button key={role} type="button" size="sm" variant={previewRole === role ? 'default' : 'outline'} onClick={() => { setPreviewRole(role); setPreviewValues({}); }}>{formatRole(role, language)}</Button>)}</div></div>
                             <DynamicTicketForm fields={previewFields} values={previewValues} role={previewRole} allowUploads={false} onChange={(key, value) => setPreviewValues((current) => ({ ...current, [key]: value }))} />
                         </div>
                     </div> : null}
-                    <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={() => void save()} disabled={saving || !name.trim() || fields.length === 0}><Save className="mr-1 h-4 w-4" /> {saving ? 'Saving…' : 'Save template'}</Button></DialogFooter>
+                    <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>{t('Cancel')}</Button><Button onClick={() => void save()} disabled={saving || !name.trim() || fields.length === 0}><Save className="mr-1 h-4 w-4" /> {saving ? t('Saving…') : t('Save template')}</Button></DialogFooter>
                 </DialogContent>
             </Dialog>
 
             {draft ? <Dialog open={fieldDialogOpen} onOpenChange={(nextOpen) => { setFieldDialogOpen(nextOpen); if (!nextOpen) setDraft(null); }}>
                 <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-                    <DialogHeader><DialogTitle>{editingId ? 'Edit form field' : 'Add form field'}</DialogTitle></DialogHeader>
+                    <DialogHeader><DialogTitle>{editingId ? t('Edit form field') : t('Add form field')}</DialogTitle></DialogHeader>
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-2"><Label>Field kind</Label><Select value={draft.builtIn ?? 'custom'} onValueChange={chooseBuiltIn}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="custom">Custom field</SelectItem>{BUILT_INS.filter((item) => !fields.some((field) => field.id !== editingId && field.builtIn === item.value)).map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>
-                        <div className="space-y-2"><Label>Type</Label><Select value={draft.type} disabled={Boolean(draft.builtIn)} onValueChange={(value) => updateDraft((current) => ({ ...current, type: value as FormFieldType }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{FIELD_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}</SelectContent></Select></div>
-                        <div className="space-y-2"><Label>Label</Label><Input value={draft.label} onChange={(event) => updateDraft((current) => ({ ...current, label: event.target.value, fieldKey: current.builtIn ? current.fieldKey : event.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^\d/, '_$&') }))} /></div>
-                        <div className="space-y-2"><Label>Stable key</Label><Input value={draft.fieldKey} disabled={Boolean(draft.builtIn)} onChange={(event) => updateDraft((current) => ({ ...current, fieldKey: event.target.value }))} /></div>
-                        <div className="space-y-2"><Label>Placeholder</Label><Input value={draft.placeholder ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, placeholder: event.target.value || null }))} /></div>
-                        <div className="space-y-2"><Label>Help text</Label><Input value={draft.helpText ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, helpText: event.target.value || null }))} /></div>
-                        <div className="space-y-2"><Label>Width</Label><Select value={String(draft.width)} onValueChange={(value) => updateDraft((current) => ({ ...current, width: Number(value) }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{[4,6,8,12].map((width) => <SelectItem key={width} value={String(width)}>{width}/12 columns</SelectItem>)}</SelectContent></Select></div>
-                        <div className="flex items-center justify-between rounded-md border p-3"><Label>Required</Label><Switch checked={draft.required} onCheckedChange={(required) => updateDraft((current) => ({ ...current, required }))} /></div>
-                        <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="field-active">Active / visible</Label><Switch id="field-active" variant="activation" checked={draft.isActive} onCheckedChange={(isActive) => updateDraft((current) => ({ ...current, isActive }))} /></div>
-                        {(draft.type === 'DROPDOWN' || draft.type === 'MULTISELECT') && draft.builtIn !== 'TAGS' ? <div className="space-y-2 sm:col-span-2"><Label>Options (one per line)</Label><Textarea value={draft.options.join('\n')} onChange={(event) => updateDraft((current) => ({ ...current, options: event.target.value.split('\n') }))} /></div> : null}
-                        <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3"><div className="space-y-2"><Label>Minimum length</Label><Input type="number" min="0" value={draft.validationRules?.minLength ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, minLength: event.target.value ? Number(event.target.value) : undefined } }))} /></div><div className="space-y-2"><Label>Maximum length</Label><Input type="number" min="1" value={draft.validationRules?.maxLength ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, maxLength: event.target.value ? Number(event.target.value) : undefined } }))} /></div><div className="space-y-2"><Label>Regular expression</Label><Input value={draft.validationRules?.regex ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, regex: event.target.value || undefined } }))} /></div></div>
-                        {draft.type === 'FILE' ? <div className="space-y-2 sm:col-span-2"><Label>Allowed MIME types (comma-separated)</Label><Input value={draft.validationRules?.allowedFileTypes?.join(',') ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, allowedFileTypes: event.target.value.split(',') } }))} /></div> : null}
-                        <div className="space-y-2 sm:col-span-2"><Label>Conditional visibility</Label><div className="grid gap-2 sm:grid-cols-3"><Select value={draft.conditionalRules?.fieldKey ?? 'none'} onValueChange={(value) => updateDraft((current) => ({ ...current, conditionalRules: value === 'none' ? null : { fieldKey: value, operator: 'equals', value: '' } }))}><SelectTrigger><SelectValue placeholder="Always visible" /></SelectTrigger><SelectContent><SelectItem value="none">Always visible</SelectItem>{availableDependencies.map((field) => <SelectItem key={field.fieldKey} value={field.fieldKey}>{field.label}</SelectItem>)}</SelectContent></Select>{draft.conditionalRules ? <><Select value={draft.conditionalRules.operator ?? 'equals'} onValueChange={(operator) => updateDraft((current) => ({ ...current, conditionalRules: current.conditionalRules ? { ...current.conditionalRules, operator: operator as ConditionalOperator } : null }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="equals">Equals</SelectItem><SelectItem value="notEquals">Does not equal</SelectItem><SelectItem value="contains">Contains</SelectItem><SelectItem value="truthy">Is truthy</SelectItem></SelectContent></Select><Input disabled={draft.conditionalRules.operator === 'truthy'} value={typeof draft.conditionalRules.value === 'string' ? draft.conditionalRules.value : ''} onChange={(event) => updateDraft((current) => ({ ...current, conditionalRules: current.conditionalRules ? { ...current.conditionalRules, value: event.target.value } : null }))} /></> : null}</div></div>
-                        <div className="space-y-2 sm:col-span-2"><Label>Visible to roles</Label><div className="flex flex-wrap gap-2">{ROLES.map((role) => <Button key={role} type="button" size="sm" variant={draft.visibleTo.includes(role) ? 'default' : 'outline'} onClick={() => toggleRole('visibleTo', role)}>{roleButton(role)}</Button>)}</div></div>
-                        <div className="space-y-2 sm:col-span-2"><Label>Editable by roles</Label><div className="flex flex-wrap gap-2">{ROLES.map((role) => <Button key={role} type="button" size="sm" variant={draft.editableBy.includes(role) ? 'default' : 'outline'} onClick={() => toggleRole('editableBy', role)}>{roleButton(role)}</Button>)}</div></div>
+                        <div className="space-y-2"><Label>{t('Field kind')}</Label><Select value={draft.builtIn ?? 'custom'} onValueChange={chooseBuiltIn}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="custom">{t('Custom field')}</SelectItem>{BUILT_INS.filter((item) => !fields.some((field) => field.id !== editingId && field.builtIn === item.value)).map((item) => <SelectItem key={item.value} value={item.value}>{t(BUILT_IN_FIELD_TEXT[item.value].label)}</SelectItem>)}</SelectContent></Select></div>
+                        <div className="space-y-2"><Label>{t('Type')}</Label><Select value={draft.type} disabled={Boolean(draft.builtIn)} onValueChange={(value) => updateDraft((current) => ({ ...current, type: value as FormFieldType }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{FIELD_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{t(type.label)}</SelectItem>)}</SelectContent></Select></div>
+                        <div className="space-y-2"><Label>{t('Label')}</Label><Input value={draft.label} onChange={(event) => updateDraft((current) => ({ ...current, label: event.target.value, fieldKey: current.builtIn ? current.fieldKey : event.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^\d/, '_$&') }))} />{usesShippedLabel(draft) ? <p className="text-xs text-muted-foreground">{t('Standard label, shown as “{label}” in your language. If you change it, everyone sees your wording.', { label: localizedFieldText(draft, t).label })}</p> : null}</div>
+                        <div className="space-y-2"><Label>{t('Stable key')}</Label><Input value={draft.fieldKey} disabled={Boolean(draft.builtIn)} onChange={(event) => updateDraft((current) => ({ ...current, fieldKey: event.target.value }))} /></div>
+                        <div className="space-y-2"><Label>{t('Placeholder')}</Label><Input value={draft.placeholder ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, placeholder: event.target.value || null }))} /></div>
+                        <div className="space-y-2"><Label>{t('Help text')}</Label><Input value={draft.helpText ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, helpText: event.target.value || null }))} /></div>
+                        <div className="space-y-2"><Label>{t('Width')}</Label><Select value={String(draft.width)} onValueChange={(value) => updateDraft((current) => ({ ...current, width: Number(value) }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{[4,6,8,12].map((width) => <SelectItem key={width} value={String(width)}>{t('{count}/12 columns', { count: width })}</SelectItem>)}</SelectContent></Select></div>
+                        <div className="flex items-center justify-between rounded-md border p-3"><Label>{t('Required')}</Label><Switch checked={draft.required} onCheckedChange={(required) => updateDraft((current) => ({ ...current, required }))} /></div>
+                        <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="field-active">{t('Active / visible')}</Label><Switch id="field-active" variant="activation" checked={draft.isActive} onCheckedChange={(isActive) => updateDraft((current) => ({ ...current, isActive }))} /></div>
+                        {draftLevels ? <div className="space-y-2 sm:col-span-2"><Label id="field-levels">{t('Offered options')}</Label><div role="group" aria-labelledby="field-levels" className="flex flex-wrap gap-2">{draftLevels.map((level) => <Button key={level} type="button" size="sm" variant={draft.options.includes(level) ? 'default' : 'outline'} aria-pressed={draft.options.includes(level)} onClick={() => toggleLevel(draftLevels, level)}>{formatFieldOption(draft, level, language)}</Button>)}</div></div> : null}
+                        {(draft.type === 'DROPDOWN' || draft.type === 'MULTISELECT') && !draft.builtIn ? <div className="space-y-2 sm:col-span-2"><Label>{t('Options (one per line)')}</Label><Textarea value={draft.options.join('\n')} onChange={(event) => updateDraft((current) => ({ ...current, options: event.target.value.split('\n') }))} /></div> : null}
+                        <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3"><div className="space-y-2"><Label>{t('Minimum length')}</Label><Input type="number" min="0" value={draft.validationRules?.minLength ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, minLength: event.target.value ? Number(event.target.value) : undefined } }))} /></div><div className="space-y-2"><Label>{t('Maximum length')}</Label><Input type="number" min="1" value={draft.validationRules?.maxLength ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, maxLength: event.target.value ? Number(event.target.value) : undefined } }))} /></div><div className="space-y-2"><Label>{t('Regular expression')}</Label><Input value={draft.validationRules?.regex ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, regex: event.target.value || undefined } }))} /></div></div>
+                        {draft.type === 'FILE' ? <div className="space-y-2 sm:col-span-2"><Label>{t('Allowed MIME types (comma-separated)')}</Label><Input value={draft.validationRules?.allowedFileTypes?.join(',') ?? ''} onChange={(event) => updateDraft((current) => ({ ...current, validationRules: { ...current.validationRules, allowedFileTypes: event.target.value.split(',') } }))} /></div> : null}
+                        <div className="space-y-2 sm:col-span-2"><Label>{t('Conditional visibility')}</Label><div className="grid gap-2 sm:grid-cols-3"><Select value={draft.conditionalRules?.fieldKey ?? 'none'} onValueChange={(value) => updateDraft((current) => ({ ...current, conditionalRules: value === 'none' ? null : { fieldKey: value, operator: 'equals', value: '' } }))}><SelectTrigger><SelectValue placeholder={t('Always visible')} /></SelectTrigger><SelectContent><SelectItem value="none">{t('Always visible')}</SelectItem>{availableDependencies.map((field) => <SelectItem key={field.fieldKey} value={field.fieldKey}>{localizedFieldText(field, t).label}</SelectItem>)}</SelectContent></Select>{draft.conditionalRules ? <><Select value={draft.conditionalRules.operator ?? 'equals'} onValueChange={(operator) => updateDraft((current) => ({ ...current, conditionalRules: current.conditionalRules ? { ...current.conditionalRules, operator: operator as ConditionalOperator } : null }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="equals">{t('Equals')}</SelectItem><SelectItem value="notEquals">{t('Does not equal')}</SelectItem><SelectItem value="contains">{t('Contains')}</SelectItem><SelectItem value="truthy">{t('Is truthy')}</SelectItem></SelectContent></Select><Input disabled={draft.conditionalRules.operator === 'truthy'} value={typeof draft.conditionalRules.value === 'string' ? draft.conditionalRules.value : ''} onChange={(event) => updateDraft((current) => ({ ...current, conditionalRules: current.conditionalRules ? { ...current.conditionalRules, value: event.target.value } : null }))} /></> : null}</div></div>
+                        <div className="space-y-2 sm:col-span-2"><Label>{t('Visible to roles')}</Label><div className="flex flex-wrap gap-2">{ROLES.map((role) => <Button key={role} type="button" size="sm" variant={draft.visibleTo.includes(role) ? 'default' : 'outline'} onClick={() => toggleRole('visibleTo', role)}>{formatRole(role, language)}</Button>)}</div></div>
+                        <div className="space-y-2 sm:col-span-2"><Label>{t('Editable by roles')}</Label><div className="flex flex-wrap gap-2">{ROLES.map((role) => <Button key={role} type="button" size="sm" variant={draft.editableBy.includes(role) ? 'default' : 'outline'} onClick={() => toggleRole('editableBy', role)}>{formatRole(role, language)}</Button>)}</div></div>
                     </div>
-                    <DialogFooter><Button variant="outline" onClick={() => { setFieldDialogOpen(false); setDraft(null); }}>Cancel</Button><Button onClick={commitField}>{editingId ? 'Apply changes' : 'Add field'}</Button></DialogFooter>
+                    <DialogFooter><Button variant="outline" onClick={() => { setFieldDialogOpen(false); setDraft(null); }}>{t('Cancel')}</Button><Button onClick={commitField}>{editingId ? t('Apply changes') : t('Add field')}</Button></DialogFooter>
                 </DialogContent>
             </Dialog> : null}
         </>

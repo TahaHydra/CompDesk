@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -13,7 +12,11 @@ import { PageHeader } from '@/components/layout/page-header';
 import { Inbox, Search, AlertTriangle, SlidersHorizontal, X } from 'lucide-react';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
+import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { useLanguage } from '@/components/providers/language-provider';
+import { formatDate } from '@/lib/dates';
+import { formatTicketValue } from '@/lib/ticket-display';
+import { PRIORITIES } from '@/lib/ticket-levels';
 
 const DEFAULT_LIMIT = 20;
 const PAGE_LIMITS = [10, 20, 50] as const;
@@ -21,7 +24,7 @@ const PAGE_SIZE_KEY = 'compdesk-queue-page-size';
 
 export default function QueueInboxPage() {
     const router = useRouter();
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const searchParams = useSearchParams();
 
     const [queueId, setQueueId] = useState(searchParams.get('queueId') ?? 'all');
@@ -119,7 +122,7 @@ export default function QueueInboxPage() {
     if ((queuesError && !queues) || (ticketsError && !data)) {
         const message = queuesError instanceof Error
             ? queuesError.message
-            : ticketsError instanceof Error ? ticketsError.message : 'The Department Inbox could not be loaded.';
+            : ticketsError instanceof Error ? t(ticketsError.message) : 'The Department Inbox could not be loaded.';
         return (
             <div className="flex min-h-[45vh] flex-col items-center justify-center text-center">
                 <AlertTriangle className="h-10 w-10 text-destructive" />
@@ -188,10 +191,7 @@ export default function QueueInboxPage() {
                             <SelectTrigger className="w-36 h-9"><SelectValue placeholder={t("Priority")} /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">{t("All Priority")}</SelectItem>
-                                <SelectItem value="LOW">{t("Low")}</SelectItem>
-                                <SelectItem value="NORMAL">{t("Normal")}</SelectItem>
-                                <SelectItem value="HIGH">{t("High")}</SelectItem>
-                                <SelectItem value="URGENT">{t("Urgent")}</SelectItem>
+                                {PRIORITIES.map((value) => <SelectItem key={value} value={value}>{formatTicketValue(value, language)}</SelectItem>)}
                             </SelectContent>
                         </Select>
 
@@ -268,17 +268,13 @@ export default function QueueInboxPage() {
                                                 <AssigneeSummary assignees={ticket.assignees} ticketId={ticket.id} className="text-sm" />
                                             </td>
                                             <td className="px-4 py-3">
-                                                <Badge className={`status-${ticket.status.toLowerCase()} text-xs`}>
-                                                    {t(ticket.status.replace(/_/g, ' '))}
-                                                </Badge>
+                                                <StatusBadge value={ticket.status} />
                                             </td>
                                             <td className="px-4 py-3 hidden sm:table-cell">
-                                                {ticket.priority ? <Badge variant="outline" className={`priority-${ticket.priority.toLowerCase()} text-xs`}>
-                                                    {t(ticket.priority)}
-                                                </Badge> : null}
+                                                <div className="flex flex-wrap gap-1"><PriorityBadge value={ticket.priority} /><SeverityBadge value={ticket.severity} /></div>
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap hidden xl:table-cell">
-                                                {new Date(ticket.createdAt).toLocaleDateString()}
+                                                {formatDate(ticket.createdAt, language)}
                                             </td>
                                         </tr>
                                     ))}

@@ -93,7 +93,7 @@ async function prepareUploadedFiles(
 ): Promise<PreparedAttachment[]> {
     const limits = attachmentLimits();
     if (files.length > limits.maxFilesPerTicket) {
-        throw new TicketFormValidationError({ attachments: `A ticket may contain at most ${limits.maxFilesPerTicket} attachments` });
+        throw new TicketFormValidationError({ attachments: { message: 'A ticket may contain at most {count} attachments', values: { count: limits.maxFilesPerTicket } } });
     }
     const prepared: PreparedAttachment[] = [];
     let totalBytes = 0;
@@ -105,18 +105,18 @@ async function prepareUploadedFiles(
             throw new TicketFormValidationError({ attachments: 'An uploaded file reference is invalid or expired' });
         }
         if (!isAttachmentDownloadable(temporary.scanStatus)) {
-            throw new TicketFormValidationError({ attachments: `Uploaded file ${temporary.filename} did not pass malware scanning` });
+            throw new TicketFormValidationError({ attachments: { message: 'Uploaded file {name} did not pass malware scanning', values: { name: temporary.filename } } });
         }
         const [info, buffer] = await Promise.all([
             stat(source.absolutePath).catch(() => null),
             readFile(source.absolutePath).catch(() => null),
         ]);
         if (!info?.isFile() || !buffer || info.size !== temporary.size) {
-            throw new TicketFormValidationError({ attachments: `Uploaded file ${temporary.filename} is missing or invalid` });
+            throw new TicketFormValidationError({ attachments: { message: 'Uploaded file {name} is missing or invalid', values: { name: temporary.filename } } });
         }
         const checksum = createHash('sha256').update(buffer).digest('hex');
         if (checksum !== temporary.sha256) {
-            throw new TicketFormValidationError({ attachments: `Uploaded file ${temporary.filename} failed its integrity check` });
+            throw new TicketFormValidationError({ attachments: { message: 'Uploaded file {name} failed its integrity check', values: { name: temporary.filename } } });
         }
         totalBytes += temporary.size;
         if (totalBytes > limits.maxBytesPerTicket) {

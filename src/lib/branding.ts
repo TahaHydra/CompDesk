@@ -3,6 +3,7 @@ import { assertProposedAuthentication, getEffectiveLoginPolicy, getSsoState, isE
 import { DEFAULT_SSO_PROVIDER, SSO_LOGIN_SETTING_KEY, targetProviderId, type RuntimeSsoProviderId, type SsoProviderOption } from '@/lib/sso-presets';
 import {
     brandingConfigSchema,
+    SHIPPED_BRANDING_TEXT,
     type BrandingAssetField,
     type BrandingConfig,
 } from '@/lib/branding-schema';
@@ -31,7 +32,7 @@ export const BRANDING_ASSET_FIELDS: readonly BrandingAssetField[] = [
 export const DEFAULT_BRANDING: BrandingConfig = {
     applicationName: 'CompDesk',
     shortApplicationName: 'CompDesk',
-    subtitle: 'Helpdesk',
+    subtitle: SHIPPED_BRANDING_TEXT.subtitle,
     description: 'CompDesk is a lightweight, privacy-first, self-hosted ticketing and help desk platform built by xHydra.',
     mainLogoUrl: '',
     compactLogoUrl: '',
@@ -40,8 +41,8 @@ export const DEFAULT_BRANDING: BrandingConfig = {
     faviconUrl: '',
     primaryColor: '#4f46e5',
     accentColor: '#8b5cf6',
-    loginHeading: 'Welcome to CompDesk',
-    loginDescription: 'Sign in to access your helpdesk portal.',
+    loginHeading: SHIPPED_BRANDING_TEXT.loginHeading,
+    loginDescription: SHIPPED_BRANDING_TEXT.loginDescription,
     loginBackgroundImageUrl: '',
     supportEmail: '',
     footerText: '',
@@ -49,6 +50,7 @@ export const DEFAULT_BRANDING: BrandingConfig = {
     demoAccountInfo: '',
     showLocalLogin: true,
     showMicrosoftLogin: true,
+    showNavigationLogo: true,
     microsoftButtonText: 'Sign in with Microsoft',
 };
 

@@ -36,6 +36,7 @@
     "docker:reset": "node scripts/docker-reset.mjs",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
+    "i18n:check": "node scripts/i18n-check.mjs",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",

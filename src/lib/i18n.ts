@@ -1,3 +1,5 @@
+import { frenchGeneratedMessages, frenchMessages } from '@/lib/i18n-french-messages';
+
 export const SUPPORTED_LANGUAGES = ['en', 'fr'] as const;
 export type AppLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
@@ -965,7 +967,28 @@ const french: Record<string, string> = {
     'Your own account was left enabled.': 'Votre propre compte reste activé.',
     '{count} department': '{count} département',
     'Please wait…': 'Veuillez patienter…',
+    ...frenchMessages,
 };
+
+/** Every French entry, for the coverage test. */
+export const FRENCH_DICTIONARY: Readonly<Record<string, string>> = { ...french, ...frenchGeneratedMessages };
+
+let generatedPatterns: Array<{ pattern: RegExp; names: string[]; french: string }> | undefined;
+
+/** Translates a sentence the server already completed with values, such as "Image must be between 1 byte and 5 MB". */
+function translateGenerated(sentence: string): string | null {
+    generatedPatterns ??= Object.entries(frenchGeneratedMessages).map(([english, text]) => {
+        const names = [...english.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+        const source = english.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([\\s\\S]+?)');
+        return { pattern: new RegExp(`^${source}$`), names, french: text };
+    });
+    for (const { pattern, names, french: text } of generatedPatterns) {
+        const match = pattern.exec(sentence);
+        if (!match) continue;
+        return names.reduce((result, name, index) => result.replaceAll(`{${name}}`, () => french[match[index + 1]] ?? match[index + 1]), text);
+    }
+    return null;
+}
 
 export function normalizeLanguage(value: unknown): AppLanguage {
     return value === 'fr' ? 'fr' : 'en';
@@ -984,9 +1007,9 @@ export function translate(
     key: string,
     values: Record<string, string | number> = {}
 ): string {
-    const template = language === 'fr' ? (french[key] ?? key) : key;
+    const template = language === 'fr' ? (french[key] ?? translateGenerated(key) ?? key) : key;
     return Object.entries(values).reduce(
-        (result, [name, value]) => result.replaceAll(`{${name}}`, String(value)),
+        (result, [name, value]) => result.replaceAll(`{${name}}`, () => String(value)),
         template
     );
 }

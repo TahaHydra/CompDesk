@@ -15,7 +15,8 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { submitCredentialsOnce } from '@/lib/signin-submission';
 import { getSignInErrorMessage, startSsoSignIn } from '@/lib/sso-signin';
-import { SSO_PRESETS } from '@/lib/sso-presets';
+import { isDefaultSsoButtonText, SSO_PRESETS } from '@/lib/sso-presets';
+import { localizedBrandingText } from '@/lib/branding-schema';
 import { SsoProviderLogo } from '@/components/sso-provider-logo';
 import { useLanguage } from '@/components/providers/language-provider';
 
@@ -36,6 +37,8 @@ function SignInForm() {
     useEffect(() => setInteractive(true), []);
     const ssoVisible = branding.showMicrosoftLogin && branding.ssoLoginConfigured;
     const ssoLabel = SSO_PRESETS[branding.ssoProvider].label;
+    // The default button text names the provider in English; custom text is shown as written.
+    const ssoButtonText = isDefaultSsoButtonText(branding.microsoftButtonText) ? t('Sign in with {provider}', { provider: ssoLabel }) : branding.microsoftButtonText;
     const showDivider = ssoVisible && branding.showLocalLogin;
 
     const handleSso = async (providerId: string = branding.ssoProviderId) => {
@@ -85,8 +88,8 @@ function SignInForm() {
                 <div className="mb-4 flex justify-center">
                     <BrandLogo className="h-16 w-16 rounded-2xl shadow-lg shadow-primary/30" />
                 </div>
-                <CardTitle className="text-3xl font-bold gradient-text">{branding.loginHeading}</CardTitle>
-                <CardDescription className="mt-2 whitespace-pre-line text-base">{branding.loginDescription}</CardDescription>
+                <CardTitle className="text-3xl font-bold gradient-text">{localizedBrandingText('loginHeading', branding.loginHeading, t)}</CardTitle>
+                <CardDescription className="mt-2 whitespace-pre-line text-base">{localizedBrandingText('loginDescription', branding.loginDescription, t)}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 pt-4">
                 {(authError || localError) ? (
@@ -101,7 +104,7 @@ function SignInForm() {
                         className="h-12 w-full gap-3 text-base shadow-lg shadow-primary/25"
                     >
                         <SsoMark provider={branding.ssoProvider} />
-                        {branding.microsoftButtonText}
+                        {ssoButtonText}
                         <ArrowRight className="ml-auto h-4 w-4" />
                     </Button>
                 ) : null}
@@ -122,7 +125,7 @@ function SignInForm() {
                     <div className="space-y-2">
                         <Button type="button" disabled className="h-12 w-full gap-3 text-base">
                             <SsoMark provider={branding.ssoProvider} />
-                            {branding.microsoftButtonText}
+                            {ssoButtonText}
                         </Button>
                         <p className="text-center text-xs text-muted-foreground">
                             {t('{provider} sign-in is enabled but unavailable until the administrator completes the single sign-on configuration and restarts the application.', { provider: ssoLabel })}

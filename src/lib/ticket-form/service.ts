@@ -19,44 +19,45 @@ import type {
 } from '@/lib/ticket-form/types';
 import type { z } from 'zod';
 import type { templateFieldInputSchema, updateTemplateSchema } from '@/lib/ticket-form/schemas';
+import { BUILT_IN_FIELD_TEXT } from '@/lib/ticket-form/built-in-text';
 
 export const SYSTEM_DEFAULT_TEMPLATE_ID = '00000000-0000-0000-0000-000000000001';
 const ALL_ROLES = Object.values(Role);
 
 export const SYSTEM_DEFAULT_FIELD_INPUTS: Array<z.infer<typeof templateFieldInputSchema> & { id: string }> = [
     {
-        id: '00000000-0000-0000-0001-000000000001', fieldKey: 'title', label: 'Title', type: FormFieldType.TEXT,
-        builtIn: BuiltInTicketField.TITLE, placeholder: 'Brief summary of your request', helpText: null,
+        id: '00000000-0000-0000-0001-000000000001', fieldKey: 'title', ...BUILT_IN_FIELD_TEXT.TITLE, type: FormFieldType.TEXT,
+        builtIn: BuiltInTicketField.TITLE,
         required: true, defaultValue: null, options: [], validationRules: { minLength: 3, maxLength: 200 },
         conditionalRules: null, visibleTo: ALL_ROLES, editableBy: ALL_ROLES, sortOrder: 10, width: 12, isActive: true,
     },
     {
-        id: '00000000-0000-0000-0001-000000000002', fieldKey: 'description', label: 'Description', type: FormFieldType.TEXTAREA,
-        builtIn: BuiltInTicketField.DESCRIPTION, placeholder: 'Provide as much detail as possible', helpText: null,
+        id: '00000000-0000-0000-0001-000000000002', fieldKey: 'description', ...BUILT_IN_FIELD_TEXT.DESCRIPTION, type: FormFieldType.TEXTAREA,
+        builtIn: BuiltInTicketField.DESCRIPTION,
         required: false, defaultValue: null, options: [], validationRules: { maxLength: 10000 },
         conditionalRules: null, visibleTo: ALL_ROLES, editableBy: ALL_ROLES, sortOrder: 20, width: 12, isActive: true,
     },
     {
-        id: '00000000-0000-0000-0001-000000000003', fieldKey: 'priority', label: 'Priority', type: FormFieldType.DROPDOWN,
-        builtIn: BuiltInTicketField.PRIORITY, placeholder: null, helpText: null, required: true, defaultValue: 'NORMAL',
+        id: '00000000-0000-0000-0001-000000000003', fieldKey: 'priority', ...BUILT_IN_FIELD_TEXT.PRIORITY, type: FormFieldType.DROPDOWN,
+        builtIn: BuiltInTicketField.PRIORITY, required: true, defaultValue: 'NORMAL',
         options: ['LOW', 'NORMAL', 'HIGH', 'URGENT'], validationRules: null, conditionalRules: null,
         visibleTo: ALL_ROLES, editableBy: ALL_ROLES, sortOrder: 30, width: 6, isActive: true,
     },
     {
-        id: '00000000-0000-0000-0001-000000000004', fieldKey: 'severity', label: 'Severity', type: FormFieldType.DROPDOWN,
-        builtIn: BuiltInTicketField.SEVERITY, placeholder: null, helpText: null, required: false, defaultValue: null,
+        id: '00000000-0000-0000-0001-000000000004', fieldKey: 'severity', ...BUILT_IN_FIELD_TEXT.SEVERITY, type: FormFieldType.DROPDOWN,
+        builtIn: BuiltInTicketField.SEVERITY, required: false, defaultValue: null,
         options: ['S1', 'S2', 'S3', 'S4'], validationRules: null, conditionalRules: null,
         visibleTo: [Role.AGENT, Role.ADMIN, Role.SUPER_ADMIN], editableBy: [Role.AGENT, Role.ADMIN, Role.SUPER_ADMIN], sortOrder: 40, width: 6, isActive: true,
     },
     {
-        id: '00000000-0000-0000-0001-000000000005', fieldKey: 'attachments', label: 'Attachments', type: FormFieldType.FILE,
-        builtIn: BuiltInTicketField.ATTACHMENTS, placeholder: null, helpText: 'Up to five files, 10 MB each.', required: false,
+        id: '00000000-0000-0000-0001-000000000005', fieldKey: 'attachments', ...BUILT_IN_FIELD_TEXT.ATTACHMENTS, type: FormFieldType.FILE,
+        builtIn: BuiltInTicketField.ATTACHMENTS, required: false,
         defaultValue: null, options: [], validationRules: null, conditionalRules: null,
         visibleTo: ALL_ROLES, editableBy: ALL_ROLES, sortOrder: 50, width: 12, isActive: true,
     },
     {
-        id: '00000000-0000-0000-0001-000000000006', fieldKey: 'tags', label: 'Tags', type: FormFieldType.MULTISELECT,
-        builtIn: BuiltInTicketField.TAGS, placeholder: null, helpText: null, required: false, defaultValue: null,
+        id: '00000000-0000-0000-0001-000000000006', fieldKey: 'tags', ...BUILT_IN_FIELD_TEXT.TAGS, type: FormFieldType.MULTISELECT,
+        builtIn: BuiltInTicketField.TAGS, required: false, defaultValue: null,
         options: [], validationRules: null, conditionalRules: null,
         visibleTo: ALL_ROLES, editableBy: ALL_ROLES, sortOrder: 60, width: 12, isActive: true,
     },

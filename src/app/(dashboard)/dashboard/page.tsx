@@ -15,12 +15,12 @@ import {
     Ticket,
     TrendingUp,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/layout/page-header';
 import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
+import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
 import type { DashboardLink } from '@/lib/dashboard-links';
@@ -31,6 +31,7 @@ interface RecentTicket {
     title: string;
     status: string;
     priority: string | null;
+    severity?: string | null;
     createdAt: string;
     slaBreached?: boolean;
     requester?: { id: string; name: string } | null;
@@ -58,7 +59,7 @@ export default function DashboardPage() {
         },
     });
 
-    if (error && !data) return <div role="alert" className="rounded-lg border p-6">{error instanceof Error ? error.message : t('Request failed')}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div>;
+    if (error && !data) return <div role="alert" className="rounded-lg border p-6">{error instanceof Error ? t(error.message) : t('Request failed')}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div>;
 
     const stats = data?.stats ?? { total: 0, open: 0, pending: 0, resolved: 0, urgent: 0, escalated: 0 };
     const recentTickets = data?.recentTickets ?? [];
@@ -66,17 +67,17 @@ export default function DashboardPage() {
     const ticketView = data?.ticketView ?? 'my';
     const ticketHref = (filters = '') => `/tickets?view=${ticketView}${filters}`;
     const statCards = [
-        { label: 'Total Tickets', value: stats.total, icon: Ticket, className: 'text-primary', href: ticketHref() },
-        { label: 'Open', value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW,OPEN') },
-        { label: 'Pending', value: stats.pending, icon: Clock, className: 'text-amber-700 dark:text-amber-300', href: ticketHref('&status=pending') },
-        { label: 'Resolved', value: stats.resolved, icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-300', href: ticketHref('&status=RESOLVED,CLOSED') },
-        { label: 'Urgent', value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', href: ticketHref('&priority=URGENT&status=NEW,OPEN,PENDING_USER,PENDING_AGENT') },
+        { label: t('Total Tickets'), value: stats.total, icon: Ticket, className: 'text-primary', href: ticketHref() },
+        { label: t('Open'), value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW,OPEN') },
+        { label: t('Pending'), value: stats.pending, icon: Clock, className: 'text-amber-700 dark:text-amber-300', href: ticketHref('&status=pending') },
+        { label: t('Resolved'), value: stats.resolved, icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-300', href: ticketHref('&status=RESOLVED,CLOSED') },
+        { label: t('Urgent'), value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', href: ticketHref('&priority=URGENT&status=NEW,OPEN,PENDING_USER,PENDING_AGENT') },
     ];
     const dateFormatter = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', { dateStyle: 'short' });
 
     return (
         <div className="space-y-8">
-            {error ? <div role="alert" className="rounded-lg border p-4">{error instanceof Error ? error.message : t('Request failed')}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div> : null}
+            {error ? <div role="alert" className="rounded-lg border p-4">{error instanceof Error ? t(error.message) : t('Request failed')}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div> : null}
             <PageHeader eyebrow={t('Overview')} title={t('Dashboard')} description={t('A snapshot of activity across {name}', { name: branding.shortApplicationName })}>
                 <Button asChild><Link href="/tickets/new"><Plus className="mr-2 h-4 w-4" />{t('New Ticket')}</Link></Button>
             </PageHeader>
@@ -134,8 +135,8 @@ export default function DashboardPage() {
                                             <td className="max-w-[200px] px-4 py-3 font-medium"><Link href={`/tickets/${ticket.id}`} className="block truncate rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{ticket.title}</Link></td>
                                             <td className="hidden px-4 py-3 text-muted-foreground md:table-cell"><PersonName person={ticket.requester} ticketId={ticket.id} /></td>
                                             <td className="hidden px-4 py-3 lg:table-cell"><AssigneeSummary assignees={(ticket.assignments ?? []).map((assignment) => assignment.user)} ticketId={ticket.id} /></td>
-                                            <td className="px-4 py-3"><Badge className={`status-${ticket.status.toLowerCase()} text-xs`}>{ticket.status.replaceAll('_', ' ')}</Badge></td>
-                                            <td className="hidden px-4 py-3 sm:table-cell">{ticket.priority ? <Badge variant="outline" className={`priority-${ticket.priority.toLowerCase()} text-xs`}>{ticket.priority}</Badge> : null}</td>
+                                            <td className="px-4 py-3"><StatusBadge value={ticket.status} /></td>
+                                            <td className="hidden px-4 py-3 sm:table-cell"><div className="flex flex-wrap gap-1"><PriorityBadge value={ticket.priority} /><SeverityBadge value={ticket.severity} /></div></td>
                                             <td className="hidden whitespace-nowrap px-4 py-3 text-xs text-muted-foreground lg:table-cell">{dateFormatter.format(new Date(ticket.createdAt))}</td>
                                         </tr>
                                     ))}

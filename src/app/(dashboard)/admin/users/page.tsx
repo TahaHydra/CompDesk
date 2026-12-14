@@ -114,7 +114,7 @@ export default function AdminUsersPage() {
             setGeneratedPassword(data.generatedPassword);
             toast({ title: t("User created successfully") });
         },
-        onError: (err: Error) => toast({ title: t("Error"), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t("Error"), description: t(err.message), variant: 'destructive' }),
     });
 
     const updateUser = useMutation({
@@ -134,7 +134,7 @@ export default function AdminUsersPage() {
             setEditUser(null);
             toast({ title: t("User updated") });
         },
-        onError: (err: Error) => toast({ title: t("Error"), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t("Error"), description: t(err.message), variant: 'destructive' }),
     });
 
     const deleteUserMutation = useMutation({
@@ -146,9 +146,9 @@ export default function AdminUsersPage() {
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ['users'] });
             setDeleteUser(null);
-            toast({ title: t("User deactivated"), description: data.message });
+            toast({ title: t("User deactivated"), description: t(data.message) });
         },
-        onError: (err: Error) => toast({ title: t("Error"), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t("Error"), description: t(err.message), variant: 'destructive' }),
     });
 
     const bulkActivation = useMutation({
@@ -176,7 +176,7 @@ export default function AdminUsersPage() {
                 description: notes || undefined,
             });
         },
-        onError: (err: Error) => { setBulkConfirm(null); toast({ title: t('Error'), description: err.message, variant: 'destructive' }); },
+        onError: (err: Error) => { setBulkConfirm(null); toast({ title: t('Error'), description: t(err.message), variant: 'destructive' }); },
     });
 
     const resetPassword = useMutation({
@@ -192,14 +192,14 @@ export default function AdminUsersPage() {
             if (data.generatedPassword) setGeneratedPassword(data.generatedPassword);
             toast({ title: t("Password reset successfully") });
         },
-        onError: (err: Error) => toast({ title: t('Error'), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t('Error'), description: t(err.message), variant: 'destructive' }),
     });
 
     const copyPassword = async () => {
         const copied = await copyText(generatedPassword);
         setPasswordCopied(copied);
         if (copied) setTimeout(() => setPasswordCopied(false), 2000);
-        else toast({ title: t("Copy unavailable"), description: 'Select the displayed password and copy it manually.', variant: 'destructive' });
+        else toast({ title: t("Copy unavailable"), description: t('Select the displayed password and copy it manually.'), variant: 'destructive' });
     };
 
     const total = directory?.total ?? 0;
@@ -231,7 +231,7 @@ export default function AdminUsersPage() {
 
     return (
         <div className="space-y-6">
-            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? readError.message : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => { void retryUsers(); void retryQueues(); }}>{t('Try again')}</Button></div> : null}
+            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => { void retryUsers(); void retryQueues(); }}>{t('Try again')}</Button></div> : null}
             <PageHeader
                 icon={Shield}
                 title={t("User Management")}
@@ -406,7 +406,7 @@ export default function AdminUsersPage() {
                     <div className="space-y-4 py-2">
                         <div className="space-y-2">
                             <Label>{t("Full Name")}</Label>
-                            <Input placeholder="Jean Dupont" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                            <Input placeholder={t('Jean Dupont')} value={newName} onChange={(e) => setNewName(e.target.value)} />
                         </div>
                         <div className="space-y-2">
                             <Label>{t("Email")}</Label>

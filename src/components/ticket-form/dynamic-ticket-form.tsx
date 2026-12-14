@@ -14,6 +14,10 @@ import { TagPicker } from '@/components/tags/tag-picker';
 import { cn } from '@/lib/utils';
 import { isFieldConditionVisible } from '@/lib/ticket-form/conditions';
 import { ticketFormSubmissionValues } from '@/lib/ticket-form/client-submission';
+import { localizedFieldText } from '@/lib/ticket-form/built-in-text';
+import { formatFieldOption } from '@/lib/ticket-display';
+import { PriorityBadge, SeverityBadge } from '@/components/tickets/ticket-badges';
+import type { AppLanguage } from '@/lib/i18n';
 import type { Role } from '@prisma/client';
 import type { TicketFormFieldDefinition, UploadedFieldFile } from '@/lib/ticket-form/types';
 
@@ -25,10 +29,17 @@ const WIDTH_CLASSES: Record<number, string> = {
     9: 'md:col-span-9', 10: 'md:col-span-10', 11: 'md:col-span-11', 12: 'md:col-span-12',
 };
 
-function fieldOptions(field: TicketFormFieldDefinition, tags: TagOption[]) {
+function fieldOptions(field: TicketFormFieldDefinition, tags: TagOption[], language: AppLanguage) {
     return field.builtIn === 'TAGS'
         ? tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color }))
-        : field.options.map((option) => ({ value: option, label: option }));
+        : field.options.map((option) => ({ value: option, label: formatFieldOption(field, option, language) }));
+}
+
+/** Built-in levels look the same here as in lists and ticket details. */
+function OptionLabel({ field, option }: { field: TicketFormFieldDefinition; option: { value: string; label: string } }) {
+    if (field.builtIn === 'PRIORITY') return <PriorityBadge value={option.value} />;
+    if (field.builtIn === 'SEVERITY') return <SeverityBadge value={option.value} />;
+    return option.label;
 }
 
 function fileList(value: unknown): UploadedFieldFile[] {
@@ -58,7 +69,7 @@ export function DynamicTicketForm({
     onUploadingChange?: (uploading: boolean) => void;
     onChange: (fieldKey: string, value: unknown) => void;
 }) {
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const latestValues = useRef(values);
     latestValues.current = values;
     const [uploading, setUploading] = useState<Set<string>>(new Set());
@@ -77,14 +88,14 @@ export function DynamicTicketForm({
                 body.append('file', file);
                 const response = await fetch('/api/upload', { method: 'POST', body });
                 const payload = await response.json();
-                if (!response.ok) throw new Error(payload.error || `Failed to upload ${file.name}`);
+                if (!response.ok) throw new Error(payload.error ? t(payload.error) : t('Failed to upload {name}', { name: file.name }));
                 const next = [...fileList(latestValues.current[field.fieldKey]), { url: payload.url, filename: payload.filename, mimetype: payload.mimetype, size: payload.size }];
                 latestValues.current = { ...latestValues.current, [field.fieldKey]: next };
                 onChange(field.fieldKey, next);
             }
 
         } catch (error) {
-            setUploadErrors((current) => ({ ...current, [field.fieldKey]: error instanceof Error ? error.message : 'File upload failed' }));
+            setUploadErrors((current) => ({ ...current, [field.fieldKey]: error instanceof Error ? error.message : t('File upload failed') }));
         } finally {
             setUploading((current) => {
                 const next = new Set(current);
@@ -100,34 +111,35 @@ export function DynamicTicketForm({
                 const editable = field.editableBy.includes(role);
                 const fieldDisabled = disabled || !editable;
                 const value = values[field.fieldKey];
-                const options = fieldOptions(field, tags);
+                const options = fieldOptions(field, tags, language);
+                const text = localizedFieldText(field, t);
                 const error = errors[field.fieldKey];
                 const inputId = `ticket-field-${field.id}`;
                 const selectedValues = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-                const descriptionIds = [field.helpText ? `${inputId}-help` : null, error ? `${inputId}-error` : null].filter(Boolean).join(' ') || undefined;
+                const descriptionIds = [text.helpText ? `${inputId}-help` : null, error ? `${inputId}-error` : null].filter(Boolean).join(' ') || undefined;
                 const isUploading = uploading.has(field.fieldKey);
 
                 return (
                     <div key={field.id} className={cn('space-y-2 md:col-span-12', WIDTH_CLASSES[field.width] ?? 'md:col-span-12')}>
                         {field.type !== 'CHECKBOX' ? <Label id={`${inputId}-label`} htmlFor={field.type === 'MULTISELECT' ? undefined : inputId} className="flex items-center gap-1.5">
-                            {field.label}{field.required && editable ? <span className="text-destructive" aria-hidden="true">*</span> : null}{!editable ? <span className="text-xs font-normal text-muted-foreground">{t('(read only)')}</span> : null}
+                            {text.label}{field.required && editable ? <span className="text-destructive" aria-hidden="true">*</span> : null}{!editable ? <span className="text-xs font-normal text-muted-foreground">{t('(read only)')}</span> : null}
                         </Label> : <div aria-hidden="true" className="hidden h-3.5 md:block" />}
 
                         {field.type === 'TEXT' ? (
-                            <Input id={inputId} value={typeof value === 'string' ? value : ''} placeholder={field.placeholder ?? undefined}
+                            <Input id={inputId} value={typeof value === 'string' ? value : ''} placeholder={text.placeholder ?? undefined}
                                 aria-invalid={Boolean(error)} aria-describedby={descriptionIds}
                                 disabled={fieldDisabled} onChange={(event) => onChange(field.fieldKey, event.target.value)} />
                         ) : null}
                         {field.type === 'TEXTAREA' ? (
-                            <Textarea id={inputId} value={typeof value === 'string' ? value : ''} placeholder={field.placeholder ?? undefined}
+                            <Textarea id={inputId} value={typeof value === 'string' ? value : ''} placeholder={text.placeholder ?? undefined}
                                 aria-invalid={Boolean(error)} aria-describedby={descriptionIds} rows={6} disabled={fieldDisabled}
                                 onChange={(event) => onChange(field.fieldKey, event.target.value)} />
                         ) : null}
                         {field.type === 'DROPDOWN' ? (
                             <Select value={typeof value === 'string' ? value : ''} disabled={fieldDisabled}
                                 onValueChange={(next) => onChange(field.fieldKey, next)}>
-                                <SelectTrigger id={inputId} aria-invalid={Boolean(error)} aria-describedby={descriptionIds}><SelectValue placeholder={field.placeholder ?? `Select ${field.label}`} /></SelectTrigger>
-                                <SelectContent>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+                                <SelectTrigger id={inputId} aria-invalid={Boolean(error)} aria-describedby={descriptionIds}><SelectValue placeholder={text.placeholder ?? t('Select an option')} /></SelectTrigger>
+                                <SelectContent>{options.map((option) => <SelectItem key={option.value} value={option.value} textValue={option.label}><OptionLabel field={field} option={option} /></SelectItem>)}</SelectContent>
                             </Select>
                         ) : null}
                         {field.type === 'MULTISELECT' && field.builtIn === 'TAGS' ? (
@@ -158,7 +170,7 @@ export function DynamicTicketForm({
                             <label htmlFor={inputId} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm">
                                 <input id={inputId} type="checkbox" aria-invalid={Boolean(error)} aria-describedby={descriptionIds} checked={value === true} disabled={fieldDisabled}
                                     onChange={(event) => onChange(field.fieldKey, event.target.checked)} />
-                                <span>{field.label}{field.required && editable ? <span className="ml-1 text-destructive" aria-hidden="true">*</span> : null}{!editable ? <span className="ml-1 text-muted-foreground">{t('(read only)')}</span> : null}</span>
+                                <span>{text.label}{field.required && editable ? <span className="ml-1 text-destructive" aria-hidden="true">*</span> : null}{!editable ? <span className="ml-1 text-muted-foreground">{t('(read only)')}</span> : null}</span>
                             </label>
                         ) : null}
                         {field.type === 'DATE' ? (
@@ -178,9 +190,9 @@ export function DynamicTicketForm({
                                     <div key={file.url} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
                                         <FileText className="h-4 w-4 text-muted-foreground" />
                                         <span className="min-w-0 flex-1 truncate">{file.filename}</span>
-                                        <Badge variant="outline">{Math.max(1, Math.round(file.size / 1024))} KB</Badge>
+                                        <Badge variant="outline">{t('{size} KB', { size: Math.max(1, Math.round(file.size / 1024)) })}</Badge>
                                         <Button type="button" variant="ghost" size="icon" disabled={fieldDisabled}
-                                            aria-label={`Remove ${file.filename}`}
+                                            aria-label={t('Remove {name}', { name: file.filename })}
                                             onClick={() => onChange(field.fieldKey, fileList(value).filter((item) => item.url !== file.url))}>
                                             <Trash2 className="h-4 w-4" />
                                         </Button>
@@ -188,7 +200,7 @@ export function DynamicTicketForm({
                                 ))}
                             </div>
                         ) : null}
-                        {field.helpText ? <p id={`${inputId}-help`} className="text-xs text-muted-foreground">{field.helpText}</p> : null}
+                        {text.helpText ? <p id={`${inputId}-help`} className="text-xs text-muted-foreground">{text.helpText}</p> : null}
                         {uploadErrors[field.fieldKey] ? <p className="text-xs font-medium text-destructive" role="alert">{uploadErrors[field.fieldKey]}</p> : null}
                         {error ? <p id={`${inputId}-error`} className="text-xs font-medium text-destructive" role="alert">{error}</p> : null}
                     </div>

@@ -8,6 +8,7 @@ import { assertProposedAuthentication, assessActiveEntraChange, assessActiveIssu
 import { MANAGED_ENV_NAMES, ManagedEnvironmentError, readManagedEnvironment } from '@/lib/managed-env';
 import { OidcConfigError } from '@/lib/oidc-provider';
 import { prisma } from '@/lib/prisma';
+import { LEVEL_COLORS_SETTING, levelColorsSchema } from '@/lib/ticket-levels';
 import { removeUploadedImage } from '@/lib/uploaded-image';
 import { getEmailDeliveryStatus } from '@/lib/email';
 import { normalizeSettingValue, SettingsValidationError, validateSmtpSecurityCombination } from '@/lib/settings-validation';
@@ -26,7 +27,7 @@ const ALLOWED_KEYS = new Set([
     ...SMTP_PEM_KEYS,
     'email_on_ticket_created', 'email_on_ticket_assigned', 'email_on_ticket_updated', 'email_on_new_comment',
     ...ENV_ONLY_KEYS, ...SSO_LOGIN_KEYS,
-    'dashboard_links', 'login_local_enabled',
+    'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING,
     'feature_attachments_enabled', 'feature_dashboard_links_enabled', 'feature_external_api_enabled',
     'feature_webhooks_enabled', 'updates_automatic',
 ]);
@@ -151,6 +152,10 @@ export async function PATCH(request: Request) {
                 previousIcons = new Set(parseDashboardLinks(previous?.value).map((link) => link.iconUrl).filter(Boolean));
                 nextIcons = new Set(parsed.data.map((link) => link.iconUrl).filter(Boolean));
                 values.set(key, JSON.stringify(parsed.data));
+            } else if (key === LEVEL_COLORS_SETTING) {
+                const colors = levelColorsSchema.safeParse(rawValue);
+                if (!colors.success) return NextResponse.json({ error: 'Choose a preset color for every priority and severity' }, { status: 400 });
+                values.set(key, JSON.stringify(colors.data));
             } else if (SMTP_PEM_KEYS.has(key)) {
                 values.set(key, normalizeSmtpPem(key, rawValue));
             } else if (OIDC_KEYS.includes(key)) {

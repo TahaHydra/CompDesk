@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { translate } from '@/lib/i18n';
+import { pureModules } from './helpers/pure-modules';
 import { copyTemplateFieldForEditing, createBlankTemplateField } from '@/lib/ticket-form/client-field-draft';
 import { isFieldConditionVisible } from '@/lib/ticket-form/conditions';
 import { ticketFormSubmissionValues } from '@/lib/ticket-form/client-submission';
@@ -48,14 +50,14 @@ function componentHarness(file: string, queryData: unknown[] = []) {
             useMutation: (options: any) => { const index = mutationCursor++; mutations[index] = options; return { isPending: pending.has(index), mutate: jest.fn() }; },
         },
         '@/components/ui/use-toast': { useToast: () => ({ toast }) },
-        '@/components/providers/language-provider': { useLanguage: () => ({ language: 'en', t: (text: string) => text }) },
+        '@/components/providers/language-provider': { useLanguage: () => ({ language: 'en', t: (key: string, values?: Record<string, string | number>) => translate('en', key, values) }) },
         '@/lib/help-center': {
             HELP_ICON_KEYS: [],
             helpContentLanguages: (value: any, language: string) => [value.titleEn ? 'en' : null, value.titleFr ? 'fr' : null].filter(Boolean).length ? [value.titleEn ? 'en' : null, value.titleFr ? 'fr' : null].filter(Boolean) : [language],
             localizedHelpTitle: (value: any) => value.titleEn || value.titleFr,
         },
         '@/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
-        '@/lib/ticket-display': { formatTicketValue: (value: string) => value, getPriorityBadgeClass: () => '', getStatusBadgeClass: () => '' },
+        ...pureModules,
         '@/lib/ticket-content': { parseTicketContent: () => [] },
         '@/lib/ticket-form/client-field-draft': { copyTemplateFieldForEditing, createBlankTemplateField },
         '@/lib/ticket-form/conditions': { isFieldConditionVisible },

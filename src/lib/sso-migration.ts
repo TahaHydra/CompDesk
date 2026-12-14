@@ -90,7 +90,9 @@ export async function getMigrationProgress(actorId: string): Promise<MigrationPr
         const issuer = issuerOf(targetId);
         if (issuer && issuer === issuerOf(activeId)) blockers.push('The new provider uses the same issuer as the active one; there is nothing to migrate.');
         const unlinked = superAdmins.filter((admin) => !admin.linkedTarget).length;
-        if (unlinked) warnings.push(`${unlinked} active Super Admin(s) have not linked the new provider yet${(await isLoginMethodEnabled('login_local_enabled')) ? '; they can still use their local password.' : ' and local login is disabled.'}`);
+        if (unlinked) warnings.push((await isLoginMethodEnabled('login_local_enabled'))
+            ? `${unlinked} active Super Admin(s) have not linked the new provider yet; they can still use their local password.`
+            : `${unlinked} active Super Admin(s) have not linked the new provider yet and local login is disabled.`);
         if (linkedToTarget < activeUsers) warnings.push(`${activeUsers - linkedToTarget} active user(s) have not linked the new provider. They can link it later from Profile while signed in.`);
     }
     return { provider: state.provider, migrationTarget: state.migrationTarget, migrationPhase: state.migrationPhase, activeProviderId: activeId, targetProviderId: targetId, targetConfigured, users: { active: activeUsers, linkedToActive, linkedToTarget }, superAdmins, actorLinkedToTarget, blockers, warnings };

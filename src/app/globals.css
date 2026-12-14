@@ -150,22 +150,33 @@
   @apply bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-gray-300;
 }
 
-/* Priority colors */
-.priority-low {
-  @apply bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300;
+/* Priority and severity colors. Super Admins pick from these presets (src/lib/ticket-levels.ts);
+   src/__tests__/ticket-levels.test.ts checks their contrast in both themes. */
+.tone {
+  background-color: var(--tone-bg);
+  border-color: var(--tone-border);
+  color: var(--tone-fg);
 }
 
-.priority-normal {
-  @apply bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300;
-}
+.tone-slate { --tone-bg: #f1f5f9; --tone-fg: #334155; --tone-border: #cbd5e1; }
+.tone-blue { --tone-bg: #dbeafe; --tone-fg: #1e40af; --tone-border: #93c5fd; }
+.tone-cyan { --tone-bg: #cffafe; --tone-fg: #155e75; --tone-border: #67e8f9; }
+.tone-green { --tone-bg: #dcfce7; --tone-fg: #166534; --tone-border: #86efac; }
+.tone-amber { --tone-bg: #fef3c7; --tone-fg: #92400e; --tone-border: #fcd34d; }
+.tone-orange { --tone-bg: #ffedd5; --tone-fg: #9a3412; --tone-border: #fdba74; }
+.tone-red { --tone-bg: #fee2e2; --tone-fg: #991b1b; --tone-border: #fca5a5; }
+.tone-pink { --tone-bg: #fce7f3; --tone-fg: #9d174d; --tone-border: #f9a8d4; }
+.tone-violet { --tone-bg: #ede9fe; --tone-fg: #5b21b6; --tone-border: #c4b5fd; }
 
-.priority-high {
-  @apply bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300;
-}
-
-.priority-urgent {
-  @apply bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300;
-}
+.dark .tone-slate { --tone-bg: #1e293b; --tone-fg: #cbd5e1; --tone-border: #475569; }
+.dark .tone-blue { --tone-bg: #172554; --tone-fg: #93c5fd; --tone-border: #1e40af; }
+.dark .tone-cyan { --tone-bg: #083344; --tone-fg: #67e8f9; --tone-border: #155e75; }
+.dark .tone-green { --tone-bg: #052e16; --tone-fg: #86efac; --tone-border: #166534; }
+.dark .tone-amber { --tone-bg: #451a03; --tone-fg: #fcd34d; --tone-border: #92400e; }
+.dark .tone-orange { --tone-bg: #431407; --tone-fg: #fdba74; --tone-border: #9a3412; }
+.dark .tone-red { --tone-bg: #450a0a; --tone-fg: #fca5a5; --tone-border: #991b1b; }
+.dark .tone-pink { --tone-bg: #500724; --tone-fg: #f9a8d4; --tone-border: #9d174d; }
+.dark .tone-violet { --tone-bg: #2e1065; --tone-fg: #c4b5fd; --tone-border: #5b21b6; }
 
 /* Animations */
 @keyframes slideIn {

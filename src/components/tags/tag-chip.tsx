@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useLanguage } from '@/components/providers/language-provider';
 import { cn } from '@/lib/utils';
 
 export interface TagChipTag { id: string; name: string; color?: string | null }
@@ -27,6 +28,7 @@ export function TagChip({ tag, hint, unavailable = false, size = 'md', onRemove,
     removeLabel?: string;
     className?: string;
 }) {
+    const { t } = useLanguage();
     const color = tagColor(tag.color);
     const chip = (
         <span
@@ -46,7 +48,7 @@ export function TagChip({ tag, hint, unavailable = false, size = 'md', onRemove,
                 <button
                     type="button"
                     onClick={onRemove}
-                    aria-label={removeLabel ?? `Remove ${tag.name}`}
+                    aria-label={removeLabel ?? t('Remove tag {name}', { name: tag.name })}
                     className="-mr-1 rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                     <X className="h-3 w-3" />

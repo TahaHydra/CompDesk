@@ -57,12 +57,12 @@ export default function AdminTagsPage() {
             return json(await fetch('/api/tags', { method: value.id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value.id ? { id: value.id, ...body } : body) }), 'Tag could not be saved');
         },
         onSuccess: (_result, value) => { refresh(); setDraft(null); toast({ title: t(value.id ? 'Tag updated' : 'Tag created') }); },
-        onError: (error: Error) => toast({ title: t('Tag could not be saved'), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Tag could not be saved'), description: t(error.message), variant: 'destructive' }),
     });
     const remove = useMutation({
         mutationFn: async (id: string) => json<{ removedFromTickets: number }>(await fetch(`/api/tags?id=${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Tag could not be deleted'),
         onSuccess: () => { refresh(); toast({ title: t('Tag deleted') }); },
-        onError: (error: Error) => toast({ title: t('Tag could not be deleted'), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Tag could not be deleted'), description: t(error.message), variant: 'destructive' }),
     });
 
     const openNew = () => setDraft({

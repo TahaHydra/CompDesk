@@ -159,7 +159,7 @@ export default function AdminCategoriesPage() {
             setDialogOpen(false);
             toast({ title: t(editing ? 'Category updated' : 'Category created') });
         },
-        onError: (error: Error) => toast({ title: t("Category could not be saved"), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t("Category could not be saved"), description: t(error.message), variant: 'destructive' }),
     });
     const removeMutation = useMutation({
         mutationFn: async ({ category, mode }: { category: Category; mode: 'archive' | 'hard' }) => {
@@ -171,7 +171,7 @@ export default function AdminCategoriesPage() {
             await queryClient.invalidateQueries({ queryKey: ['categories'] });
             toast({ title: t("Category updated") });
         },
-        onError: (error: Error) => toast({ title: t("Category action failed"), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t("Category action failed"), description: t(error.message), variant: 'destructive' }),
     });
     const restore = (category: Category) => {
         openEdit(category);
@@ -185,7 +185,7 @@ export default function AdminCategoriesPage() {
 
     return (
         <div className="space-y-6">
-            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? readError.message : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => readQueries.forEach((query) => void query.refetch())}>{t('Try again')}</Button></div> : null}
+            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => readQueries.forEach((query) => void query.refetch())}>{t('Try again')}</Button></div> : null}
             {!hasContent && !readError && readQueries.some((query) => query.isLoading) ? <p role="status">{t('Loading...')}</p> : null}
             <PageHeader
                 icon={Tags}

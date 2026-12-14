@@ -2,6 +2,7 @@ import { getMailSettings, mailProvider, graphMailConfig, sendGraphMail } from '@
 import nodemailer from 'nodemailer';
 import { EMAIL_CONCURRENCY } from '@/lib/email-queue-policy';
 import { ZodError } from 'zod';
+import { translate, type AppLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
 import { prisma } from '@/lib/prisma';
 import { getBrandingConfig, type BrandingConfig } from '@/lib/branding';
@@ -318,63 +319,67 @@ export async function sendEmail(options: EmailOptions): Promise<boolean> {
     }
 }
 
-export function ticketCreatedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string): EmailContent {
+// Notification templates use the recipient's language. Values are escaped before they are placed in the HTML.
+const strong = (value: string) => `<strong>${escapeHtml(value)}</strong>`;
+
+function ticketPanel(language: AppLanguage, ticketTitle: string, details = ''): string {
+    return `<div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+            <p style="margin:0;color:#1e293b;"><strong>${translate(language, 'Title')}:</strong> ${escapeHtml(ticketTitle)}</p>${details ? `
+            <p style="margin:8px 0 0;color:#475569;">${details}</p>` : ''}
+          </div>`;
+}
+
+export function ticketCreatedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string, language: AppLanguage = 'en'): EmailContent {
     return {
-        subject: `[${ticketKey}] Ticket Created: ${ticketTitle}`,
-        html: brandedEmail(branding, 'Ticket Created', `
-          <p style="color:#475569;">Your ticket <strong>${escapeHtml(ticketKey)}</strong> has been created successfully.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;"><p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p></div>
-          <p style="color:#64748b;font-size:12px;margin-top:16px;">You will be notified of updates to this ticket.</p>`),
+        subject: `[${ticketKey}] ${translate(language, 'Ticket Created')}: ${ticketTitle}`,
+        html: brandedEmail(branding, translate(language, 'Ticket Created'), `
+          <p style="color:#475569;">${translate(language, 'Your ticket {key} has been created successfully.', { key: strong(ticketKey) })}</p>
+          ${ticketPanel(language, ticketTitle)}
+          <p style="color:#64748b;font-size:12px;margin-top:16px;">${translate(language, 'You will be notified of updates to this ticket.')}</p>`),
     };
 }
 
-export function ticketAssignedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string): EmailContent {
+export function ticketAssignedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string, language: AppLanguage = 'en'): EmailContent {
     return {
-        subject: `[${ticketKey}] Ticket Assigned to You: ${ticketTitle}`,
-        html: brandedEmail(branding, 'Ticket Assigned', `
-          <p style="color:#475569;">Ticket <strong>${escapeHtml(ticketKey)}</strong> has been assigned to you.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;"><p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p></div>`),
+        subject: `[${ticketKey}] ${translate(language, 'Ticket Assigned to You')}: ${ticketTitle}`,
+        html: brandedEmail(branding, translate(language, 'Ticket Assigned'), `
+          <p style="color:#475569;">${translate(language, 'Ticket {key} has been assigned to you.', { key: strong(ticketKey) })}</p>
+          ${ticketPanel(language, ticketTitle)}`),
     };
 }
 
 export function ticketUpdatedEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, updateType: string, details: string
+    branding: BrandingConfig, ticketKey: string, ticketTitle: string, updateType: string, details: string, language: AppLanguage = 'en'
 ): EmailContent {
+    const heading = translate(language, updateType);
     return {
-        subject: `[${ticketKey}] ${updateType}: ${ticketTitle}`,
-        html: brandedEmail(branding, updateType, `
-          <p style="color:#475569;">Ticket <strong>${escapeHtml(ticketKey)}</strong> has been updated.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-            <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
-            <p style="margin:8px 0 0;color:#475569;">${escapeHtml(details)}</p>
-          </div>`),
+        subject: `[${ticketKey}] ${heading}: ${ticketTitle}`,
+        html: brandedEmail(branding, heading, `
+          <p style="color:#475569;">${translate(language, 'Ticket {key} has been updated.', { key: strong(ticketKey) })}</p>
+          ${ticketPanel(language, ticketTitle, escapeHtml(details))}`),
     };
 }
 
 export function newCommentEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, excerpt: string
+    branding: BrandingConfig, ticketKey: string, ticketTitle: string, excerpt: string, language: AppLanguage = 'en'
 ): EmailContent {
     return {
-        subject: `[${ticketKey}] New Comment: ${ticketTitle}`,
-        html: brandedEmail(branding, 'New Comment', `
-          <p style="color:#475569;">A new public comment was added to ticket <strong>${escapeHtml(ticketKey)}</strong>.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-            <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
-            <p style="margin:8px 0 0;color:#475569;">${escapeHtml(excerpt)}</p>
-          </div>`),
+        subject: `[${ticketKey}] ${translate(language, 'New Comment')}: ${ticketTitle}`,
+        html: brandedEmail(branding, translate(language, 'New Comment'), `
+          <p style="color:#475569;">${translate(language, 'A new public comment was added to ticket {key}.', { key: strong(ticketKey) })}</p>
+          ${ticketPanel(language, ticketTitle, escapeHtml(excerpt))}`),
     };
 }
+
 export function newTicketForDepartmentEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, departmentName: string
+    branding: BrandingConfig, ticketKey: string, ticketTitle: string, departmentName: string, language: AppLanguage = 'en'
 ): EmailContent {
+    const heading = translate(language, 'New Ticket in {department}', { department: departmentName });
     return {
-        subject: `[${ticketKey}] New Ticket in ${departmentName}: ${ticketTitle}`,
-        html: brandedEmail(branding, `New Ticket in ${departmentName}`, `
-          <p style="color:#475569;">A new ticket <strong>${escapeHtml(ticketKey)}</strong> needs attention.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-            <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
-            <p style="margin:8px 0 0;color:#475569;"><strong>Department:</strong> ${escapeHtml(departmentName)}</p>
-          </div>
-          <p style="color:#64748b;font-size:12px;margin-top:16px;">Sign in to ${escapeHtml(branding.applicationName)} to claim this ticket.</p>`),
+        subject: `[${ticketKey}] ${heading}: ${ticketTitle}`,
+        html: brandedEmail(branding, heading, `
+          <p style="color:#475569;">${translate(language, 'A new ticket {key} needs attention.', { key: strong(ticketKey) })}</p>
+          ${ticketPanel(language, ticketTitle, `<strong>${translate(language, 'Department')}:</strong> ${escapeHtml(departmentName)}`)}
+          <p style="color:#64748b;font-size:12px;margin-top:16px;">${translate(language, 'Sign in to {application} to claim this ticket.', { application: escapeHtml(branding.applicationName) })}</p>`),
     };
 }
