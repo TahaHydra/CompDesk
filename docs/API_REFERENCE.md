@@ -75,6 +75,16 @@ Super Admin only. Send `{ "isActive": true, "ids": [uuid, …] }` (up to 1,000) 
 
 Super Admin only. `queueIds` replaces a staff member's department assignments. `requestQueueIds` replaces the private departments where a requester can open tickets; it is refused with 400 for any other role. New assignments must target active departments. Each change is audited.
 
+### `GET` / `PUT /api/users/[id]/access`
+
+Super Admin only. `GET` returns the direct agent `grants` (`departmentIds`, `categoryIds`), what comes from groups and administrator roles, and the `effective` access they add up to (`null` for a Super Admin).
+
+`PUT { "grants": { "departmentIds": [], "categoryIds": [] }, "expected": { … } }` replaces the direct agent grants in one transaction; administrator, requester and group grants are not touched. `expected` is the `grants` value you read: if it no longer matches, the answer is 409. A category of a department that is also listed is refused with 400, as are new grants on inactive departments or archived categories. Returns `{ unreachableAssignments }`, the number of open tickets still assigned to the person that they can no longer open.
+
+### `GET /api/users/search`
+
+Finds people for pickers: `kind=requester|assignee`, `q`, `limit`, and optionally `queueId`. With `kind=assignee`, `queueId` and `categoryId` (empty for a ticket without a category), it returns only people who can take such a ticket.
+
 ### `GET` / `PUT /api/settings/people-privacy`
 
 The policy also has `requesterVisibleToHandlers` (boolean, default `true`): staff who can open a ticket always see its requester's details. It may be omitted from `PUT`, in which case it is set to `true`.
@@ -154,7 +164,9 @@ Super Admin only. Removes an unreferenced uploaded icon. Deletion returns `409` 
 
 ### `GET /api/queues`
 
-Returns departments scoped to the requester: for users, public departments and the private ones they were given [request access](PERMISSIONS.md#where-requesters-can-open-tickets) to; assigned departments for agents, explicitly administered departments for department admins, and all departments for Super Admins. Department admins and Super Admins can add `includeInactive=true` within their scope.
+Returns departments scoped to the requester: for users, public departments and the private ones they were given [request access](PERMISSIONS.md#where-requesters-can-open-tickets) to; for agents, assigned departments and those containing an assigned category; explicitly administered departments for department admins, and all departments for Super Admins. Department admins and Super Admins can add `includeInactive=true` within their scope.
+
+Each department includes `organization`: `{ id, name }` or `null`. For requesters and agents, and for department admins with `accessible=true`, it also has `wholeDepartment`. `false` means that only some categories are open to the caller, so a ticket needs one of them.
 
 ### `POST /api/queues`
 
@@ -185,7 +197,7 @@ Super Admin only. Permanent deletion is allowed only when no categories or ticke
 
 ### `GET /api/categories?queueId=uuid`
 
-Returns active categories belonging to exactly that department. `queueId` is mandatory for users and agents. A department admin may list only categories in administered departments and may add `includeInactive=true`; a Super Admin may list all departments.
+Returns active categories belonging to exactly that department. `queueId` is mandatory for users and agents. An agent of selected categories receives only those. A department admin may list only categories in departments they can access, and may add `includeInactive=true` for administered ones; a Super Admin may list all departments.
 
 ### `POST /api/categories`
 
@@ -205,7 +217,7 @@ Names are unique within one department, so different departments may both use `N
 
 ### `PATCH /api/categories`
 
-A Super Admin can rename, activate/archive, move an unused category, and set its template override. Moving is rejected when tickets already reference the category.
+A Super Admin can rename, activate/archive, move an unused category, and set its template override. Moving is rejected with 409 when tickets already reference the category or when agents are assigned to it.
 
 Both roles can also send `suggestedArticleIds`: up to three distinct published Help Center article ids, in display order (an empty array removes the suggestions). Unpublished articles, or articles in an unpublished collection, are rejected with 400. A department admin can patch only `id`, `templateId` and `suggestedArticleIds`, and only for a category in an administered department. The override may use any active template in the shared library; `null` inherits the department default. The server rejects category edits and assignments outside that scope.
 
@@ -220,6 +232,19 @@ Super Admin only. `{ "categoryIds": [uuid, …], "queueIds": [uuid, …], "previ
 ### `DELETE /api/categories?id=uuid`
 
 Super Admin only. Archives by default. Add `mode=hard` only for an unreferenced category. Referenced categories are never detached from historical tickets.
+
+## Organizations
+
+Super Admin only. Creating one requires `feature_organizations_enabled`.
+
+- `GET /api/organizations` lists organizations with their departments, administrators and groups.
+- `POST /api/organizations` takes `{ "name": "North branch", "description": "Optional" }`.
+- `PATCH /api/organizations` takes `id` and any of `name`, `description`, `administratorIds` and `departmentIds`. The two lists replace the current ones. Administrators must be active users with the `ADMIN` role.
+- `DELETE /api/organizations?id=uuid` answers 409 while the organization has departments, administrators or groups.
+
+If `departmentIds` moves departments, the first answer is 409 with `code: "REVIEW_REQUIRED"` and a `review`: for each department its ticket count, its old and new organization, and the administrators gaining and losing access. Nothing is saved. Repeat the request with `reviewToken` set to `review.token` to confirm it. If the outcome changed in between, a new review is returned.
+
+Turning `feature_organizations_enabled` off through `PATCH /api/settings` answers 409 while an organization is in use.
 
 ## Ticket Templates
 
@@ -304,6 +329,8 @@ At creation, CompDesk stores the resolved template ID/version, an immutable sche
 Returns the accessible ticket, conversation, category history, SLA/lock data, attachments, and role-filtered `historicalForm`. Raw schema snapshots and inaccessible stored fields are not exposed.
 
 ### `PATCH /api/tickets/[id]`
+
+Staff can change `queueId` or `categoryId` only to a place whose tickets they can open (403 otherwise). The answer is 409 while an assignee cannot open the ticket there.
 
 Updates permitted ticket columns. Routing changes independently verify that the category belongs to the target department. End users cannot change routing, assignment, priority, severity, or tags.
 

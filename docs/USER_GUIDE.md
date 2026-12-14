@@ -102,7 +102,7 @@ Each level always shows its name beside its color, so color is never the only cu
 
 ## Agents
 
-Agents see **Department Inbox** for departments assigned directly or through a group. They can claim/assign tickets, change permitted status/priority values, add internal notes, use saved replies, and escalate tickets.
+Agents see **Department Inbox** for departments and categories assigned directly or through a group. An agent of selected categories sees only those categories and their tickets, in the inbox, in search and when creating a ticket. They can claim/assign tickets, change permitted status/priority values, add internal notes, use saved replies, and escalate tickets.
 
 **Saved replies.** In the reply box, **Saved replies** (next to Public reply / Internal note) lists your own replies, most used first, plus any **Shared responses** your installation already had. Search by title or text, use the arrow keys and Enter, or click an entry: its text is inserted where your cursor is and nothing is sent until you press Send. **Save current reply** stores what you have typed under a title of your choice. Edit, rename or delete your replies in **My Profile → My saved replies**. Saved replies are personal: nobody else, including administrators, can see or use yours. Requesters do not have this feature.
 
@@ -145,6 +145,18 @@ Configure:
 Uploaded brand assets accept PNG, JPEG, WebP, GIF, or ICO up to 5 MB. SVG is rejected. Each asset has a preview and individual reset; **Reset all defaults** removes uploaded branding assets that are no longer referenced. Saving reloads the shell so metadata and CSS variables update together.
 
 Disabling a login method is enforced by the authentication server, not only hidden on the login page. Confirm another working admin sign-in method before disabling local login.
+
+### Organizations: Admin → Organizations
+
+Organizations group departments when several branches or companies share one CompDesk. They are off by default. A Super Admin turns them on in **Settings → Features**; without them nothing else changes.
+
+1. Select **Add organization** and give it a name.
+2. Choose its **Departments**. A department belongs to one organization at most.
+3. Choose its **Administrators** among people with the Department admin role. They administer every department of the organization, including those added later.
+
+When departments change organization, CompDesk first shows who gains and who loses access, with the number of tickets in each department. Nothing changes until you confirm. Agents and requesters keep their access.
+
+Once departments belong to organizations, lists and filters group them under the organization's name. An organization can be deleted when it has no departments or administrators left. Organizations can be turned off again once none is in use.
 
 ### Departments
 
@@ -222,6 +234,18 @@ Settings are grouped by subject in a side menu, or in one list on a phone. Each 
 - **Privacy**: who sees email addresses, preferred language and job titles (see above).
 - **Features**: attachments, quick links, external API, and webhooks.
 - **API Clients**: scoped API keys and optional department restrictions.
+
+### Choosing what an agent handles
+
+In **Admin → Users**, select the button that shows an agent's departments to open **Ticket access**. For each department, choose:
+
+- **No direct access**;
+- **Whole department**, with its future categories and its tickets without a category;
+- **Selected categories**, and tick them.
+
+Access that comes from a group or from an administrator role appears under the department and cannot be changed here. **Can open tickets in** sums up the result before you save. If someone else changed the same access in the meantime, nothing is saved and the current access is shown again.
+
+After saving, CompDesk tells you if open tickets are still assigned to the person although they can no longer open them. Reassign those tickets.
 
 ### Giving requesters access to private departments
 

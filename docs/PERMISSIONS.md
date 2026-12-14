@@ -4,12 +4,12 @@ Authorization is enforced server-side by route guards and centralized department
 
 | Capability | USER | AGENT | department ADMIN | SUPER_ADMIN |
 |---|---|---|---|---|
-| View tickets | Own requested tickets | Tickets in assigned departments | Tickets in administered or agent-assigned departments | All tickets |
+| View tickets | Own requested tickets | Tickets in assigned departments and categories | Tickets in administered departments, and in departments and categories assigned as an agent | All tickets |
 | Statistics overview | Own requested tickets | Assigned departments | Administered or agent-assigned departments | All departments |
 | Compare department workload | No | Assigned departments | Administered or agent-assigned departments | All departments |
 | My performance | No | Own work in assigned departments | Own work in administered or agent-assigned departments | Own work across all departments |
 | Compare agents | No | No | Agents in administered departments only | All staff across all departments |
-| Create a ticket | Active public departments, and private ones they were given access to | Assigned departments | Administered or agent-assigned departments | Any active department |
+| Create a ticket | Active public departments, and private ones they were given access to | Assigned departments and categories | Administered departments, and departments and categories assigned as an agent | Any active department |
 | Public comments | Own visible tickets | Visible department tickets | Visible department tickets | All tickets |
 | Internal notes | No | Visible department tickets | Visible department tickets | All tickets |
 | Edit own reply or note | Own public replies, within 24 hours | Within 24 hours | Within 24 hours; any time in administered departments | Any time |
@@ -25,10 +25,31 @@ Authorization is enforced server-side by route guards and centralized department
 | Permanently remove ticket | No | No | No | Yes, with confirmation and audit |
 | Add or remove tags on a ticket | At creation only, if the form shows Tags | Visible department tickets | Visible department tickets | All tickets |
 | Manage tags | No | No | Tags limited to administered departments | All tags |
-| Manage users, settings, API clients, webhooks | No | No | No | Yes |
+| Manage organizations, users, settings, API clients, webhooks | No | No | No | Yes |
 | View audit logs | No | No | No | Yes |
 
 Deleting a reply or note replaces it with a "Deleted" placeholder for everyone; staff also see who deleted it and when. The original text stays in the database for audit and only Super Admins can read it. Removing an attachment deletes the stored file from CompDesk; only its name, size, hash and who removed it are kept. Copies made earlier by your backups are not affected. Attachments recorded without an uploader (older rows) cannot be removed by requesters.
+
+## Departments, categories and organizations
+
+In the table above, "assigned" and "administered" departments come from these grants. They can be given to a person or to a group the person belongs to, and they add up.
+
+| Grant | Opens | Who can use it |
+|---|---|---|
+| Agent of a department | Every ticket of the department, with its future categories and its tickets without a category | Agents, department admins |
+| Agent of a category | Only tickets filed in that category. Not the department's other categories, and not its tickets without a category | Agents, department admins |
+| Administrator of a department | Every ticket of the department, plus its administration | Department admins |
+| Administrator of an organization | The same as administering each of its departments, including those added later | Department admins |
+
+- **The wider grant wins.** Adding a category to someone who already has the whole department changes nothing.
+- **Assignments and subscriptions are not grants.** When the last grant is removed, the person loses the ticket, its attachments, its notifications and its emails, even if they are still assigned to it or watching it.
+- **Archived categories** accept no new tickets. Their old tickets stay open to the people who have access to them.
+- **Requests made by staff** follow the same rules: an agent does not see their own request in a department they have no access to.
+- **Moving a ticket** to another department or category requires access to both. Assignees who cannot open it there must be removed first.
+- **Agents of different categories** of one department do not appear in each other's staff list or person cards.
+- **Changing someone's role** removes the direct grants the new role cannot use. They do not come back if the role changes again.
+
+Organizations are optional and group departments for administration only. They are not separate tenants: accounts, sign-in, branding, email and Super Admins are shared by the whole installation. Administering an organization gives no access to users, settings or the organization itself.
 
 ## Where requesters can open tickets
 
