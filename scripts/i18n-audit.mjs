@@ -20,7 +20,7 @@ const VISIBLE_NAMES = new Set([
 
 /** Names and formats that read the same in both languages. */
 const UNTRANSLATED = new Set([
-    'API', 'CSV', 'CompDesk', 'CompDesk v', 'DNS', 'English', 'Français', 'GitHub', 'HTTP', 'HTTPS', 'ID', 'IMAP', 'JSON', 'Keycloak', 'MIT',
+    '< 1 min', 'API', 'CSV', 'CompDesk', 'CompDesk v', 'DNS', 'English', 'Français', 'GitHub', 'HTTP', 'HTTPS', 'ID', 'IMAP', 'JSON', 'Keycloak', 'MIT',
     'Microsoft', 'Microsoft 365', 'Microsoft Entra ID', 'OIDC', 'PEM', 'SMTP', 'SSO', 'STARTTLS', 'Taha Laachari', 'URL', 'UTC', 'XHydra', 'xHydra', 'xhydra.fr', 'xlsx', 'csv',
 ]);
 
@@ -150,6 +150,14 @@ export function auditSource(file, text, { isServer = false } = {}) {
         }
         if ((isServer || inComponent) && ts.isNewExpression(node) && /Error$/.test(node.expression.getText(source)) && node.arguments) {
             for (const argument of node.arguments) addKeys(node, argument);
+        }
+        // Functions such as ticketScopeLabel() return keys.
+        if (ts.isFunctionDeclaration(node) && /Label$/.test(node.name?.text ?? '') && node.body) {
+            const collectReturns = (inner) => {
+                if (ts.isReturnStatement(inner) && inner.expression) addKeys(inner, inner.expression);
+                ts.forEachChild(inner, collectReturns);
+            };
+            collectReturns(node.body);
         }
         // Tables such as STATUS_LABELS hold keys, and setters such as setMessage('...') hold text rendered later.
         if (ts.isVariableDeclaration(node) && node.initializer && KEY_TABLE.test(node.name.getText(source)) && !insideFunction(node)) collectTable(node.initializer);

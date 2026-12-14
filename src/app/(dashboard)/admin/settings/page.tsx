@@ -11,17 +11,18 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { PageHeader } from '@/components/layout/page-header';
-import { Settings, Mail, Shield, Send, Save, AlertTriangle, CheckCircle2, Link as LinkIcon, Plus, X, Lock, Palette, Upload, Loader2, Webhook, RefreshCw, Users, History, Globe2 } from 'lucide-react';
+import { Settings, Mail, Shield, Send, Save, AlertTriangle, CheckCircle2, Link as LinkIcon, Plus, X, Lock, Upload, Loader2, Webhook, History } from 'lucide-react';
 import { BrandingSettings } from '@/components/admin/branding-settings';
 import { UpdateSettings } from '@/components/admin/update-settings';
 import { DemoSettings } from '@/components/admin/demo-settings';
 import { PeoplePrivacySettings } from '@/components/admin/people-privacy-settings';
 import { WorkspaceLanguageSettings } from '@/components/admin/workspace-language-settings';
+import { parseSettingsSection, SettingsNavigation, type SettingsSectionId } from '@/components/admin/settings-navigation';
+import { TicketLevelSettings } from '@/components/admin/ticket-level-settings';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Switch } from '@/components/ui/switch';
 import { useState, useEffect } from 'react';
@@ -192,10 +193,13 @@ function DashboardLinksTab() {
         queryKey: ['categories', 'quick-links'],
         queryFn: async () => { const response = await fetch('/api/categories'); if (!response.ok) throw new Error('Failed to load categories'); return response.json(); },
     });
-    const [links, setLinks] = useState<DashboardLink[]>([]);
+    const [links, setStoredLinks] = useState<DashboardLink[]>([]);
+    // Saving another settings section reloads every setting; keep links that are being edited.
+    const [edited, setEdited] = useState(false);
+    const setLinks: typeof setStoredLinks = (next) => { setEdited(true); setStoredLinks(next); };
     const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
 
-    useEffect(() => { if (settings?.dashboard_links) setLinks(parseDashboardLinks(settings.dashboard_links)); }, [settings]);
+    useEffect(() => { if (settings?.dashboard_links && !edited) setStoredLinks(parseDashboardLinks(settings.dashboard_links)); }, [settings, edited]);
 
     const saveMutation = useMutation({
         mutationFn: async () => {
@@ -205,6 +209,7 @@ function DashboardLinksTab() {
         },
         onSuccess: async () => {
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['settings'] }), queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })]);
+            setEdited(false);
             toast({ title: t('Dashboard links saved') });
         },
         onError: (error: Error) => toast({ title: t('Links could not be saved'), description: t(error.message), variant: 'destructive' }),
@@ -615,6 +620,8 @@ const WEBHOOK_EVENTS = [
     'ticket.assignment_removed', 'ticket.assignments_replaced',
 ];
 
+const WEBHOOK_STATUS_LABELS: Record<string, string> = { PENDING: 'Pending', DELIVERED: 'Delivered', FAILED: 'Failed' };
+
 function WebhooksTab() {
     const { t } = useLanguage();
     const { toast } = useToast();
@@ -735,50 +742,49 @@ function WebhooksTab() {
                     <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium">{webhook.name}</p><p className="break-all text-xs text-muted-foreground">{webhook.url}</p></div><Switch variant="activation" aria-label={t('Active: {name}', { name: webhook.name })} checked={webhook.isActive} onCheckedChange={(checked) => updateWebhook.mutate({ id: webhook.id, isActive: checked })} /></div>
                     <div className="flex flex-wrap gap-2">{webhook.events.map((event: string) => <Badge key={event} variant="outline">{event}</Badge>)}{webhook.secretNeedsEncryption ? <Badge variant="destructive">{t('Secret migration required')}</Badge> : null}{webhook.failureCount ? <Badge variant="destructive">{t('Consecutive failures: {count}', { count: webhook.failureCount })}</Badge> : null}</div>
                     <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => { setSelectedWebhookId(webhook.id); deliveryAction.mutate({ webhookId: webhook.id, action: 'test' }); }} disabled={!webhook.isActive}>{t('Send Test')}</Button><Button type="button" size="sm" variant="outline" onClick={() => setSelectedWebhookId(selectedWebhookId === webhook.id ? null : webhook.id)}>{t('Delivery History')}</Button><Button type="button" size="sm" variant="outline" onClick={() => updateWebhook.mutate({ id: webhook.id, rotateSecret: true })}>{t('Rotate Secret')}</Button>{webhook.secretNeedsEncryption ? <Button type="button" size="sm" variant="outline" onClick={() => updateWebhook.mutate({ id: webhook.id, encryptExistingSecret: true })}>{t('Encrypt Existing Secret')}</Button> : null}<ConfirmDestructiveAction title={t('Disable webhook?')} description={<>{t('Its delivery history will be kept.')} <strong>{webhook.name}</strong></>} pending={disableWebhook.isPending} onConfirm={() => disableWebhook.mutate(webhook.id)} trigger={<Button type="button" size="sm" variant="destructive">{t('Disable')}</Button>} /></div>
-                    {selectedWebhookId === webhook.id ? <div className="space-y-2 border-t pt-3"><p className="text-sm font-medium">{t('Recent deliveries')}</p>{deliveriesQuery.isLoading ? <p className="text-xs text-muted-foreground">{t('Loading delivery history…')}</p> : (deliveriesQuery.data ?? []).length === 0 ? <p className="text-xs text-muted-foreground">{t('No deliveries yet.')}</p> : (deliveriesQuery.data ?? []).map((delivery: any) => <div key={delivery.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs"><Badge variant={delivery.status === 'DELIVERED' ? 'default' : delivery.status === 'FAILED' ? 'destructive' : 'outline'}>{delivery.status}</Badge><span>{delivery.event}</span><span>{t('Attempts: {count}', { count: delivery.attemptCount })}</span>{delivery.responseStatus ? <span>HTTP {delivery.responseStatus}</span> : null}{delivery.errorStage ? <span>{delivery.errorStage}</span> : null}{delivery.status === 'FAILED' ? <Button type="button" size="sm" variant="outline" onClick={() => deliveryAction.mutate({ webhookId: webhook.id, action: 'retry', deliveryId: delivery.id })}>{t('Retry')}</Button> : null}</div>)}</div> : null}
+                    {selectedWebhookId === webhook.id ? <div className="space-y-2 border-t pt-3"><p className="text-sm font-medium">{t('Recent deliveries')}</p>{deliveriesQuery.isLoading ? <p className="text-xs text-muted-foreground">{t('Loading delivery history…')}</p> : (deliveriesQuery.data ?? []).length === 0 ? <p className="text-xs text-muted-foreground">{t('No deliveries yet.')}</p> : (deliveriesQuery.data ?? []).map((delivery: any) => <div key={delivery.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs"><Badge variant={delivery.status === 'DELIVERED' ? 'default' : delivery.status === 'FAILED' ? 'destructive' : 'outline'}>{t(WEBHOOK_STATUS_LABELS[delivery.status] ?? delivery.status)}</Badge><span>{delivery.event}</span><span>{t('Attempts: {count}', { count: delivery.attemptCount })}</span>{delivery.responseStatus ? <span>HTTP {delivery.responseStatus}</span> : null}{delivery.errorStage ? <span>{delivery.errorStage}</span> : null}{delivery.status === 'FAILED' ? <Button type="button" size="sm" variant="outline" onClick={() => deliveryAction.mutate({ webhookId: webhook.id, action: 'retry', deliveryId: delivery.id })}>{t('Retry')}</Button> : null}</div>)}</div> : null}
                 </CardContent></Card>
             ))}
         </div>
     );
 }
+
+const SECTIONS: Record<SettingsSectionId, React.ComponentType> = {
+    branding: BrandingSettings,
+    language: WorkspaceLanguageSettings,
+    levels: TicketLevelSettings,
+    links: DashboardLinksTab,
+    features: FeatureFlagsTab,
+    security: SecuritySettingsTab,
+    sso: SsoSettings,
+    privacy: PeoplePrivacySettings,
+    smtp: MailSettingsTab,
+    emails: EmailTogglesTab,
+    api: ApiClientsTab,
+    webhooks: WebhooksTab,
+    updates: UpdateSettings,
+    demo: DemoSettings,
+};
+
 export default function AdminSettingsPage() {
     const { t } = useLanguage();
-    const requestedTab = useSearchParams().get('tab');
-    const initialTab = requestedTab === 'emails' || requestedTab === 'language' ? requestedTab : 'branding';
+    const current = parseSettingsSection(useSearchParams().get('tab'));
+    // A section loads when it is first opened and then stays mounted, so unsaved edits survive a visit to another one.
+    const [opened, setOpened] = useState<ReadonlySet<SettingsSectionId>>(() => new Set([current]));
+    useEffect(() => setOpened((previous) => previous.has(current) ? previous : new Set(previous).add(current)), [current]);
+
     return (
         <div className="space-y-6">
             <PageHeader icon={Settings} title={t('Settings')} description={t('Application configuration')} />
-
-            <Tabs defaultValue={initialTab}>
-                <TabsList className="w-full justify-start overflow-x-auto">
-                    <TabsTrigger value="branding" className="gap-1 min-w-max"><Palette className="h-3.5 w-3.5" /> {t('Branding')}</TabsTrigger>
-                    <TabsTrigger value="language" className="gap-1 min-w-max"><Globe2 className="h-3.5 w-3.5" /> {t('Language')}</TabsTrigger>
-                    <TabsTrigger value="smtp" className="gap-1 min-w-max"><Mail className="h-3.5 w-3.5" /> {t('Email Delivery')}</TabsTrigger>
-                    <TabsTrigger value="emails" className="gap-1 min-w-max"><Send className="h-3.5 w-3.5" /> {t('Email Notifications')}</TabsTrigger>
-                    <TabsTrigger value="sso" className="gap-1 min-w-max"><Shield className="h-3.5 w-3.5" /> {t('Single sign-on')}</TabsTrigger>
-                    <TabsTrigger value="links" className="gap-1 min-w-max"><LinkIcon className="h-3.5 w-3.5" /> {t('Quick Links')}</TabsTrigger>
-                    <TabsTrigger value="security" className="gap-1 min-w-max"><Lock className="h-3.5 w-3.5" /> {t('Security')}</TabsTrigger>
-                    <TabsTrigger value="privacy" className="gap-1 min-w-max"><Users className="h-3.5 w-3.5" /> {t('Privacy')}</TabsTrigger>
-                    <TabsTrigger value="features" className="gap-1 min-w-max"><Settings className="h-3.5 w-3.5" /> {t('Features')}</TabsTrigger>
-                    <TabsTrigger value="api" className="gap-1 min-w-max"><Shield className="h-3.5 w-3.5" /> {t('API Clients')}</TabsTrigger>
-                    <TabsTrigger value="webhooks" className="gap-1 min-w-max"><Webhook className="h-3.5 w-3.5" /> {t('Webhooks')}</TabsTrigger>
-                    <TabsTrigger value="updates" className="gap-1 min-w-max"><RefreshCw className="h-3.5 w-3.5" /> {t('Updates')}</TabsTrigger>
-                    <TabsTrigger value="demo" className="gap-1 min-w-max">{t('Demo data')}</TabsTrigger>
-                </TabsList>
-                <TabsContent value="branding"><BrandingSettings /></TabsContent>
-                <TabsContent value="language"><WorkspaceLanguageSettings /></TabsContent>
-                <TabsContent value="smtp"><MailSettingsTab /></TabsContent>
-                <TabsContent value="emails"><EmailTogglesTab /></TabsContent>
-                <TabsContent value="sso"><SsoSettings /></TabsContent>
-                <TabsContent value="links"><DashboardLinksTab /></TabsContent>
-                <TabsContent value="security"><SecuritySettingsTab /></TabsContent>
-                <TabsContent value="privacy"><PeoplePrivacySettings /></TabsContent>
-                <TabsContent value="features"><FeatureFlagsTab /></TabsContent>
-                <TabsContent value="api"><ApiClientsTab /></TabsContent>
-                <TabsContent value="webhooks"><WebhooksTab /></TabsContent>
-                <TabsContent value="updates"><UpdateSettings /></TabsContent>
-                <TabsContent value="demo"><DemoSettings /></TabsContent>
-            </Tabs>
+            <div className="grid gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8">
+                <SettingsNavigation current={current} onSelect={(section) => window.history.pushState(null, '', `?tab=${section}`)} />
+                <div className="min-w-0 [&>div>*]:mt-0">
+                    {[...opened].map((id) => {
+                        const Section = SECTIONS[id];
+                        return <div key={id} hidden={id !== current}><Section /></div>;
+                    })}
+                </div>
+            </div>
         </div>
     );
 }

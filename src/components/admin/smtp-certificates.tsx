@@ -26,7 +26,7 @@ export function SmtpCertificates() {
 
     const save = useMutation({
         mutationFn: async (payload: Record<string, string | null>) => {
-            await updateSettings(payload as Record<string, string>);
+            await updateSettings(payload);
             markSaved(Object.keys(payload));
         },
         onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['settings'] }); toast({ title: t('SMTP certificates saved') }); },

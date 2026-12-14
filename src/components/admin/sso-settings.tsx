@@ -95,7 +95,7 @@ function ProviderCredentials({ slot, provider, settings, extraPayload, saveLabel
         onError: (error: Error) => toast({ title: t('Single sign-on settings could not be saved'), description: t(error.message), variant: 'destructive' }),
     });
     const remove = useMutation({
-        mutationFn: async (field: string) => updateSettings({ [key(field)]: null } as unknown as Record<string, string>),
+        mutationFn: async (field: string) => updateSettings({ [key(field)]: null }),
         onSuccess: async () => { await onSaved(); toast({ title: t('Removed'), description: t('Restart CompDesk for the change to take effect.') }); },
         onError: (error: Error) => toast({ title: t('Could not remove the value'), description: t(error.message), variant: 'destructive' }),
     });
