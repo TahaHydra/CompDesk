@@ -7,7 +7,7 @@ CompDesk exposes authenticated internal routes and an API-key-protected `/api/v1
 - Internal authentication: Auth.js session cookie.
 - External authentication: `X-API-Key` with the required client scope.
 - IDs: UUID strings.
-- Validation errors: HTTP `400` with `{ "error": "...", "details": { ... } }`.
+- Validation errors: HTTP `400` with `{ "error": "...", "details": { ... } }`. Messages are in English; ticket form errors also return `issues`, described under `POST /api/tickets`.
 - Authorization failures: `401` when unauthenticated, `403` when authenticated but forbidden.
 - Conflicts that would damage history: `409`.
 - Archived departments, categories, and templates are not offered for new tickets.
@@ -69,7 +69,11 @@ Super Admin only. `GET` returns `{ language, following, chosen }`: the workspace
 
 ### `POST /api/users/bulk-activation`
 
-Super Admin only. Send `{ "isActive": true, "ids": [uuid, …] }` (up to 1,000) or `{ "isActive": true, "filter": { "q": "", "status": "inactive" } }` to use the Admin → Users search. A filter may match at most 10,000 accounts. Enabling skips addresses ending in `.invalid`; disabling skips your own account, refuses to remove the last active Super Admin and revokes sessions. Returns `{ updated, skippedPlaceholderEmail, skippedSelf }`. `GET /api/users` accepts `status=all|active|inactive` with the paging parameters.
+Super Admin only. Send `{ "isActive": true, "ids": [uuid, …] }` (up to 1,000) or `{ "isActive": true, "filter": { "q": "", "status": "inactive" } }` to use the Admin → Users search. A filter may match at most 10,000 accounts. Enabling skips addresses ending in `.invalid`; disabling skips your own account, refuses to remove the last active Super Admin and revokes sessions. Returns `{ updated, skippedPlaceholderEmail, skippedSelf }`. `GET /api/users` accepts `status=all|active|inactive` and `department=all|none|uuid` (`none` finds accounts without any department) with the paging parameters, and the bulk filter accepts the same `department`.
+
+### `PATCH /api/users`
+
+Super Admin only. `queueIds` replaces a staff member's department assignments. `requestQueueIds` replaces the private departments where a requester can open tickets; it is refused with 400 for any other role. New assignments must target active departments. Each change is audited.
 
 ### `GET` / `PUT /api/settings/people-privacy`
 
@@ -150,7 +154,7 @@ Super Admin only. Removes an unreferenced uploaded icon. Deletion returns `409` 
 
 ### `GET /api/queues`
 
-Returns departments scoped to the requester: public departments for users, assigned departments for agents, explicitly administered departments for department admins, and all departments for Super Admins. Department admins and Super Admins can add `includeInactive=true` within their scope.
+Returns departments scoped to the requester: for users, public departments and the private ones they were given [request access](PERMISSIONS.md#where-requesters-can-open-tickets) to; assigned departments for agents, explicitly administered departments for department admins, and all departments for Super Admins. Department admins and Super Admins can add `includeInactive=true` within their scope.
 
 ### `POST /api/queues`
 
@@ -204,6 +208,14 @@ Names are unique within one department, so different departments may both use `N
 A Super Admin can rename, activate/archive, move an unused category, and set its template override. Moving is rejected when tickets already reference the category.
 
 Both roles can also send `suggestedArticleIds`: up to three distinct published Help Center article ids, in display order (an empty array removes the suggestions). Unpublished articles, or articles in an unpublished collection, are rejected with 400. A department admin can patch only `id`, `templateId` and `suggestedArticleIds`, and only for a category in an administered department. The override may use any active template in the shared library; `null` inherits the department default. The server rejects category edits and assignments outside that scope.
+
+### `POST /api/categories/bulk`
+
+`{ "action": "archive" | "restore", "ids": [uuid, …] }` is for Super Admins. `{ "action": "assign_template", "ids": [uuid, …], "templateId": "uuid-or-null" }` is also open to department admins; the whole request is refused with 403 if one category is outside the departments they administer. Up to 500 categories per request. Returns `{ updated, unchanged, missing }`.
+
+### `POST /api/categories/copy`
+
+Super Admin only. `{ "categoryIds": [uuid, …], "queueIds": [uuid, …], "preview": false }` creates an independent copy of each category in each department. A department that already has a category with the same name is reported and left unchanged. `preview: true` returns the same report without creating anything.
 
 ### `DELETE /api/categories?id=uuid`
 
@@ -283,6 +295,8 @@ Creates a ticket from the server-resolved effective form.
 
 Do not send a template ID. The server independently resolves it, rejects cross-department categories, unknown/hidden/inaccessible fields, wrong types, invalid options, failed conditions, and missing required values. Compatibility fields (`title`, `description`, `priority`, `severity`, `tagIds`, `formData`, `attachments`) remain accepted for existing API clients but are mapped into the same resolved validation path.
 
+When values are invalid, the response keeps the English sentences in `details` and adds `issues`: for each field, the message key and its values, so a client can show the error in its own language. Priorities (`LOW`, `NORMAL`, `HIGH`, `URGENT`), severities (`S1`–`S4`), statuses and roles keep the same values in every language.
+
 At creation, CompDesk stores the resolved template ID/version, an immutable schema snapshot, and sanitized values. If a visible Title field is absent, the server generates a deterministic internal title from the category or template name.
 
 ### `GET /api/tickets/[id]`
@@ -326,7 +340,7 @@ Download or remove an attachment subject to ticket authorization.
 - `/api/groups`
 - `/api/audit-logs`
 - `/api/email-activity` (Super Admin only)
-- `/api/settings`, `/api/settings/test-email`, and `/api/settings/quick-link-icons`
+- `/api/settings`, `/api/settings/mail`, `/api/settings/test-email`, and `/api/settings/quick-link-icons`
 - `/api/api-clients`
 - `/api/webhooks` and `/api/webhooks/[id]/deliveries` (Super Admin only)
 

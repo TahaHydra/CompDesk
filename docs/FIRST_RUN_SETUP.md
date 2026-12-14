@@ -4,6 +4,18 @@ CompDesk uses an isolated Node.js bootstrap server before the normal Next.js/Pri
 
 In step 4, **Identity and network**, choose **English** or **Français** under **Default language**. The choice applies to sign-in, the first Super Admin and new accounts, including SSO and demo accounts. Each person can change their own language in **My Profile**. A Super Admin can change the default later in **Admin → Settings → Language**; people who picked their own language keep it. Upgrading preserves existing preferences and keeps English as the default on installations without a language setting.
 
+Certificates are always optional and sit in **Advanced** sections that stay closed:
+
+| Step | Certificate options |
+| --- | --- |
+| 3. PostgreSQL | CA certificate for a server with a private certificate authority |
+| 5. First Super Admin and authentication | Entra application certificate; OpenID Connect CA certificate and client key |
+| 7. Email delivery | SMTP CA and client certificate (mutual TLS); Microsoft 365 application certificate |
+
+Setup checks each certificate before installing: it must be readable, match its private key and be within its dates. It never asks for the HTTPS certificate of your public address; install that one in your [reverse proxy](DEPLOYMENT.md).
+
+Step 7 is optional too. Choose **SMTP server** or **Microsoft 365 / Graph**, or **Set up later in Settings**. For Microsoft 365, **Check application sign-in** confirms that Microsoft accepts the application. Access to the mailbox is confirmed by the first test message, sent from **Settings → Email Delivery** after installation; see [Microsoft 365 mail](MICROSOFT_365_MAIL.md).
+
 ## Standalone Node.js with existing PostgreSQL
 
 1. Install Node.js 22.12 or later and run `npm ci` and `npm run build`.
@@ -52,16 +64,16 @@ A few non-secret wizard steps are shown below. The authorization screen itself e
 | --- | --- |
 | ![Setup step 3: PostgreSQL connection](screenshots/setup-step-3-postgresql.jpg) | ![Setup step 5: first Super Admin account](screenshots/setup-step-5-admin-account.jpg) |
 
-| Step 7 — SMTP (optional) | Step 10 — Review and install |
+| Step 7 — Email delivery (optional) | Step 10 — Review and install |
 | --- | --- |
-| ![Setup step 7: optional SMTP configuration](screenshots/setup-step-7-smtp.jpg) | ![Setup step 10: review and install, no secrets shown](screenshots/setup-step-10-review.jpg) |
+| ![Setup step 7: optional email delivery](screenshots/setup-step-7-smtp.jpg) | ![Setup step 10: review and install, no secrets shown](screenshots/setup-step-10-review.jpg) |
 
 ## Security behavior
 
 - Setup listens on loopback unless remote mode is explicitly enabled.
 - A random bootstrap token is held only in setup-process memory, printed once to trusted process/container output, expires after 30 minutes, is rate-limited, and authorizes only one active session.
 - Mutations require an HttpOnly SameSite setup session, exact same origin, and a separate CSRF token.
-- Resumable server state contains no database, administrator, SMTP, or Entra passwords.
+- Resumable server state contains no password, client secret, certificate or private key. Private keys entered in the wizard are encrypted before they are written, and are never logged.
 - Secrets use atomic file replacement, restrictive permissions, and a backup of any existing configuration.
 - Database checks distinguish DNS, TCP, TLS, authentication, missing database, and permission failures without returning a password or connection string.
 - At least one login method is mandatory. Local passwords require 14 characters with upper/lowercase, number, and symbol.
@@ -72,7 +84,7 @@ A few non-secret wizard steps are shown below. The authorization screen itself e
 
 ## Interrupted setup and local recovery
 
-Non-secret choices are saved in `.compdesk/setup-state.json`. Restarting the setup server issues a new one-time token and resumes those choices. Passwords must be re-entered.
+Non-secret choices are saved in `.compdesk/setup-state.json`. Restarting the setup server issues a new one-time token and resumes those choices. Passwords, secrets, certificates and keys must be re-entered.
 
 For Docker, restart only the uninstalled application container and read its logs:
 

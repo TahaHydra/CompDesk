@@ -10,7 +10,7 @@ Demo credentials are hidden by default. For a clean development database, `npm r
 
 ## Personal language
 
-New accounts start in the language selected during installation unless they already have a supported preference. Open **My Profile** (**Mon profil**), choose **English** or **Français**, and save. Only your account changes, and it keeps your choice if a Super Admin later changes the workspace language in **Admin → Settings → Language**. Your choice follows you to other devices and applies to the navigation, dashboard, statistics, profile, ticket-creation flow and Help Center. Names and content entered by users remain in their original language.
+New accounts start in the language selected during installation unless they already have a supported preference. Open **My Profile** (**Mon profil**), choose **English** or **Français**, and save. Only your account changes, and it keeps your choice if a Super Admin later changes the workspace language in **Admin → Settings → Language**. Your choice follows you to other devices and applies to the whole interface, including administration, dates, error messages and the emails CompDesk sends you. The built-in ticket form and its fields (Title, Description, Priority, Severity, Attachments and Tags) are translated too. Anything your organization wrote stays as written: department, category and tag names, custom fields, custom forms and messages. If an administrator renames a built-in field, everyone sees that name.
 
 ## Statistics
 
@@ -53,7 +53,7 @@ Select **Help Center** in the sidebar. Search looks through the current language
 ### Create a ticket
 
 1. Select **New Ticket**.
-2. Select a **Department** first.
+2. Select a **Department** first. If you can only use one, it is already selected.
 3. Select one of that department’s active **Categories**, when categories exist.
 4. CompDesk resolves the effective **Ticket Template**.
 5. If administrators linked Help Center articles to the category, **This might answer your question** appears above the form. Open an article to read it without losing what you've entered. Select **This solved it** to leave without creating a ticket, or **Continue with my request** to hide the suggestions. They never block submitting.
@@ -79,6 +79,26 @@ Visible required fields and configured rules are shown in the browser, then inde
 You can add public comments and view notifications. Internal notes are never shown to end users.
 
 **Who am I talking to?** Hover or click any name (requester, assignee, message author, watcher, or a name in a ticket list) to open the person's card: their name, photo, role and department. Each message also shows the author's role (Requester, Agent, Department admin) and your own messages say **You**. If two people in the same ticket share a name, a short hint (part of their email, or their department) appears next to it. Whether the card also shows an email address, preferred language or job title depends on your organisation's privacy setting. Set your own job title in **My Profile**.
+
+### Priority and severity
+
+**Priority** is how quickly support should act. **Severity** is how serious the impact is. A minor problem can be urgent, and a serious one can have a low priority once a workaround exists.
+
+| Priority | Meaning |
+| --- | --- |
+| Low | Can wait until other work is done. |
+| Normal | Handled in the usual order. |
+| High | Handled before normal requests. |
+| Urgent | Needs attention right away. |
+
+| Severity | Meaning |
+| --- | --- |
+| S1 · Critical | A service is down or many people cannot work. |
+| S2 · Major | An important function is badly degraded. |
+| S3 · Moderate | Some people are affected, or there is a workaround. |
+| S4 · Minor | Minor issue with little effect on work. |
+
+Each level always shows its name beside its color, so color is never the only cue.
 
 ## Agents
 
@@ -118,6 +138,7 @@ Configure:
 - main, compact, light, and dark logos;
 - favicon and optional login background;
 - primary and accent colors;
+- the logo at the top of the navigation, on by default (hiding it keeps the application name);
 - local and Microsoft login visibility and Microsoft button text;
 - optional demo-account information.
 
@@ -127,7 +148,7 @@ Disabling a login method is enforced by the authentication server, not only hidd
 
 ### Departments
 
-Each department has active/public/auto-assignment settings and an optional default Ticket Template. An empty assignment inherits the protected system default. Users see public departments; agents see their assigned departments; department administrators see departments they administer; super administrators see all.
+Each department has active/public/auto-assignment settings and an optional default Ticket Template. An empty assignment inherits the protected system default. Users see public departments and the private ones they can request in; agents see their assigned departments; department administrators see departments they administer; super administrators see all.
 
 A super administrator assigns active ADMIN users in the department editor. A department administrator can choose any active shared template as that department's default, but cannot rename, delete, deactivate, or change the membership of the department.
 
@@ -135,7 +156,11 @@ A department with categories or historical tickets cannot be hard-deleted. Deact
 
 ### Categories
 
-Every category belongs to exactly one department. Different departments may reuse the same name. Category administration shows the owner, ticket count, and whether its effective template is inherited or overridden.
+Every category belongs to exactly one department. Different departments may reuse the same name. **Admin → Categories** lists them under their department, with the status, the ticket form in effect and a link to the category's tickets. Search, filter by department or status, and collapse the departments you don't need; the filters stay in the page address.
+
+Tick categories, or a whole department, to assign a ticket form to all of them at once. Super administrators can also archive, restore or copy the selection.
+
+**Copy to departments** creates an independent category in each chosen department, with the same description, ticket form and suggested articles. The preview shows what will be created. A department that already has a category with that name is skipped, and later changes to one copy never affect the others. Tickets are not copied.
 
 Super administrators can rename, move, archive/restore, or delete categories where history permits. Department administrators can choose any active shared template as an override for categories in departments they administer, or restore inheritance from the department default. They cannot modify categories in another department. A category with tickets cannot be moved or hard-deleted; archive it to preserve historical ticket relationships.
 
@@ -180,21 +205,33 @@ Canned responses remain reusable comment text for agents. They do not define tic
 
 Choose who can see each person's email address, preferred language and job title: **Higher roles only** (default), **Same role and higher**, **All staff**, or **Everyone**. A preview shows what, for example, a requester sees on an agent's card before you save. Name, photo, role and the relevant department are always visible. Details are only ever shown for people someone already works with, a department admin counts as an administrator only in the departments they administer, and Super Admins always see everything. **Ticket requesters** (on by default) lets staff who can open a ticket always see its requester's details, even a colleague with the same role: an agent handling a ticket another agent submitted can still email them. A small internal team can simply set **Email address → Everyone**. Super Admins can also set anyone's job title in **Admin → Users**.
 
+### Priority and severity colors: Super Admin → Settings → Priority and severity
+
+Choose one of nine preset colors for each level. Every preset stays readable in the light and dark themes. **Restore defaults** returns to the original colors. Changing a color does not change any ticket, filter or API value.
+
 ### Other settings
 
+Settings are grouped by subject in a side menu, or in one list on a phone. Each section has its own address, and unsaved changes are kept while you look at another section.
+
 - **Language**: the workspace language for the sign-in page, new accounts and everyone who has not picked a language in **My Profile**. Saving updates those accounts at once; personal choices are kept.
-- **SMTP**: the email delivery provider (SMTP or Microsoft 365 / Graph), its credentials and test mail.
-- **Email Notifications**: per-event delivery controls. They can be turned on once the selected provider is configured: SMTP needs a valid From address and authentication; Microsoft 365 / Graph needs its tenant ID, application client ID, sender mailbox and client secret. If something is missing, the tab says what. Turning a notification off is always possible.
-- **Entra ID**: Microsoft OIDC credentials; restart after environment changes.
+- **Email Delivery**: the email delivery provider (SMTP or Microsoft 365 / Graph), its credentials or certificate, and test mail.
+- **Email Notifications**: per-event delivery controls. They can be turned on once the selected provider is configured: SMTP needs a valid From address and authentication; Microsoft 365 / Graph needs its tenant ID, application client ID, sender mailbox and a client secret or certificate. If something is missing, the tab says what. Turning a notification off is always possible.
+- **Single sign-on**: Microsoft Entra ID (client secret or certificate) or another OpenID Connect provider; restart after saving. See [Single sign-on](SINGLE_SIGN_ON.md).
 - **Quick Links**: up to 16 validated HTTP/HTTPS dashboard links with optional PNG, JPEG, WebP, GIF, or ICO images. Source files may be up to 5 MB and must have sensible icon proportions. CompDesk preserves the aspect ratio, resizes inside 128×128 without stretching or enlarging small images, stores a compact WebP, and renders it at 32 px on the dashboard.
 - **Security**: local login control (also reflected in Branding).
 - **Privacy**: who sees email addresses, preferred language and job titles (see above).
 - **Features**: attachments, quick links, external API, and webhooks.
 - **API Clients**: scoped API keys and optional department restrictions.
 
+### Giving requesters access to private departments
+
+In **Admin → Users**, open **Request access** beside a requester and tick the private departments where they can open tickets. Public departments are open to everyone and are shown ticked. See [Where requesters can open tickets](PERMISSIONS.md#where-requesters-can-open-tickets).
+
+The department filter lists everyone linked to a department: its agents, its administrators and the requesters given access to it, directly or through a group. **Without a department** finds accounts that have none.
+
 ### Enabling many accounts
 
-In **Admin → Users**, choose **Disabled accounts** in the status filter and select **Enable all**, or tick individual rows and select **Enable** or **Disable**. The search box narrows the selection first. Enabling skips accounts whose address ends in `.invalid` until you correct it. Disabling signs people out and never disables your own account or the last active Super Admin. Each bulk change is recorded in the audit log.
+In **Admin → Users**, choose **Disabled accounts** in the status filter and select **Enable all**, or tick individual rows and select **Enable** or **Disable**. The search box and the department filter narrow the selection first. Enabling skips accounts whose address ends in `.invalid` until you correct it. Disabling signs people out and never disables your own account or the last active Super Admin. Each bulk change is recorded in the audit log.
 
 ### Email activity
 

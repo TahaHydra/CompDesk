@@ -9,7 +9,7 @@ Authorization is enforced server-side by route guards and centralized department
 | Compare department workload | No | Assigned departments | Administered or agent-assigned departments | All departments |
 | My performance | No | Own work in assigned departments | Own work in administered or agent-assigned departments | Own work across all departments |
 | Compare agents | No | No | Agents in administered departments only | All staff across all departments |
-| Create a ticket | Active public departments | Assigned departments | Administered or agent-assigned departments | Any active department |
+| Create a ticket | Active public departments, and private ones they were given access to | Assigned departments | Administered or agent-assigned departments | Any active department |
 | Public comments | Own visible tickets | Visible department tickets | Visible department tickets | All tickets |
 | Internal notes | No | Visible department tickets | Visible department tickets | All tickets |
 | Edit own reply or note | Own public replies, within 24 hours | Within 24 hours | Within 24 hours; any time in administered departments | Any time |
@@ -19,6 +19,8 @@ Authorization is enforced server-side by route guards and centralized department
 | Remove an attachment | Only files they uploaded on their own ticket | Visible department tickets | Visible department tickets | All tickets |
 | Assign/claim | No | Eligible tickets in assigned departments | Eligible tickets in visible departments | All eligible tickets |
 | Edit department configuration | No | No | Default form for administered departments | All department settings |
+| Assign ticket forms to categories, one or several at once | No | No | Categories in administered departments | All categories |
+| Create, rename, copy, archive, restore or delete categories | No | No | No | Yes |
 | Withdraw own unassigned ticket | Yes | Yes, when requester | Yes, when requester | Yes |
 | Permanently remove ticket | No | No | No | Yes, with confirmation and audit |
 | Add or remove tags on a ticket | At creation only, if the form shows Tags | Visible department tickets | Visible department tickets | All tickets |
@@ -27,6 +29,12 @@ Authorization is enforced server-side by route guards and centralized department
 | View audit logs | No | No | No | Yes |
 
 Deleting a reply or note replaces it with a "Deleted" placeholder for everyone; staff also see who deleted it and when. The original text stays in the database for audit and only Super Admins can read it. Removing an attachment deletes the stored file from CompDesk; only its name, size, hash and who removed it are kept. Copies made earlier by your backups are not affected. Attachments recorded without an uploader (older rows) cannot be removed by requesters.
+
+## Where requesters can open tickets
+
+A requester can open tickets in every active **public** department, plus the private departments they were given access to. A Super Admin grants that access in **Admin → Users → Request access**, or through a group linked to the department with the requester role. The same rule decides which departments, categories, tags, ticket forms and article suggestions the person can read, in the interface and in the API.
+
+Request access grants nothing else: it never shows other people's tickets, never adds someone to the assignee list and never counts as working in the department. It applies to requesters only. An agent or administrator with a leftover requester membership gains nothing from it; staff use their department assignments.
 
 ## People details and privacy
 
