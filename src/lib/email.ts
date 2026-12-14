@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { getMailSettings, mailProvider, graphMailConfig, sendGraphMail } from '@/lib/graph-mail';
 import nodemailer from 'nodemailer';
 import { EMAIL_CONCURRENCY } from '@/lib/email-queue-policy';
@@ -117,7 +116,8 @@ let queueTransport: { key: string; transport: SmtpSender } | undefined;
 
 /** Pooled transport for the delivery queue, rebuilt whenever the resolved SMTP settings change. */
 function queueSmtpTransport(smtp: SmtpConfig): SmtpSender {
-    const key = createHash('sha256').update(JSON.stringify(smtp)).digest('hex');
+    // Compared in memory only; the transport options already hold the same values.
+    const key = JSON.stringify(smtp);
     if (queueTransport?.key === key) return queueTransport.transport;
     const transport = nodemailer.createTransport({
         ...smtpTransportOptions(smtp),
