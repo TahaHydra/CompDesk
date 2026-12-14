@@ -1,6 +1,6 @@
 {
   "name": "compdesk",
-  "version": "0.9.0-beta.6.1",
+  "version": "0.9.0-beta.7",
   "private": true,
   "author": "Taha Laachari",
   "license": "MIT",
@@ -48,7 +48,7 @@
     "db:up": "docker compose -f docker-compose.dev.yml up -d db",
     "db:down": "docker compose -f docker-compose.dev.yml stop db",
     "setup": "npm run db:generate && npm run db:migrate:prod",
-    "verify": "npm run lint && npm run typecheck && npm run test:ci && npm run build",
+    "verify": "npm run lint && npm run typecheck && npm run test:migration:glpi && npm run test:ci && npm run build",
     "relay:dependencies": "node scripts/dependency-relay.mjs",
     "relay:dependencies:windows": "pwsh -NoProfile -File scripts/npm-relay.ps1",
     "test": "jest --passWithNoTests",
