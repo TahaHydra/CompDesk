@@ -47,7 +47,7 @@ In the table above, "assigned" and "administered" departments come from these gr
 - **Requests made by staff** follow the same rules: an agent does not see their own request in a department they have no access to.
 - **Moving a ticket** to another department or category requires access to both. Assignees who cannot open it there must be removed first.
 - **Agents of different categories** of one department do not appear in each other's staff list or person cards.
-- **Changing someone's role** removes the direct grants the new role cannot use. They do not come back if the role changes again.
+- **Changing someone's role** removes the direct grants the new role cannot use. They do not come back if the role changes again. A Super Admin's departments and categories only decide which new tickets they are told about; if the role is lowered to Agent or Admin, they become the tickets the person can open, as in earlier versions.
 
 Organizations are optional and group departments for administration only. They are not separate tenants: accounts, sign-in, branding, email and Super Admins are shared by the whole installation. Administering an organization gives no access to users, settings or the organization itself.
 

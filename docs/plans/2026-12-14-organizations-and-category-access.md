@@ -1,6 +1,6 @@
 # Organizations and category-scoped agents
 
-Status on 14 December 2026: **built, reviewed and verified locally on `release/v0.9.0-beta.8`.** Nothing is pushed, merged or published. The package version is still beta.7 and there are no beta.8 release notes.
+Status on 14 December 2026: **built, reviewed, verified and pushed on `release/v0.9.0-beta.8`, prepared as version 0.9.0-beta.8.** The [release note](../releases/v0.9.0-beta.8.md) is written. Nothing is merged, tagged, published or announced.
 
 | Commit | Content |
 | --- | --- |
@@ -65,6 +65,16 @@ A second review covered the beta.8 certificate and requester work and found:
 - **A private key pasted into a certificate field was stored unencrypted**, and for Microsoft sign-in shown again in Settings. This can happen with a combined certificate-and-key file loaded into both fields. Every certificate field (Microsoft sign-in, Microsoft 365 mail, SMTP, generic OIDC, first-run setup) now refuses text that contains a private key.
 - **Microsoft 365 mail accepted a key without its certificate.** It was checked against a certificate from the environment and then never used. This is now refused.
 
+### Second review
+
+A second outside review of the pushed branch found no ticket access bypass and raised three points, all confirmed and fixed:
+
+- **A category could move while the access editor was open.** Saving then granted it in its new department. The editor now sends the department of each chosen category, and a move in between answers 409.
+- **Turning Organizations off could race an organization change.** Both now take the same lock and check under it.
+- **A Super Admin's chosen departments** become real access if the role is lowered. This was already the case in beta.7 and is kept; the access editor and the permissions guide now say so.
+
+Checking compatibility for the release also found that the private-key check of the first review ran when an existing SMTP or OIDC certificate was read, not only when one was saved. An installation upgraded from beta.7 with a combined certificate and key in one of those fields would have stopped sending mail or signing in. The check now runs only when saving.
+
 ## Checked
 
 | Check | Result |
@@ -77,7 +87,8 @@ A second review covered the beta.8 certificate and requester work and found:
 | Backup, backup check and isolated restore (`backup.mjs`, `verify-backup.mjs`, `restore-rehearsal.mjs`) | Pass. A second restore compared row counts, the ticket checksum and attachments with the source: identical. |
 | Production build, then 10 browser tests in French and English, fresh installation included | Pass |
 | Known vulnerabilities in dependencies (`npm audit`) | None |
-| Secret scan (gitleaks) of the 13 beta.8 commits | No leaks |
+| Secret scan (gitleaks) of the beta.8 commits | No leaks |
+| GitHub CI and Security workflows (CodeQL, gitleaks, Trivy) on the pushed branch | Pass |
 | Docker image build and lifecycle (`scripts/docker-lifecycle.test.mjs`): install over HTTP, restart, persistence, recovery checks | Pass (5 tests) |
 | Image scan (Trivy, high and critical with a fix available, as in CI) | None |
 
@@ -99,8 +110,9 @@ PostgreSQL uses the existing department and category indexes. No new index is ne
 
 1. The screenshot of setup step 7.
 2. Real Microsoft certificate sign-in and Microsoft 365 mail in a test tenant. Only simulated Microsoft responses were used.
-3. CodeQL runs only on GitHub, so it has not run on these changes.
+3. Publication, following [the release checklist](../PUBLIC_RELEASE_CHECKLIST.md): merge, tag `v0.9.0-beta.8`, let the image workflow publish and scan the image, check anonymous access, then `npm run release:announce -- 0.9.0-beta.8`.
 
+New migrations must be named after `20261215100000_organizations_and_category_access` so that they keep running in order.
 
 Known limits that this work does not change: certificate sign-in and Microsoft 365 mail were tested only with simulated Microsoft responses, the first-run wizard is in English only, and the default purple is slightly below the recommended contrast in dark mode.
 
