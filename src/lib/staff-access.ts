@@ -17,7 +17,12 @@ const grantsSchema = z.object({
 }).strict();
 
 /** `expected` is what the editor showed, so two administrators cannot overwrite each other unnoticed. */
-export const staffAccessSchema = z.object({ grants: grantsSchema, expected: grantsSchema }).strict();
+export const staffAccessSchema = z.object({
+    grants: grantsSchema,
+    expected: grantsSchema,
+    /** Department of each chosen category as the editor showed it. Optional for older clients. */
+    categoryDepartments: z.record(z.guid(), z.guid()).optional(),
+}).strict();
 export type StaffGrants = z.infer<typeof grantsSchema>;
 
 async function directGrants(db: Prisma.TransactionClient, userId: string): Promise<StaffGrants> {
@@ -70,7 +75,7 @@ const same = (left: string[], right: string[]) => left.length === right.length &
  * and group grants are never touched. Returns how many open tickets are still assigned to the
  * person although they can no longer open them.
  */
-export async function replaceStaffGrants(userId: string, { grants, expected }: z.infer<typeof staffAccessSchema>) {
+export async function replaceStaffGrants(userId: string, { grants, expected, categoryDepartments }: z.infer<typeof staffAccessSchema>) {
     return prisma.$transaction(async (tx) => {
         // A role change updates the same row first, so a requester can never be left with staff grants.
         const [user] = await tx.$queryRaw<Array<{ role: Role }>>`SELECT role FROM users WHERE id = ${userId} FOR UPDATE`;
@@ -93,6 +98,10 @@ export async function replaceStaffGrants(userId: string, { grants, expected }: z
             added.departments.length ? await tx.queue.count({ where: { id: { in: added.departments }, isActive: true } }) : 0,
             await tx.category.findMany({ where: { id: { in: grants.categoryIds } }, select: { id: true, queueId: true, isActive: true, archivedAt: true, queue: { select: { isActive: true } } } }),
         ];
+        // The category moved after the editor was opened: the person would land in another department.
+        if (categoryDepartments && categories.some((category) => category.id in categoryDepartments && categoryDepartments[category.id] !== category.queueId)) {
+            throw new StaffAccessError('A category moved to another department in the meantime. Review the access again before saving.', 409);
+        }
         const usable = new Set(categories.filter((category) => category.isActive && !category.archivedAt && category.queue.isActive).map(({ id }) => id));
         if (departments !== added.departments.length || categories.length !== grants.categoryIds.length || added.categories.some((id) => !usable.has(id))) {
             throw new StaffAccessError('One or more departments or categories do not exist or are inactive');

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import { getBrandingConfig, saveBrandingConfig } from '@/lib/branding';
@@ -17,7 +18,7 @@ import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, 
 import { defaultSsoButtonText, isDefaultSsoButtonText, parseSsoProvider, SSO_OIDC_SLOT_KEY } from '@/lib/sso-presets';
 import { assertKeyMatchesCertificate, normalizePem, parseCertificates, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
 import { AuthenticationPolicyError } from '../../../../scripts/auth-policy.mjs';
-import { organizationsInUse } from '@/lib/organizations';
+import { lockOrganizations, ORGANIZATIONS_IN_USE, OrganizationError, organizationsInUse } from '@/lib/organizations';
 import { MicrosoftCredentialError } from '../../../../scripts/microsoft-credential.mjs';
 
 const SMTP_PEM_KEYS = new Set(['smtp_ca_certificate', 'smtp_client_certificate', 'smtp_client_key']);
@@ -172,8 +173,9 @@ export async function PATCH(request: Request) {
         const submitted = (key: string) => values.get(key) ?? undefined;
 
         // Hiding organizations that still grant access would leave administrators nobody can see or remove.
-        if (submitted('feature_organizations_enabled') === 'false' && await organizationsInUse() > 0) {
-            return NextResponse.json({ error: 'Remove every department and administrator from your organizations before turning them off.' }, { status: 409 });
+        const disablesOrganizations = submitted('feature_organizations_enabled') === 'false';
+        if (disablesOrganizations && await organizationsInUse() > 0) {
+            return NextResponse.json({ error: ORGANIZATIONS_IN_USE }, { status: 409 });
         }
 
         // Authentication policy: one shared guard for lockout prevention and provider switching.
@@ -248,13 +250,23 @@ export async function PATCH(request: Request) {
         const dbEntries = [...values].filter(([key]) => !ENV_ONLY_KEYS.has(key) && key !== 'sso_button_text');
         const upserts = dbEntries.filter((entry): entry is [string, string] => entry[1] !== null && !(DB_SECRET_KEYS.has(entry[0]) && entry[1].trim() === ''));
         const removals = dbEntries.filter(([, value]) => value === null).map(([key]) => key);
-        await prisma.$transaction([
+        const writes = (db: Pick<Prisma.TransactionClient, 'appSetting'>) => [
             ...upserts.map(([key, value]) => {
                 const stored = (key === 'smtp_password' || key === 'smtp_client_key') ? encryptSettingSecret(value) : value;
-                return prisma.appSetting.upsert({ where: { key }, update: { value: stored }, create: { key, value: stored } });
+                return db.appSetting.upsert({ where: { key }, update: { value: stored }, create: { key, value: stored } });
             }),
-            ...(removals.length ? [prisma.appSetting.deleteMany({ where: { key: { in: removals } } })] : []),
-        ]);
+            ...(removals.length ? [db.appSetting.deleteMany({ where: { key: { in: removals } } })] : []),
+        ];
+        if (disablesOrganizations) {
+            // Checked again under the lock organization changes take, so none can be filled meanwhile.
+            await prisma.$transaction(async (tx) => {
+                await lockOrganizations(tx);
+                if (await organizationsInUse(tx) > 0) throw new OrganizationError(ORGANIZATIONS_IN_USE, 409);
+                for (const write of writes(tx)) await write;
+            });
+        } else {
+            await prisma.$transaction(writes(prisma));
+        }
         const submittedButtonText = submitted('sso_button_text');
         if (submittedProvider || submittedButtonText) {
             // The button text lives in the public branding config. Without an explicit text, follow the
@@ -278,7 +290,7 @@ export async function PATCH(request: Request) {
         if (error instanceof SettingsValidationError || error instanceof TlsMaterialError || error instanceof OidcConfigError || error instanceof MicrosoftCredentialError) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
-        if (error instanceof AuthenticationPolicyError || error instanceof SettingsSecretError || error instanceof ManagedEnvironmentError) {
+        if (error instanceof AuthenticationPolicyError || error instanceof SettingsSecretError || error instanceof ManagedEnvironmentError || error instanceof OrganizationError) {
             return NextResponse.json({ error: error.message }, { status: 409 });
         }
         return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });

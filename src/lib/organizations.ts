@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { getFeatureFlag } from '@/lib/feature-flags';
 import { departmentAdministratorsWhere } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 
@@ -38,6 +39,17 @@ export const organizationSelect = {
 
 type Update = z.infer<typeof updateOrganizationSchema>;
 
+/**
+ * Serializes organization changes with each other and with turning the feature off, so that a
+ * check made under the lock still holds when the change is saved.
+ */
+export async function lockOrganizations(tx: Prisma.TransactionClient) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(1937824633)`;
+}
+
+export const ORGANIZATIONS_DISABLED = 'Turn on Organizations in Settings → Features first';
+export const ORGANIZATIONS_IN_USE = 'Remove every department and administrator from your organizations before turning them off.';
+
 // Administration, not ticket access: an ADMIN who is already an agent of the department still
 // gains or loses the administrator powers there, and the review must show it.
 const administratorsOf = async (tx: Prisma.TransactionClient, queueId: string) =>
@@ -51,7 +63,10 @@ const administratorsOf = async (tx: Prisma.TransactionClient, queueId: string) =
 export async function updateOrganization({ id, reviewToken, administratorIds, departmentIds, ...fields }: Update) {
     return prisma.$transaction(async (tx) => {
         // One organization change at a time, so that the reviewed outcome is the applied one.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(1937824633)`;
+        await lockOrganizations(tx);
+        // While the feature is off its page is hidden, so an organization may only be emptied.
+        const grows = fields.name !== undefined || fields.description !== undefined || Boolean(administratorIds?.length) || Boolean(departmentIds?.length);
+        if (grows && !await getFeatureFlag('feature_organizations_enabled', tx)) throw new OrganizationError(ORGANIZATIONS_DISABLED, 409);
         const organization = await tx.organization.findUnique({ where: { id }, select: { name: true, departments: { select: { id: true } } } });
         if (!organization) throw new OrganizationError('Organization not found', 404);
 
@@ -102,7 +117,7 @@ export async function updateOrganization({ id, reviewToken, administratorIds, de
 
 export async function deleteOrganization(id: string) {
     return prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(1937824633)`;
+        await lockOrganizations(tx);
         const organization = await tx.organization.findUnique({ where: { id }, select: { name: true, _count: { select: { departments: true, members: true, groups: true } } } });
         if (!organization) throw new OrganizationError('Organization not found', 404);
         const { departments, members, groups } = organization._count;
@@ -113,6 +128,6 @@ export async function deleteOrganization(id: string) {
 }
 
 /** Organizations that still group departments or grant administration. While one exists the feature stays on. */
-export function organizationsInUse(): Promise<number> {
-    return prisma.organization.count({ where: { OR: [{ departments: { some: {} } }, { members: { some: {} } }, { groups: { some: {} } }] } });
+export function organizationsInUse(db: Pick<Prisma.TransactionClient, 'organization'> = prisma): Promise<number> {
+    return db.organization.count({ where: { OR: [{ departments: { some: {} } }, { members: { some: {} } }, { groups: { some: {} } }] } });
 }

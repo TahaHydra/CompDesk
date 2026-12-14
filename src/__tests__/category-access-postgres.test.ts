@@ -346,6 +346,12 @@ suite('tickets follow department, category and organization grants', () => {
         expect((await save({ ...none, categoryIds: [organization.a] }, before.grants)).status).toBe(400);
         expect((await save(none, none, people.requester.id)).status).toBe(400);
         expect((await read()).grants).toEqual(before.grants);
+        // The editor showed m365 under another department than its current one: nothing is saved.
+        const stale = await putStaffAccess(request('/x', { method: 'PUT', body: {
+            grants: { ...none, categoryIds: [category.m365] }, expected: before.grants, categoryDepartments: { [category.m365]: queue.hrA },
+        } }), params(id));
+        expect(stale.status).toBe(409);
+        expect((await read()).grants).toEqual(before.grants);
 
         const held = await newTicket('held', ['itA', 'auth']);
         await db.ticketAssignee.create({ data: { ticketId: held.id, userId: id, assignedById: id } });

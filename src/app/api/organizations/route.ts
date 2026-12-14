@@ -5,7 +5,7 @@ import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import logger from '@/lib/logger';
-import { createOrganizationSchema, deleteOrganization, OrganizationError, organizationSelect, updateOrganization, updateOrganizationSchema } from '@/lib/organizations';
+import { createOrganizationSchema, deleteOrganization, ORGANIZATIONS_DISABLED, OrganizationError, organizationSelect, updateOrganization, updateOrganizationSchema } from '@/lib/organizations';
 import { prisma } from '@/lib/prisma';
 
 // Organizations are managed by Super Admins only; their administrators cannot change them.
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     try {
         const actor = await superAdmin();
         if (!actor) return forbidden();
-        if (!await getFeatureFlag('feature_organizations_enabled')) return NextResponse.json({ error: 'Turn on Organizations in Settings → Features first' }, { status: 409 });
+        if (!await getFeatureFlag('feature_organizations_enabled')) return NextResponse.json({ error: ORGANIZATIONS_DISABLED }, { status: 409 });
         const parsed = createOrganizationSchema.safeParse(await req.json().catch(() => null));
         if (!parsed.success) return NextResponse.json({ error: 'Invalid request', details: parsed.error.flatten() }, { status: 400 });
         const organization = await prisma.organization.create({ data: parsed.data, select: organizationSelect });
@@ -52,12 +52,6 @@ export async function PATCH(req: NextRequest) {
         if (!actor) return forbidden();
         const parsed = updateOrganizationSchema.safeParse(await req.json().catch(() => null));
         if (!parsed.success) return NextResponse.json({ error: 'Invalid request', details: parsed.error.flatten() }, { status: 400 });
-        // While the feature is off its page is hidden, so only clearing what is left is allowed.
-        const { name, description, administratorIds, departmentIds } = parsed.data;
-        const grows = name !== undefined || description !== undefined || Boolean(administratorIds?.length) || Boolean(departmentIds?.length);
-        if (grows && !await getFeatureFlag('feature_organizations_enabled')) {
-            return NextResponse.json({ error: 'Turn on Organizations in Settings → Features first' }, { status: 409 });
-        }
         const { organization, added, removed } = await updateOrganization(parsed.data);
         await auditLog({
             userId: actor.id,

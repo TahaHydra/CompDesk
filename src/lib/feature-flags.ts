@@ -1,10 +1,12 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { FEATURE_FLAGS, type FeatureFlagKey } from '@/lib/feature-flag-defaults';
 
 export { FEATURE_FLAGS, type FeatureFlagKey };
 
-export async function getFeatureFlag(key: FeatureFlagKey): Promise<boolean> {
-    const setting = await prisma.appSetting.findUnique({ where: { key } });
+/** `db` may be an open transaction, so a check and the change it guards see the same state. */
+export async function getFeatureFlag(key: FeatureFlagKey, db: Pick<Prisma.TransactionClient, 'appSetting'> = prisma): Promise<boolean> {
+    const setting = await db.appSetting.findUnique({ where: { key } });
     if (!setting) return FEATURE_FLAGS[key];
     return setting.value !== 'false';
 }

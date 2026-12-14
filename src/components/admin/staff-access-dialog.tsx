@@ -54,7 +54,8 @@ export function StaffAccessDialog({ user, departments, onClose }: { user: Named;
                     </div>
                 ) : access.data && categories.data
                     // A refetch after a conflict starts again from the saved state.
-                    ? <AccessForm key={access.dataUpdatedAt} access={access.data} categories={categories.data} departments={departments} onClose={onClose} onConflict={() => void access.refetch()} />
+                    ? <AccessForm key={`${access.dataUpdatedAt}-${categories.dataUpdatedAt}`} access={access.data} categories={categories.data} departments={departments} onClose={onClose}
+                        onConflict={() => { void access.refetch(); void categories.refetch(); }} />
                     : <p role="status" className="py-6 text-sm text-muted-foreground">{t('Loading...')}</p>}
             </DialogContent>
         </Dialog>
@@ -121,7 +122,10 @@ function AccessForm({ access, categories, departments, onClose, onConflict }: {
 
     const save = useMutation({
         mutationFn: async () => {
-            const response = await fetch(`/api/users/${access.user.id}/access`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grants, expected: access.grants }) });
+            const response = await fetch(`/api/users/${access.user.id}/access`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+                grants, expected: access.grants,
+                categoryDepartments: Object.fromEntries(categories.filter(({ id }) => grants.categoryIds.includes(id)).map(({ id, queueId }) => [id, queueId])),
+            }) });
             const payload = await response.json();
             if (response.status === 409) onConflict();
             if (!response.ok) throw new Error(payload.error || 'Request failed');
@@ -143,7 +147,7 @@ function AccessForm({ access, categories, departments, onClose, onConflict }: {
     return (
         <>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-                {globalRole ? <p className="rounded-lg border bg-muted/40 p-3 text-sm">{t('Super Admins can open every ticket. These choices only decide which new tickets they are told about.')}</p> : (
+                {globalRole ? <p className="rounded-lg border bg-muted/40 p-3 text-sm">{t('Super Admins can open every ticket. These choices decide which new tickets they are told about. If their role is lowered to Agent or Admin, these become the tickets they can open.')}</p> : (
                     <section aria-labelledby={`${formId}-effective`} className="rounded-lg border bg-muted/40 p-3 text-sm" aria-live="polite">
                         <h3 id={`${formId}-effective`} className="font-medium">{t('Can open tickets in')}</h3>
                         {reachable.length ? (
