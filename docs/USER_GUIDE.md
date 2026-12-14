@@ -10,7 +10,7 @@ Demo credentials are hidden by default. For a clean development database, `npm r
 
 ## Personal language
 
-New accounts start in the language selected during installation unless they already have a supported preference. Open **My Profile** (**Mon profil**), choose **English** or **Français**, and save. Only your account changes. Your choice follows you to other devices and applies to the navigation, dashboard, statistics, profile, ticket-creation flow and Help Center. Names and content entered by users remain in their original language.
+New accounts start in the language selected during installation unless they already have a supported preference. Open **My Profile** (**Mon profil**), choose **English** or **Français**, and save. Only your account changes, and it keeps your choice if a Super Admin later changes the workspace language in **Admin → Settings → Language**. Your choice follows you to other devices and applies to the navigation, dashboard, statistics, profile, ticket-creation flow and Help Center. Names and content entered by users remain in their original language.
 
 ## Statistics
 
@@ -182,6 +182,7 @@ Choose who can see each person's email address, preferred language and job title
 
 ### Other settings
 
+- **Language**: the workspace language for the sign-in page, new accounts and everyone who has not picked a language in **My Profile**. Saving updates those accounts at once; personal choices are kept.
 - **SMTP**: the email delivery provider (SMTP or Microsoft 365 / Graph), its credentials and test mail.
 - **Email Notifications**: per-event delivery controls. They can be turned on once the selected provider is configured: SMTP needs a valid From address and authentication; Microsoft 365 / Graph needs its tenant ID, application client ID, sender mailbox and client secret. If something is missing, the tab says what. Turning a notification off is always possible.
 - **Entra ID**: Microsoft OIDC credentials; restart after environment changes.
@@ -190,6 +191,10 @@ Choose who can see each person's email address, preferred language and job title
 - **Privacy**: who sees email addresses, preferred language and job titles (see above).
 - **Features**: attachments, quick links, external API, and webhooks.
 - **API Clients**: scoped API keys and optional department restrictions.
+
+### Enabling many accounts
+
+In **Admin → Users**, choose **Disabled accounts** in the status filter and select **Enable all**, or tick individual rows and select **Enable** or **Disable**. The search box narrows the selection first. Enabling skips accounts whose address ends in `.invalid` until you correct it. Disabling signs people out and never disables your own account or the last active Super Admin. Each bulk change is recorded in the audit log.
 
 ### Email activity
 

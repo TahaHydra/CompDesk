@@ -16,11 +16,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { PageHeader } from '@/components/layout/page-header';
-import { Settings, Mail, Shield, Send, Save, AlertTriangle, CheckCircle2, Link as LinkIcon, Plus, X, Lock, Palette, Upload, Loader2, Webhook, RefreshCw, Users, History } from 'lucide-react';
+import { Settings, Mail, Shield, Send, Save, AlertTriangle, CheckCircle2, Link as LinkIcon, Plus, X, Lock, Palette, Upload, Loader2, Webhook, RefreshCw, Users, History, Globe2 } from 'lucide-react';
 import { BrandingSettings } from '@/components/admin/branding-settings';
 import { UpdateSettings } from '@/components/admin/update-settings';
 import { DemoSettings } from '@/components/admin/demo-settings';
 import { PeoplePrivacySettings } from '@/components/admin/people-privacy-settings';
+import { WorkspaceLanguageSettings } from '@/components/admin/workspace-language-settings';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Switch } from '@/components/ui/switch';
 import { useState, useEffect } from 'react';
@@ -117,9 +118,9 @@ function EmailTogglesTab() {
         mutationFn: async (data: Record<string, string>) => updateSettings(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['settings'] });
-            toast({ title: 'Email preferences saved' });
+            toast({ title: t('Email preferences saved') });
         },
-        onError: (error: Error) => toast({ title: 'Email preference could not be saved', description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Email preference could not be saved'), description: error.message, variant: 'destructive' }),
     });
 
     const handleToggle = (key: string) => {
@@ -148,24 +149,25 @@ function EmailTogglesTab() {
                         <span>{settings.email_delivery_issue}</span>
                     </div>
                 ) : null}
-                {toggles.map((t) => {
-                    const enabled = settings?.[t.key] === 'true';
+                {toggles.map((toggle) => {
+                    const enabled = settings?.[toggle.key] === 'true';
                     return (
-                        <div key={t.key} className="flex items-center justify-between p-3 rounded-lg border">
+                        <div key={toggle.key} className="flex items-center justify-between p-3 rounded-lg border">
                             <div>
-                                <p className="text-sm font-medium">{t.label}</p>
-                                <p className="text-xs text-muted-foreground">{t.desc}</p>
+                                <p className="text-sm font-medium">{t(toggle.label)}</p>
+                                <p className="text-xs text-muted-foreground">{t(toggle.desc)}</p>
                             </div>
                             <Button
                                 variant={enabled ? 'default' : 'outline'}
                                 size="sm"
-                                onClick={() => handleToggle(t.key)}
+                                onClick={() => handleToggle(toggle.key)}
+                                aria-label={t(toggle.label)}
                                 aria-pressed={enabled}
                                 disabled={saveMutation.isPending || (!enabled && !deliveryReady)}
                                 className="gap-1.5 min-w-[80px]"
                             >
                                 {enabled ? <CheckCircle2 className="h-3.5 w-3.5" /> : null}
-                                {enabled ? 'On' : 'Off'}
+                                {enabled ? t('On') : t('Off')}
                             </Button>
                         </div>
                     );
@@ -552,7 +554,7 @@ function ApiClientsTab() {
                                         </p>
                                     </div>
                                     <Switch
-                                        variant="activation" aria-label={client.name} checked={client.isActive}
+                                        variant="activation" aria-label={`Active: ${client.name}`} checked={client.isActive}
                                         onCheckedChange={(checked) => updateClient.mutate({ id: client.id, isActive: checked })}
                                     />
                                 </div>
@@ -726,7 +728,7 @@ function WebhooksTab() {
             {webhooksQuery.isError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{webhooksQuery.error instanceof Error ? webhooksQuery.error.message : 'Failed to load webhooks'} <Button type="button" size="sm" variant="outline" onClick={() => webhooksQuery.refetch()}>Retry</Button></div> : null}
             {(webhooksQuery.data ?? []).map((webhook: any) => (
                 <Card key={webhook.id} className="border-0 shadow-sm"><CardContent className="space-y-3 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium">{webhook.name}</p><p className="break-all text-xs text-muted-foreground">{webhook.url}</p></div><Switch variant="activation" aria-label={webhook.name} checked={webhook.isActive} onCheckedChange={(checked) => updateWebhook.mutate({ id: webhook.id, isActive: checked })} /></div>
+                    <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium">{webhook.name}</p><p className="break-all text-xs text-muted-foreground">{webhook.url}</p></div><Switch variant="activation" aria-label={`Active: ${webhook.name}`} checked={webhook.isActive} onCheckedChange={(checked) => updateWebhook.mutate({ id: webhook.id, isActive: checked })} /></div>
                     <div className="flex flex-wrap gap-2">{webhook.events.map((event: string) => <Badge key={event} variant="outline">{event}</Badge>)}{webhook.secretNeedsEncryption ? <Badge variant="destructive">Secret migration required</Badge> : null}{webhook.failureCount ? <Badge variant="destructive">{webhook.failureCount} consecutive failures</Badge> : null}</div>
                     <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => { setSelectedWebhookId(webhook.id); deliveryAction.mutate({ webhookId: webhook.id, action: 'test' }); }} disabled={!webhook.isActive}>Send Test</Button><Button type="button" size="sm" variant="outline" onClick={() => setSelectedWebhookId(selectedWebhookId === webhook.id ? null : webhook.id)}>Delivery History</Button><Button type="button" size="sm" variant="outline" onClick={() => updateWebhook.mutate({ id: webhook.id, rotateSecret: true })}>Rotate Secret</Button>{webhook.secretNeedsEncryption ? <Button type="button" size="sm" variant="outline" onClick={() => updateWebhook.mutate({ id: webhook.id, encryptExistingSecret: true })}>Encrypt Existing Secret</Button> : null}<ConfirmDestructiveAction title="Disable webhook?" description={<>Delivery history for <strong>{webhook.name}</strong> will be retained.</>} pending={disableWebhook.isPending} onConfirm={() => disableWebhook.mutate(webhook.id)} trigger={<Button type="button" size="sm" variant="destructive">Disable</Button>} /></div>
                     {selectedWebhookId === webhook.id ? <div className="space-y-2 border-t pt-3"><p className="text-sm font-medium">Recent deliveries</p>{deliveriesQuery.isLoading ? <p className="text-xs text-muted-foreground">Loading delivery history…</p> : (deliveriesQuery.data ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No deliveries yet.</p> : (deliveriesQuery.data ?? []).map((delivery: any) => <div key={delivery.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs"><Badge variant={delivery.status === 'DELIVERED' ? 'default' : delivery.status === 'FAILED' ? 'destructive' : 'outline'}>{delivery.status}</Badge><span>{delivery.event}</span><span>Attempts: {delivery.attemptCount}</span>{delivery.responseStatus ? <span>HTTP {delivery.responseStatus}</span> : null}{delivery.errorStage ? <span>{delivery.errorStage}</span> : null}{delivery.status === 'FAILED' ? <Button type="button" size="sm" variant="outline" onClick={() => deliveryAction.mutate({ webhookId: webhook.id, action: 'retry', deliveryId: delivery.id })}>Retry</Button> : null}</div>)}</div> : null}
@@ -737,27 +739,30 @@ function WebhooksTab() {
 }
 export default function AdminSettingsPage() {
     const { t } = useLanguage();
-    const initialTab = useSearchParams().get('tab') === 'emails' ? 'emails' : 'branding';
+    const requestedTab = useSearchParams().get('tab');
+    const initialTab = requestedTab === 'emails' || requestedTab === 'language' ? requestedTab : 'branding';
     return (
         <div className="space-y-6">
-            <PageHeader icon={Settings} title="Settings" description="Application configuration" />
+            <PageHeader icon={Settings} title={t('Settings')} description={t('Application configuration')} />
 
             <Tabs defaultValue={initialTab}>
                 <TabsList className="w-full justify-start overflow-x-auto">
-                    <TabsTrigger value="branding" className="gap-1 min-w-max"><Palette className="h-3.5 w-3.5" /> Branding</TabsTrigger>
-                    <TabsTrigger value="smtp" className="gap-1 min-w-max"><Mail className="h-3.5 w-3.5" /> Email Delivery</TabsTrigger>
+                    <TabsTrigger value="branding" className="gap-1 min-w-max"><Palette className="h-3.5 w-3.5" /> {t('Branding')}</TabsTrigger>
+                    <TabsTrigger value="language" className="gap-1 min-w-max"><Globe2 className="h-3.5 w-3.5" /> {t('Language')}</TabsTrigger>
+                    <TabsTrigger value="smtp" className="gap-1 min-w-max"><Mail className="h-3.5 w-3.5" /> {t('Email Delivery')}</TabsTrigger>
                     <TabsTrigger value="emails" className="gap-1 min-w-max"><Send className="h-3.5 w-3.5" /> {t('Email Notifications')}</TabsTrigger>
                     <TabsTrigger value="sso" className="gap-1 min-w-max"><Shield className="h-3.5 w-3.5" /> {t('Single sign-on')}</TabsTrigger>
-                    <TabsTrigger value="links" className="gap-1 min-w-max"><LinkIcon className="h-3.5 w-3.5" /> Quick Links</TabsTrigger>
-                    <TabsTrigger value="security" className="gap-1 min-w-max"><Lock className="h-3.5 w-3.5" /> Security</TabsTrigger>
+                    <TabsTrigger value="links" className="gap-1 min-w-max"><LinkIcon className="h-3.5 w-3.5" /> {t('Quick Links')}</TabsTrigger>
+                    <TabsTrigger value="security" className="gap-1 min-w-max"><Lock className="h-3.5 w-3.5" /> {t('Security')}</TabsTrigger>
                     <TabsTrigger value="privacy" className="gap-1 min-w-max"><Users className="h-3.5 w-3.5" /> {t('Privacy')}</TabsTrigger>
-                    <TabsTrigger value="features" className="gap-1 min-w-max"><Settings className="h-3.5 w-3.5" /> Features</TabsTrigger>
-                    <TabsTrigger value="api" className="gap-1 min-w-max"><Shield className="h-3.5 w-3.5" /> API Clients</TabsTrigger>
-                    <TabsTrigger value="webhooks" className="gap-1 min-w-max"><Webhook className="h-3.5 w-3.5" /> Webhooks</TabsTrigger>
+                    <TabsTrigger value="features" className="gap-1 min-w-max"><Settings className="h-3.5 w-3.5" /> {t('Features')}</TabsTrigger>
+                    <TabsTrigger value="api" className="gap-1 min-w-max"><Shield className="h-3.5 w-3.5" /> {t('API Clients')}</TabsTrigger>
+                    <TabsTrigger value="webhooks" className="gap-1 min-w-max"><Webhook className="h-3.5 w-3.5" /> {t('Webhooks')}</TabsTrigger>
                     <TabsTrigger value="updates" className="gap-1 min-w-max"><RefreshCw className="h-3.5 w-3.5" /> {t('Updates')}</TabsTrigger>
                     <TabsTrigger value="demo" className="gap-1 min-w-max">{t('Demo data')}</TabsTrigger>
                 </TabsList>
                 <TabsContent value="branding"><BrandingSettings /></TabsContent>
+                <TabsContent value="language"><WorkspaceLanguageSettings /></TabsContent>
                 <TabsContent value="smtp"><MailSettingsTab /></TabsContent>
                 <TabsContent value="emails"><EmailTogglesTab /></TabsContent>
                 <TabsContent value="sso"><SsoSettings /></TabsContent>

@@ -9,9 +9,12 @@ import type { ConnectionOptions } from 'mysql2/promise';
 import { parseEnvFile } from '../orchestrator-core.mjs';
 import { resolveRuntimeEnvFiles } from '@/lib/runtime-paths';
 import { verifyFileRoots } from './files';
-import { applyMigration, inspectDestination, previewMigration, verifySourceBinding, type AttachmentIssue } from './destination';
+import {
+    applyMigration, deletedCounts, deletedReferences, inspectDestination, previewMigration, startImport, verifySourceBinding,
+    type AttachmentIssue,
+} from './destination';
 import { createMigrationMapper } from './mapping';
-import { readGlpi } from './source';
+import { readGlpi, validTimeZone } from './source';
 
 const help = `GLPI 11 → CompDesk
 
@@ -20,13 +23,16 @@ const help = `GLPI 11 → CompDesk
 
 The guided command reads GLPI, shows a preview and asks before importing.
 
-  --dry-run          Preview only.
-  --apply --yes     Apply in automation after printing the preview.
-  --source NAME     Stable label (2–24 letters, numbers or hyphens).
-  --files PATH      Read-only snapshot of the GLPI files directory.
-  --report PATH     Save a JSON summary and every unresolved attachment ID.
-  --env-file PATH   Load GLPI connection settings from a private file.
-  --help            Show this help.
+  --dry-run               Preview only.
+  --apply --yes           Apply in automation after printing the preview.
+  --source NAME           Stable label (2–24 letters, numbers or hyphens).
+  --files PATH            Read-only snapshot of the GLPI files directory.
+  --report PATH           Save a JSON summary and every unresolved attachment ID.
+  --env-file PATH         Load GLPI connection settings from a private file.
+  --restore-deleted       Recreate records deleted in CompDesk after an earlier import.
+  --source-timezone ZONE  GLPI server time zone for dates stored without one, such as Europe/Paris.
+  --assume-utc            Read GLPI dates stored without a time zone as UTC.
+  --help                  Show this help.
 
 GLPI connection environment:
   GLPI_DB_HOST, GLPI_DB_PORT (3306), GLPI_DB_NAME, GLPI_DB_USER,
@@ -65,6 +71,11 @@ async function loadRuntime() {
     if (!process.env.DATABASE_URL) throw new Error('CompDesk database configuration is missing. Finish CompDesk setup or set DATABASE_URL in your environment.');
 }
 
+const deletedLabels: Record<string, string> = {
+    users: 'Users', groups: 'Groups', departments: 'Departments', categories: 'Categories',
+    helpCollections: 'Knowledge base collections', knowledgeArticles: 'Knowledge articles', tickets: 'Tickets',
+};
+
 function printIssues(issues: AttachmentIssue[]) {
     if (!issues.length) return;
     console.log(`\n${issues.length.toLocaleString()} attachments need attention.`);
@@ -79,6 +90,7 @@ async function main() {
     const { values } = parseArgs({ options: {
         help: { type: 'boolean', short: 'h' }, 'dry-run': { type: 'boolean' }, apply: { type: 'boolean' }, yes: { type: 'boolean' },
         source: { type: 'string' }, files: { type: 'string' }, 'env-file': { type: 'string' }, report: { type: 'string' },
+        'restore-deleted': { type: 'boolean' }, 'source-timezone': { type: 'string' }, 'assume-utc': { type: 'boolean' },
     } });
     if (values.help) {
         console.log(help);
@@ -87,6 +99,9 @@ async function main() {
     if ((values['dry-run'] && values.apply) || (values.yes && !values.apply)) {
         throw new Error('Use --dry-run for preview only, or --apply --yes for unattended import.');
     }
+    const zone = values['source-timezone'];
+    if (zone !== undefined && values['assume-utc']) throw new Error('Use either --source-timezone or --assume-utc.');
+    if (zone !== undefined && !validTimeZone(zone)) throw new Error('Use an IANA time zone such as Europe/Paris with --source-timezone.');
 
     await loadRuntime();
     const input = values['env-file'] ? parseEnv(await readFile(values['env-file'], 'utf8')) : {};
@@ -161,7 +176,7 @@ async function main() {
         console.log('\nChecking the CompDesk destination and reading the GLPI snapshot.');
         const target = await inspectDestination(db, source);
         const progress = (message: string) => console.log(`  ${message}`);
-        snapshot = await readGlpi(mysql, progress);
+        snapshot = await readGlpi(mysql, progress, zone);
         verifySourceBinding(target, snapshot.fingerprint);
         const mapper = createMigrationMapper(snapshot.data, source, target.emails);
         const sourcePages = snapshot.pages;
@@ -170,19 +185,35 @@ async function main() {
         }
         const preview = await previewMigration(db, pages, target, files, progress);
         const plan = mapper.finishPreview();
-        const newUsers = plan.users.filter(user => user.id && !target.userIds.has(user.id)).length;
-        const summary = {
-            source, glpiVersion: snapshot.version,
-            newUsers, existingUsers: plan.users.length - newUsers,
-            newTickets: preview.totalTickets - preview.existingTickets, existingTickets: preview.existingTickets,
-            departments: plan.queues.length, categories: plan.categories.length,
-            groups: plan.groups.length, knowledgeArticles: plan.articles.length,
-            historyEntries: preview.historyEntries,
-            initialMemberships: target.binding ? 0 : plan.groupMembers.length,
-            attachmentsReady: preview.hashes.size, attachmentsNeedingAttention: preview.issues.length,
-            attachmentBytes: preview.attachmentBytes,
-            warnings: plan.warnings, schemaWarnings: snapshot.warnings,
+        const deleted = await deletedReferences(db, plan, source);
+        const deletedInCompDesk = deletedCounts(deleted, preview.deleted.tickets);
+        const deletedTotal = Object.values(deletedInCompDesk).reduce((total, count) => total + count, 0) + preview.deleted.orphanedTickets;
+        const localTimeColumns = snapshot.localTimeColumns;
+        const timeZoneMissing = localTimeColumns.length > 0 && zone === undefined && !values['assume-utc'];
+        const summarize = (restore: boolean) => {
+            const waiting = restore ? preview.deleted : { tickets: 0, orphanedTickets: 0, historyEntries: 0, attachments: 0, attachmentBytes: 0, issues: [] };
+            const newUsers = plan.users.filter(user => user.id && !target.userIds.has(user.id) && (restore || !deleted.user.has(user.id))).length;
+            return {
+                source, glpiVersion: snapshot!.version,
+                newUsers, existingUsers: plan.users.filter(user => user.id && target.userIds.has(user.id)).length,
+                newTickets: preview.totalTickets - preview.existingTickets - preview.deleted.tickets - preview.deleted.orphanedTickets
+                    + waiting.tickets + waiting.orphanedTickets,
+                existingTickets: preview.existingTickets,
+                departments: plan.queues.length, categories: plan.categories.length,
+                groups: plan.groups.length, knowledgeArticles: plan.articles.length,
+                historyEntries: preview.historyEntries + waiting.historyEntries, existingHistoryEntries: preview.existingHistoryEntries,
+                initialMemberships: target.binding ? 0 : plan.groupMembers.length,
+                attachmentsReady: preview.attachmentsReady + waiting.attachments,
+                attachmentsNeedingAttention: preview.issues.length + waiting.issues.length,
+                attachmentBytes: preview.attachmentBytes + waiting.attachmentBytes,
+                deletedInCompDesk, ticketsInDeletedDepartments: preview.deleted.orphanedTickets,
+                deletedRecords: deletedTotal ? restore ? 'restore' : 'skip' : 'none',
+                localTimeColumns, sourceTimeZone: zone ?? (values['assume-utc'] ? 'UTC' : null),
+                warnings: plan.warnings, schemaWarnings: snapshot!.warnings,
+            };
         };
+        let restore = Boolean(values['restore-deleted']);
+        const summary = summarize(restore);
         console.log(`\nMigration preview for ${target.target.replace(/[\x00-\x1f\x7f]/g, '')} · GLPI ${snapshot.version}\n`);
         for (const [label, count] of Object.entries({
             'New users (disabled pending review)': summary.newUsers, 'Previously imported users': summary.existingUsers,
@@ -196,18 +227,58 @@ async function main() {
         for (const [label, count] of Object.entries(plan.warnings)) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
         for (const warning of snapshot.warnings) console.log(`  ${warning}`);
         if (target.binding) console.log('  Retry with existing source label. Group memberships and removals will be preserved.');
+        if (deletedTotal) {
+            console.log(`\nDeleted in CompDesk after an earlier import (${restore ? 'will be restored' : 'will be skipped'}):`);
+            for (const [kind, count] of Object.entries(deletedInCompDesk)) {
+                if (count) console.log(`  ${count.toLocaleString().padStart(8)}  ${deletedLabels[kind]}`);
+            }
+            if (preview.deleted.orphanedTickets) {
+                console.log(`  ${preview.deleted.orphanedTickets.toLocaleString().padStart(8)}  New tickets in deleted departments`);
+            }
+        }
+        if (timeZoneMissing) {
+            console.log(`\nWarning: ${localTimeColumns.length} GLPI date columns store server local time without a time zone, such as ${localTimeColumns.slice(0, 3).join(', ')}.`);
+            console.log('Rerun with --source-timezone set to the GLPI server time zone, such as Europe/Paris, or with --assume-utc if it used UTC. The import will not start without one.');
+        } else if (localTimeColumns.length) {
+            console.log(`  GLPI dates stored without a time zone are read as ${zone ?? 'UTC'}.`);
+        }
         printIssues(preview.issues);
 
-        const apply = !interrupt.signal.aborted && !values['dry-run'] && (values.yes || (ui
+        const wantsImport = !interrupt.signal.aborted && !values['dry-run'];
+        if (wantsImport && timeZoneMissing) {
+            throw new Error('GLPI stores some dates without a time zone. Rerun with --source-timezone <IANA zone> or --assume-utc.');
+        }
+        if (wantsImport && deletedTotal && !restore && !values.yes && ui) {
+            const answer = await ui.question(`\n${deletedTotal.toLocaleString()} records were deleted in CompDesk after an earlier import. Restore them? [y/N] `,
+                { signal: interrupt.signal });
+            restore = /^y(es)?$/i.test(answer.trim());
+            console.log(restore ? 'Deleted records will be restored.' : 'Deleted records will be skipped.');
+        }
+        const apply = wantsImport && !interrupt.signal.aborted && (values.yes || (ui
             && (await ui.question('\nConfirm you have a CompDesk database and attachment backup. Type IMPORT to write the records. ',
                 { signal: interrupt.signal })) === 'IMPORT'));
         ui?.close();
         const identityReview = plan.identities;
         if (apply) {
-            const result = await applyMigration(db, plan, pages, target, files, preview, { label: source, fingerprint: snapshot.fingerprint }, progress);
+            const outcome = summarize(restore);
+            const result = startImport(preview, restore);
+            try {
+                await applyMigration(db, plan, pages, target, files, preview, { label: source, fingerprint: snapshot.fingerprint }, result, progress);
+            } catch (error) {
+                // Keep a record of what was written before the failure.
+                if (report) {
+                    await writeFile(report, JSON.stringify({ ...outcome, mode: 'import', status: 'failed', error: optionError(error), ...result, identityReview },
+                        null, 2) + '\n', { flag: 'wx', mode: 0o600 }).then(() => console.error('Partial migration report saved.'), () => undefined);
+                }
+                throw error;
+            }
             console.log(`\nImported ${result.createdTickets.toLocaleString()} tickets and ${result.copiedAttachments.toLocaleString()} files.`);
-            if (result.issues.length > preview.issues.length) printIssues(result.issues.slice(preview.issues.length));
-            if (report) await writeFile(report, JSON.stringify({ ...summary, mode: 'import', ...result, identityReview }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+            if (result.restoredTickets) console.log(`Restored ${result.restoredTickets.toLocaleString()} tickets deleted in CompDesk.`);
+            const skipped = result.skippedDeleted.tickets + result.skippedDeleted.orphanedTickets;
+            if (skipped) console.log(`Skipped ${skipped.toLocaleString()} tickets deleted in CompDesk or in deleted departments. Use --restore-deleted to bring them back.`);
+            const known = startImport(preview, restore).issues.length;
+            if (result.issues.length > known) printIssues(result.issues.slice(known));
+            if (report) await writeFile(report, JSON.stringify({ ...outcome, mode: 'import', status: 'finished', ...result, identityReview }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
             console.log('Review a few tickets and their private history in CompDesk. Enable accounts and set their roles after checking their identities.');
             if (result.issues.length) {
                 console.log(`${result.issues.length} attachments still need attention. Review the report and your backups before retrying with the same label.`);

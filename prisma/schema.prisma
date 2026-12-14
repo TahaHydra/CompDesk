@@ -130,6 +130,8 @@ model User {
   credentialsChangedAt DateTime?        @map("credentials_changed_at")
   ticketPresence       TicketPresence[]
   preferredLanguage    String           @default(dbgenerated("compdesk_default_language()")) @map("preferred_language")
+  /// Set when the person picks a language themself; workspace default changes then leave them alone.
+  languageChosenAt     DateTime?        @map("language_chosen_at")
   createdAt            DateTime         @default(now()) @map("created_at")
   updatedAt            DateTime         @updatedAt @map("updated_at")
 
@@ -416,6 +418,9 @@ model Ticket {
   @@index([resolvedTemplateId])
   @@index([requesterId])
   @@index([createdAt])
+  @@index([firstPublicResponseAt])
+  @@index([resolvedAt])
+  @@index([closedAt])
   @@index([escalationLevel])
   @@map("tickets")
 }
@@ -484,6 +489,7 @@ model TimelineEvent {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([ticketId, createdAt])
+  @@index([type, createdAt])
   @@map("timeline_events")
 }
 
@@ -855,4 +861,15 @@ model TicketCounter {
   count Int    @default(0)
 
   @@map("ticket_counter")
+}
+
+/// Records each CompDesk record created by a GLPI import label, so reruns can tell deletions from new records.
+model GlpiImportRecord {
+  source     String
+  kind       String
+  targetId   String   @map("target_id")
+  importedAt DateTime @default(now()) @map("imported_at")
+
+  @@id([source, kind, targetId])
+  @@map("glpi_import_records")
 }

@@ -39,7 +39,7 @@ export function LogColumnFilter({ label, active, sort, onApply, onClear, childre
     return (
         <Popover open={open} onOpenChange={(next) => { setOpen(next); setError(''); }}>
             <PopoverTrigger asChild>
-                <button type="button" aria-label={active ? t('{filter}, active', { filter: title }) : title}
+                <button type="button" aria-label={active ? t('{filter} (filter applied)', { filter: title }) : title}
                     className={cn('inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded px-2 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', active && 'bg-primary/10 text-primary')}>
                     {label}<Icon className="h-4 w-4" aria-hidden="true" />
                 </button>

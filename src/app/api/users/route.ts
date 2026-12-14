@@ -15,6 +15,7 @@ import { getAgentAccessibleQueueIds, getQueueInboxQueueIds, isAgentRole } from '
 import { redactPerson } from '@/lib/people-privacy';
 import { loadPrivacyContext, staffDepartmentsByUser } from '@/lib/people-privacy-server';
 import { parsePage } from '@/lib/list-pagination';
+import { parseUserStatus, userListWhere } from '@/lib/user-list-filter';
 
 function generatePassword(length = 20): string {
     const charset = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
@@ -56,17 +57,15 @@ export async function GET(request: NextRequest) {
         const params = request.nextUrl.searchParams;
         // Keep the existing directory contract for assignment pickers. Only the
         // management page can search by email or obtain a count of all accounts.
-        if (['page', 'limit', 'q'].some((key) => params.has(key))) {
+        if (['page', 'limit', 'q', 'status'].some((key) => params.has(key))) {
             if (session.user.role !== 'SUPER_ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             const paging = parsePage(params);
-            if (!paging || [...params.keys()].some((key) => params.getAll(key).length !== 1)) {
+            const status = parseUserStatus(params.get('status'));
+            if (!paging || !status || [...params.keys()].some((key) => params.getAll(key).length !== 1)) {
                 return NextResponse.json({ error: 'Invalid pagination' }, { status: 400 });
             }
             const { page, limit, q } = paging;
-            const contains = q.replace(/[\\%_]/g, '\\$&');
-            const where: Prisma.UserWhereInput = q ? {
-                OR: [{ name: { contains, mode: 'insensitive' } }, { email: { contains, mode: 'insensitive' } }],
-            } : {};
+            const where = userListWhere(q, status);
             [users, total] = await prisma.$transaction(async (tx) => Promise.all([
                 tx.user.findMany({ where, select: userSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
                 tx.user.count({ where }),

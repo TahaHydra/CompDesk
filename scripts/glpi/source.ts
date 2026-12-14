@@ -6,7 +6,7 @@ export type SourceRow = { id: number; [column: string]: Value | undefined };
 
 // Keep the projection explicit. In particular, never read users' credentials, tokens or MFA data.
 const tables = {
-    users: 'name firstname realname nickname language is_active is_deleted is_deleted_ldap usertitles_id date_creation date_mod',
+    users: 'name firstname realname nickname language is_active is_deleted is_deleted_ldap usertitles_id last_login date_creation date_mod',
     useremails: 'users_id email is_default',
     usertitles: 'name',
     entities: 'name completename date_creation date_mod',
@@ -59,6 +59,33 @@ async function select(connection: Connection, sql: string, values: number[] = []
     return rows;
 }
 
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+function zoneOffset(time: number, zone: string) {
+    let format = zoneFormats.get(zone);
+    if (!format) {
+        format = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit',
+            day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        zoneFormats.set(zone, format);
+    }
+    const part = Object.fromEntries(format.formatToParts(new Date(time)).map(item => [item.type, Number(item.value)]));
+    return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute, part.second) - Math.floor(time / 1000) * 1000;
+}
+
+// MySQL DATETIME has no zone and mysql2 reads it as UTC, so shift the wall-clock time from the GLPI server zone.
+export function wallClockToUtc(value: Date, zone: string) {
+    const wall = value.getTime();
+    return new Date(wall - zoneOffset(wall - zoneOffset(wall, zone), zone));
+}
+
+export function validTimeZone(zone: string) {
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: zone });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 const references = new Set<SourceTable>(['users', 'useremails', 'usertitles', 'entities', 'itilcategories', 'groups',
     'groups_users', 'knowbaseitems', 'knowbaseitemtranslations', 'knowbaseitemcategories', 'knowbaseitems_knowbaseitemcategories']);
 const attachmentParents = [
@@ -67,10 +94,11 @@ const attachmentParents = [
 ] as const;
 
 // Re-read the same consistent snapshot after confirmation. Only one ticket page and its history live in memory.
-async function* ticketPages(connection: Connection, queries: Map<SourceTable, string>) {
+async function* ticketPages(connection: Connection, queries: Map<SourceTable, string>,
+    adjust: (label: SourceTable, rows: SourceRow[]) => SourceRow[]) {
     let after = -1;
     for (;;) {
-        const tickets = await select(connection, queries.get('tickets') + ' WHERE id > ? ORDER BY id LIMIT 100', [after]);
+        const tickets = adjust('tickets', await select(connection, queries.get('tickets') + ' WHERE id > ? ORDER BY id LIMIT 100', [after]));
         if (!tickets.length) return;
         after = tickets[tickets.length - 1].id;
         const range = [tickets[0].id, after];
@@ -80,7 +108,7 @@ async function* ticketPages(connection: Connection, queries: Map<SourceTable, st
             const both = label === 'tickets_tickets';
             const condition = both ? 'tickets_id_1 BETWEEN ? AND ? OR tickets_id_2 BETWEEN ? AND ?'
                 : ticketsOnly.has(label) ? "itemtype = 'Ticket' AND items_id BETWEEN ? AND ?" : 'tickets_id BETWEEN ? AND ?';
-            page.set(label, await select(connection, query + ' WHERE ' + condition + ' ORDER BY id', both ? [...range, ...range] : range));
+            page.set(label, adjust(label, await select(connection, query + ' WHERE ' + condition + ' ORDER BY id', both ? [...range, ...range] : range)));
         }
 
         const links: SourceRow[] = [];
@@ -99,16 +127,16 @@ async function* ticketPages(connection: Connection, queries: Map<SourceTable, st
             const matches = await byIds('documents_items', "itemtype = '" + type + "' AND items_id", parents.map(row => row.id));
             for (const match of matches) links.push(match);
         }
-        page.set('documents_items', links.sort((a, b) => a.id - b.id));
+        page.set('documents_items', adjust('documents_items', links.sort((a, b) => a.id - b.id)));
         const direct = await select(connection, queries.get('documents') + ' WHERE tickets_id BETWEEN ? AND ? ORDER BY id', range);
         const ids = new Set(links.map(row => Number(row.documents_id)).filter(Number.isSafeInteger));
         for (const row of direct) ids.delete(row.id);
-        page.set('documents', direct.concat(await byIds('documents', 'id', [...ids])));
+        page.set('documents', adjust('documents', direct.concat(await byIds('documents', 'id', [...ids]))));
         yield page;
     }
 }
 
-export async function readGlpi(options: ConnectionOptions, progress: (message: string) => void) {
+export async function readGlpi(options: ConnectionOptions, progress: (message: string) => void, sourceTimezone?: string) {
     const connection = await createConnection({ ...options, multipleStatements: false, timezone: 'Z',
         charset: 'utf8mb4', connectTimeout: 10_000 });
     try {
@@ -126,14 +154,26 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
         const identity = typeof instance?.identifier === 'string' ? instance.identifier.trim() : '';
         const fingerprint = createHash('sha256').update(identity ? `glpi-instance/${identity}` : 'glpi-snapshot/');
 
-        const columns = await select(connection, `SELECT TABLE_NAME as table_name, COLUMN_NAME as column_name
+        const columns = await select(connection, `SELECT TABLE_NAME as table_name, COLUMN_NAME as column_name, DATA_TYPE as data_type
             FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'glpi\\_%'`);
         const available = new Map<string, Set<string>>();
+        const unzoned = new Set<string>();
         for (const column of columns) {
             const name = String(column.table_name);
             if (!available.has(name)) available.set(name, new Set());
             available.get(name)?.add(String(column.column_name));
+            if (String(column.data_type).toLowerCase() === 'datetime') unzoned.add(`${name}.${column.column_name}`);
         }
+        // DATETIME columns hold GLPI server local time. TIMESTAMP columns are already read as UTC.
+        const localColumns = new Map<SourceTable, string[]>();
+        const adjust = (label: SourceTable, rows: SourceRow[]) => {
+            const fields = sourceTimezone ? localColumns.get(label) : undefined;
+            if (fields) for (const row of rows) for (const field of fields) {
+                const value = row[field];
+                if (value instanceof Date && Number.isFinite(value.getTime())) row[field] = wallClockToUtc(value, sourceTimezone!);
+            }
+            return rows;
+        };
 
         const queries = new Map<SourceTable, string>();
         const data: SourceData = new Map();
@@ -158,6 +198,8 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
                 throw new Error(`Cannot safely map ${table}. Missing ${missing.join(', ')}.`);
             }
             if (missing.length) warnings.push(`${table} lacks ${missing.join(', ')}. Missing values use the documented defaults.`);
+            const local = selected.filter(column => actual.has(column) && unzoned.has(`${table}.${column}`));
+            if (local.length) localColumns.set(label, local);
             const query = 'SELECT ' + selected.map(column => actual.has(column)
                 ? quote(column) : 'NULL AS ' + quote(column)).join(', ') + ' FROM ' + quote(table);
             queries.set(label, query);
@@ -171,15 +213,16 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
             for (;;) {
                 const batch = await select(connection, query + ' WHERE id > ? ' + filter + ' ORDER BY id LIMIT ' + pageSize, [after]);
                 if (!identity) for (const row of batch) fingerprint.update(JSON.stringify(row) + '\n');
-                if (references.has(label)) rows.push(...batch);
+                if (references.has(label)) rows.push(...adjust(label, batch));
                 if (batch.length < pageSize) break;
                 after = batch[batch.length - 1].id;
             }
             if (references.has(label)) data.set(label, rows);
             if (rows.length && progressLabels[label]) progress(`Loaded ${progressLabels[label]} (${rows.length.toLocaleString()}).`);
         }
-        return { version, data, warnings, fingerprint: fingerprint.digest('hex'),
-            pages: () => ticketPages(connection, queries), close: () => connection.end() };
+        const localTimeColumns = [...localColumns].flatMap(([label, fields]) => fields.map(field => `glpi_${label}.${field}`));
+        return { version, data, warnings, fingerprint: fingerprint.digest('hex'), localTimeColumns,
+            pages: () => ticketPages(connection, queries, adjust), close: () => connection.end() };
     } catch (error) {
         await connection.end();
         throw error;

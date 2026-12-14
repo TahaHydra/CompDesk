@@ -45,6 +45,11 @@ export default function AdminUsersPage() {
     const queryClient = useQueryClient();
     const [searchQuery, setSearchQuery] = useState('');
     const [paging, setPaging] = useState({ page: 1, limit: 25, q: '' });
+    const [status, setStatus] = useState<'all' | 'active' | 'inactive'>('all');
+    const [selected, setSelected] = useState<string[]>([]);
+    const [bulkConfirm, setBulkConfirm] = useState<{ isActive: boolean; mode: 'ids' | 'filter'; count: number } | null>(null);
+    // A selection only applies to the rows currently shown.
+    useEffect(() => { setSelected([]); }, [paging, status]);
     useEffect(() => {
         if (paging.q === searchQuery.trim()) return;
         const timer = setTimeout(() => setPaging((prev) => ({ ...prev, q: searchQuery.trim(), page: 1 })), 250);
@@ -69,11 +74,11 @@ export default function AdminUsersPage() {
     const [editActive, setEditActive] = useState(true);
 
     const { data: directory, isLoading, isFetching, error: usersError, refetch: retryUsers } = useQuery({
-        queryKey: ['users', 'management', session?.user.id, paging],
+        queryKey: ['users', 'management', session?.user.id, paging, status],
         enabled: isSuperAdmin,
         gcTime: 0,
         queryFn: async ({ signal }) => {
-            const params = new URLSearchParams({ page: String(paging.page), limit: String(paging.limit), q: paging.q });
+            const params = new URLSearchParams({ page: String(paging.page), limit: String(paging.limit), q: paging.q, status });
             const res = await fetch('/api/users?' + params, { signal, cache: 'no-store' });
             const payload = await res.json();
             if (!res.ok) throw new Error(payload.error || 'Failed to load users');
@@ -146,6 +151,34 @@ export default function AdminUsersPage() {
         onError: (err: Error) => toast({ title: t("Error"), description: err.message, variant: 'destructive' }),
     });
 
+    const bulkActivation = useMutation({
+        mutationFn: async ({ isActive, mode }: { isActive: boolean; mode: 'ids' | 'filter' }) => {
+            const res = await fetch('/api/users/bulk-activation', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(mode === 'ids' ? { isActive, ids: selected } : { isActive, filter: { q: paging.q, status } }),
+            });
+            const payload = await res.json();
+            if (!res.ok) throw new Error(payload.error || t('Request failed'));
+            return { ...payload, isActive } as { updated: number; skippedPlaceholderEmail: number; skippedSelf: number; isActive: boolean };
+        },
+        onSuccess: (data) => {
+            queryClient.invalidateQueries({ queryKey: ['users'] });
+            setSelected([]);
+            setBulkConfirm(null);
+            const notes = [
+                data.skippedPlaceholderEmail ? t(data.skippedPlaceholderEmail === 1 ? '{count} account skipped because it has a placeholder email address.' : '{count} accounts skipped because they have a placeholder email address.', { count: data.skippedPlaceholderEmail }) : '',
+                data.skippedSelf ? t('Your own account was left enabled.') : '',
+            ].filter(Boolean).join(' ');
+            toast({
+                title: data.isActive
+                    ? t(data.updated === 1 ? '{count} account enabled' : '{count} accounts enabled', { count: data.updated })
+                    : t(data.updated === 1 ? '{count} account disabled' : '{count} accounts disabled', { count: data.updated }),
+                description: notes || undefined,
+            });
+        },
+        onError: (err: Error) => { setBulkConfirm(null); toast({ title: t('Error'), description: err.message, variant: 'destructive' }); },
+    });
+
     const resetPassword = useMutation({
         mutationFn: async (userId: string) => {
             const res = await fetch('/api/users', {
@@ -208,17 +241,56 @@ export default function AdminUsersPage() {
                     <UserPlus className="h-4 w-4" /> {t("Create User")} </Button>
             </PageHeader>
 
-            {/* Search */}
-            <div className="relative max-w-md">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                    placeholder={t("Search by name or email...")}
-                    value={searchQuery}
-                    maxLength={100}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9"
-                />
+            {/* Search and status */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="relative w-full max-w-md">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                        placeholder={t("Search by name or email...")}
+                        value={searchQuery}
+                        maxLength={100}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="pl-9"
+                    />
+                </div>
+                <Select value={status} onValueChange={(value) => { setStatus(value as typeof status); setPaging((prev) => ({ ...prev, page: 1 })); }}>
+                    <SelectTrigger className="w-full sm:w-[180px]" aria-label={t('Account status')}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">{t('All accounts')}</SelectItem>
+                        <SelectItem value="active">{t('Enabled accounts')}</SelectItem>
+                        <SelectItem value="inactive">{t('Disabled accounts')}</SelectItem>
+                    </SelectContent>
+                </Select>
             </div>
+
+            {/* Bulk activation */}
+            {isSuperAdmin && total > 0 ? (() => {
+                const pageIds: string[] = (directory?.users ?? []).filter((u: any) => u.id !== session?.user?.id).map((u: any) => u.id);
+                const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
+                return (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                        <label className="flex items-center gap-2 font-medium">
+                            <input type="checkbox" className="h-4 w-4 accent-primary" checked={allOnPage} disabled={!pageIds.length}
+                                onChange={(e) => setSelected(e.target.checked ? pageIds : [])} />
+                            {selected.length ? t('{count} selected', { count: selected.length }) : t('Select this page')}
+                        </label>
+                        {selected.length ? (
+                            <>
+                                <Button size="sm" variant="outline" className="h-8" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: true, mode: 'ids', count: selected.length })}>{t('Enable')}</Button>
+                                <Button size="sm" variant="outline" className="h-8" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: false, mode: 'ids', count: selected.length })}>{t('Disable')}</Button>
+                                <Button size="sm" variant="ghost" className="h-8" onClick={() => setSelected([])}>{t('Clear selection')}</Button>
+                            </>
+                        ) : null}
+                        {status === 'inactive' ? (
+                            <Button size="sm" className="h-8 sm:ml-auto" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: true, mode: 'filter', count: total })}>
+                                {t(paging.q ? 'Enable all {count} matching accounts' : 'Enable all {count} disabled accounts', { count: total })}
+                            </Button>
+                        ) : (
+                            <span className="text-xs text-muted-foreground sm:ml-auto">{t('Show disabled accounts to enable them all at once.')}</span>
+                        )}
+                    </div>
+                );
+            })() : null}
 
             {isLoading && <div role="status" className="p-8 text-center text-muted-foreground">{t("Loading users...")}</div>}
             {!isLoading && !readError && !total && <p className="text-sm text-muted-foreground">{t('No matches')}</p>}
@@ -230,6 +302,11 @@ export default function AdminUsersPage() {
                     return (
                         <Card key={u.id} className={`border shadow-sm transition-colors ${!u.isActive ? 'border-dashed' : ''}`}>
                             <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                {isSuperAdmin ? (
+                                    <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" aria-label={t('Select {name}', { name: u.name })}
+                                        checked={selected.includes(u.id)} disabled={u.id === session?.user?.id}
+                                        onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id))} />
+                                ) : null}
                                 <div className="flex-1 min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <p className="font-semibold text-base truncate">{u.name}</p>
@@ -273,7 +350,7 @@ export default function AdminUsersPage() {
                                         <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
                                                 <Button variant="outline" size="sm" className="h-8 text-xs">
-                                                    {assignedQueueIds.length === 0 ? t("No Dept") : t('{count} departments', { count: assignedQueueIds.length })}
+                                                    {assignedQueueIds.length === 0 ? t("No Dept") : t(assignedQueueIds.length === 1 ? '{count} department' : '{count} departments', { count: assignedQueueIds.length })}
                                                 </Button>
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent className="w-[200px]" align="end">
@@ -419,6 +496,34 @@ export default function AdminUsersPage() {
                             onClick={() => deleteUserMutation.mutate(deleteUser?.id)}
                         >
                             {deleteUserMutation.isPending ? t("Deactivating…") : t("Yes, deactivate")}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Bulk activation confirmation */}
+            <AlertDialog open={!!bulkConfirm} onOpenChange={(open) => { if (!open && !bulkActivation.isPending) setBulkConfirm(null); }}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {bulkConfirm?.isActive
+                                ? t(bulkConfirm.count === 1 ? 'Enable {count} account?' : 'Enable {count} accounts?', { count: bulkConfirm.count })
+                                : t(bulkConfirm?.count === 1 ? 'Disable {count} account?' : 'Disable {count} accounts?', { count: bulkConfirm?.count ?? 0 })}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {bulkConfirm?.isActive
+                                ? t('Enabled people can sign in with single sign-on or a CompDesk password. Accounts with a placeholder email address ending in .invalid are skipped until you correct the address.')
+                                : t('Disabled people are signed out and cannot sign in. Their history is kept. Your own account is never disabled.')}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={bulkActivation.isPending}>{t('Cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            className={bulkConfirm?.isActive ? undefined : 'bg-destructive text-destructive-foreground hover:bg-destructive/90'}
+                            disabled={bulkActivation.isPending}
+                            onClick={(e) => { e.preventDefault(); if (bulkConfirm) bulkActivation.mutate({ isActive: bulkConfirm.isActive, mode: bulkConfirm.mode }); }}
+                        >
+                            {bulkActivation.isPending ? t('Please wait…') : bulkConfirm?.isActive ? t('Enable') : t('Disable')}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

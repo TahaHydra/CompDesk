@@ -48,8 +48,20 @@ function metadata(row: SourceRow, extra: Prisma.InputJsonObject = {}): Prisma.In
         return [[key, value instanceof Date ? date(value)?.toISOString() ?? null
             : typeof value === 'string' ? text(value) : value]];
     }));
-    return { glpi: { ...fields, ...extra } };
+    return { ...fields, ...extra };
 }
+
+// Requesters can read every event except internal notes. Those keep only the source reference and statistics flags.
+const publicTables: Record<string, SourceTable> = { created: 'tickets', 'follow-up': 'itilfollowups', task: 'tickettasks' };
+function publicMetadata(kind: string, row: SourceRow, extra: Prisma.InputJsonObject = {}): Prisma.InputJsonObject {
+    return { table: `glpi_${publicTables[kind] ?? kind}`, id: row.id, ...extra };
+}
+
+const activeUser = (person: SourceRow) => person.is_active === 1 && person.is_deleted !== 1 && person.is_deleted_ldap !== 1;
+const lastSeen = (person: SourceRow) => Math.max(date(person.last_login)?.getTime() ?? 0, date(person.date_mod)?.getTime() ?? 0);
+// When GLPI users share an email, active accounts choose first, then the most recently used, then the oldest ID.
+const emailPriority = (a: SourceRow, b: SourceRow) => Number(activeUser(b)) - Number(activeUser(a))
+    || lastSeen(b) - lastSeen(a) || a.id - b.id;
 
 export type GlpiDocument = {
     id: string;
@@ -88,6 +100,7 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
     const named = (row: SourceRow | undefined, defaultName: string) => text(row?.completename) || text(row?.name) || defaultName;
     const indexed = (table: SourceTable) => new Map(rows(table).map(row => [row.id, row]));
     const counts: Record<string, number> = {};
+    const importedAt = new Date();
     let preview = true;
     const warn = (label: string) => { if (preview) counts[label] = (counts[label] ?? 0) + 1; };
     const people = indexed('users');
@@ -111,7 +124,7 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
         if (!usableAddress && person) warn(addresses.length ? 'Users with a duplicate or already used email' : 'Users without a valid email');
         if (!person && typeof key === 'number') warn('Missing GLPI users represented by history accounts');
         if (person) {
-            const active = person.is_active === 1 && person.is_deleted !== 1 && person.is_deleted_ldap !== 1;
+            const active = activeUser(person);
             identities.push({ sourceUserId: person.id, compDeskUserId: userId, hadActiveSourceAccount: active, needsEmailReview: !usableAddress });
             if (!active) warn('Inactive or deleted GLPI users retained for history');
         }
@@ -127,13 +140,13 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
         users.set(userId, {
             id: userId, email, name: originalName || text(person?.name) || text(person?.nickname) || label || `GLPI user #${key}`,
             jobTitle: text(jobTitles.get(number(person?.usertitles_id))?.name) || null,
-            ...(language === 'fr' || language === 'en' ? { preferredLanguage: language } : {}),
+            ...(language === 'fr' || language === 'en' ? { preferredLanguage: language, languageChosenAt: importedAt } : {}),
             role: 'USER', isActive: false, createdAt, updatedAt: date(person?.date_mod) ?? createdAt,
         });
         return userId;
     }
 
-    for (const person of people.values()) user(person.id);
+    for (const person of [...people.values()].sort(emailPriority)) user(person.id);
     const historyUser = () => user('history', 'GLPI history');
     const actor = (key: unknown) => number(key) > 0 ? user(number(key)) : historyUser();
     const entities = indexed('entities');
@@ -237,7 +250,10 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
                 timestamp: Date | undefined, extra?: Prisma.InputJsonObject) {
                 timeline.push({
                     id: id('event', `${sourceId}/${kind}/${value.id}`), ticketId, userId: authorId, type, content,
-                    createdAt: timestamp ?? createdAt, metadata: { ...metadata(value, extra), source: 'glpi', recordType: kind },
+                    createdAt: timestamp ?? createdAt, metadata: {
+                        glpi: type === 'INTERNAL_NOTE' ? metadata(value, extra) : publicMetadata(kind, value, extra),
+                        source: 'glpi', recordType: kind,
+                    },
                 });
             }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { signIn, signOut } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
@@ -31,6 +31,9 @@ function SignInForm() {
     const [loading, setLoading] = useState(false);
     const submissionLock = useRef(false);
     const [localError, setLocalError] = useState('');
+    // Until the page is interactive, a native submit would put the password in the address bar.
+    const [interactive, setInteractive] = useState(false);
+    useEffect(() => setInteractive(true), []);
     const ssoVisible = branding.showMicrosoftLogin && branding.ssoLoginConfigured;
     const ssoLabel = SSO_PRESETS[branding.ssoProvider].label;
     const showDivider = ssoVisible && branding.showLocalLogin;
@@ -88,7 +91,7 @@ function SignInForm() {
             <CardContent className="space-y-5 pt-4">
                 {(authError || localError) ? (
                     <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-center text-sm text-destructive">
-                        {localError || t(getSignInErrorMessage(authError ?? '', branding.showLocalLogin, ssoLabel))}
+                        {localError || getSignInErrorMessage(authError ?? '', branding.showLocalLogin, ssoLabel, t)}
                     </div>
                 ) : null}
                 {ssoVisible ? (
@@ -137,7 +140,7 @@ function SignInForm() {
                 ) : null}
 
                 {branding.showLocalLogin ? (
-                    <form onSubmit={handleCredentials} className="space-y-4">
+                    <form method="post" onSubmit={handleCredentials} className="space-y-4">
                         <div className="space-y-2">
                             <Label htmlFor="email">{t('Email')}</Label>
                             <div className="relative">
@@ -152,7 +155,7 @@ function SignInForm() {
                                 <Input id="password" name="password" type="password" autoComplete="current-password" placeholder="••••••••" className="h-11 pl-9" required />
                             </div>
                         </div>
-                        <Button type="submit" variant={ssoVisible ? 'outline' : 'default'} className="h-11 w-full text-base" disabled={loading}>
+                        <Button type="submit" variant={ssoVisible ? 'outline' : 'default'} className="h-11 w-full text-base" disabled={loading || !interactive}>
                             {loading ? <span className="h-4 w-4 animate-spin rounded-full border-b-2 border-current" aria-label={t('Signing in')} /> : t('Sign In')}
                         </Button>
                     </form>

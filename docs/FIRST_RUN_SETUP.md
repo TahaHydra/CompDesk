@@ -2,7 +2,7 @@
 
 CompDesk uses an isolated Node.js bootstrap server before the normal Next.js/Prisma runtime can start. PostgreSQL is the only supported production database.
 
-In step 4, **Identity and network**, choose **English** or **Français** under **Default language**. The choice applies to sign-in, the first Super Admin and new accounts, including SSO and demo accounts. Each person can change their own language in **My Profile**. Upgrading preserves existing preferences and keeps English as the default on installations without a language setting.
+In step 4, **Identity and network**, choose **English** or **Français** under **Default language**. The choice applies to sign-in, the first Super Admin and new accounts, including SSO and demo accounts. Each person can change their own language in **My Profile**. A Super Admin can change the default later in **Admin → Settings → Language**; people who picked their own language keep it. Upgrading preserves existing preferences and keeps English as the default on installations without a language setting.
 
 ## Standalone Node.js with existing PostgreSQL
 

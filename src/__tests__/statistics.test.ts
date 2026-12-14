@@ -5,6 +5,7 @@ const mockPrisma = {
     queueMember: { findMany: jest.fn() },
     ticket: { groupBy: jest.fn() },
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     $transaction: jest.fn((queries) => Promise.all(queries)),
 };
 

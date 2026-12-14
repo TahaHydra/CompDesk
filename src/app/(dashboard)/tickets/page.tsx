@@ -190,7 +190,7 @@ export default function TicketsPage() {
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value="all">{t("All permitted departments")}</SelectItem>
-                            {unlistedDepartment && <SelectItem disabled value={queueId}>{tickets[0]?.queue?.name ?? t('Unavailable department')}</SelectItem>}
+                            {unlistedDepartment && <SelectItem disabled value={queueId}>{tickets[0]?.queue?.name ?? (ticketsQuery.isLoading ? t('Loading…') : t('Unavailable department'))}</SelectItem>}
                             {(queuesQuery.data ?? []).map((queue) => <SelectItem key={queue.id} value={queue.id}>{queue.name}</SelectItem>)}
                         </SelectContent>
                     </Select>

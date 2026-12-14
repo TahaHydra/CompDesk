@@ -101,6 +101,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                         content: reason || `Ticket escalated to level ${newLevel}`,
                         metadata: {
                             level: newLevel,
+                            // Lets the notification tell a typed reason apart from the default content.
+                            reasonProvided: Boolean(reason),
                             escalatedToId: escalateToId,
                             previousAssignmentIds,
                             resultingAssignmentIds,

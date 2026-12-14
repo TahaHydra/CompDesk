@@ -8,11 +8,15 @@ export async function startSsoSignIn({ endSession, authenticate }: {
     await authenticate();
 }
 
-export function getSignInErrorMessage(error: string, localLoginEnabled: boolean, providerLabel = 'Microsoft'): string {
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+const fillTemplate: Translate = (key, values = {}) =>
+    Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), key);
+
+export function getSignInErrorMessage(error: string, localLoginEnabled: boolean, providerLabel = 'Microsoft', translate: Translate = fillTemplate): string {
     if (error === 'OAuthAccountNotLinked') {
-        return localLoginEnabled
-            ? `${providerLabel} sign-in could not use the current CompDesk account. Try ${providerLabel} sign-in again to start a fresh session. To link an existing local account, sign in with its password, then use My Profile → Link my ${providerLabel} account.`
-            : `${providerLabel} sign-in could not use the current CompDesk account. Try ${providerLabel} sign-in again to start a fresh session. If the problem continues, contact an administrator.`;
+        return translate(localLoginEnabled
+            ? '{provider} sign-in could not use the current CompDesk account. Try {provider} sign-in again to start a fresh session. To link an existing local account, sign in with its password, then use My Profile → Link my {provider} account.'
+            : '{provider} sign-in could not use the current CompDesk account. Try {provider} sign-in again to start a fresh session. If the problem continues, contact an administrator.', { provider: providerLabel });
     }
-    return 'Authentication failed. Please try again or contact an administrator.';
+    return translate('Authentication failed. Please try again or contact an administrator.');
 }

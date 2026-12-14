@@ -56,10 +56,10 @@ test('read-only GLPI preview, paged import, reports, access removal and attachme
         GLPI_DB_USER: name, GLPI_DB_PASSWORD: password, GLPI_DB_TLS: 'disabled', GLPI_DB_CA_FILE: '',
     };
     let reportNumber = 0;
-    async function run(source: string, preview = false, expected = 0) {
+    async function run(source: string, preview = false, expected = 0, extra = ['--assume-utc']) {
         const report = path.join(base, ++reportNumber + '.json');
         const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/glpi/cli.ts', '--source', source,
-            '--files', files, '--report', report, ...(preview ? ['--dry-run'] : ['--apply', '--yes'])],
+            '--files', files, '--report', report, ...(preview ? ['--dry-run'] : ['--apply', '--yes']), ...extra],
         { env, encoding: 'utf8', timeout: 45000 });
         assert.equal(result.status, expected, result.stderr + result.stdout);
         if (expected === 1) return result.stderr;
@@ -80,7 +80,7 @@ test('read-only GLPI preview, paged import, reports, access removal and attachme
         await admin.query("GRANT SELECT ON " + name + ".* TO ?@'%'", [name]);
         for (const table of fixture) await admin.query('CREATE TABLE glpi_' + table);
         await admin.query("INSERT INTO glpi_configs VALUES ('core','version','11.0.0')");
-        await admin.query("INSERT INTO glpi_users VALUES (1,'Client',1),(2,'Technician',1)");
+        await admin.query("INSERT INTO glpi_users VALUES (1,'Client',1),(2,'Technician',1),(3,'Former',0)");
         await admin.query("INSERT INTO glpi_entities VALUES (1,'IT')");
         await admin.query("INSERT INTO glpi_groups VALUES (1,'Support')");
         await admin.query('INSERT INTO glpi_groups_users VALUES (1,2,1)');
@@ -94,6 +94,8 @@ test('read-only GLPI preview, paged import, reports, access removal and attachme
         await admin.query("INSERT INTO glpi_documents_items VALUES (1,1,'ITILFollowup',2),(2,1,'Ticket',101)");
 
         const source = 'paris-east';
+        assert.ok((await run(source, true, 0, [])).localTimeColumns.includes('glpi_tickets.date'));
+        assert.match(await run(source, false, 1, []), /without a time zone/);
         const preview = await run(source, true);
         assert.equal(preview.newTickets, 101);
         assert.equal(preview.attachmentsNeedingAttention, 1);
@@ -119,7 +121,10 @@ test('read-only GLPI preview, paged import, reports, access removal and attachme
         }
         assert.equal((await db.groupMember.deleteMany({ where: { userId } })).count, 1);
         await writeFile(path.join(files, 'note.txt'), 'abc');
+        // Earlier builds kept no ledger. A rerun adopts the records that still exist.
+        await db.glpiImportRecord.deleteMany({ where: { source } });
         const retry = await run(source);
+        assert.equal(await db.glpiImportRecord.count({ where: { source, kind: 'ticket' } }), 101);
         assert.equal(retry.initialMemberships, 0);
         assert.equal(retry.createdTickets, 0);
         assert.equal(retry.copiedAttachments, 1);
@@ -137,6 +142,21 @@ test('read-only GLPI preview, paged import, reports, access removal and attachme
         assert.equal(await db.groupMember.count({ where: { userId } }), 0);
         assert.deepEqual(await managed(), []);
         assert.equal(await db.ticket.count(), 101);
+        const deletedTicket = migrationId(source, 'ticket', 50), deletedUser = migrationId(source, 'user', 3);
+        await db.ticket.delete({ where: { id: deletedTicket } });
+        await db.user.delete({ where: { id: deletedUser } });
+        const pending = await run(source, true);
+        assert.deepEqual([pending.deletedInCompDesk.tickets, pending.deletedInCompDesk.users, pending.newTickets], [1, 1, 0]);
+        assert.equal(pending.deletedRecords, 'skip');
+        const kept = await run(source);
+        assert.equal(kept.createdTickets, 0);
+        assert.equal(kept.skippedDeleted.tickets, 1);
+        assert.equal(await db.ticket.count({ where: { id: deletedTicket } }), 0);
+        assert.equal(await db.user.count({ where: { id: deletedUser } }), 0);
+        const restored = await run(source, false, 0, ['--assume-utc', '--restore-deleted']);
+        assert.equal(restored.restoredTickets, 1);
+        assert.equal(await db.ticket.count(), 101);
+        assert.equal(await db.user.count({ where: { id: deletedUser } }), 1);
         await admin.query("UPDATE glpi_tickets SET name='Changed' WHERE id=1");
         assert.match(await run(source, true, 1), /different GLPI installation/);
         await db.appSetting.delete({ where: { key: 'migration_glpi_source_' + source } });

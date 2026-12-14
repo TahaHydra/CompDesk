@@ -41,7 +41,8 @@ export function AgentComparison({ data, page, setPage, busy, query }: { data: Pe
             return;
         }
         if (search.trim() === page.q) return;
-        const timer = setTimeout(() => setPage((old) => ({ ...old, page: 1, q: search.trim() })), 250);
+        // Each search recomputes the report, so wait until typing pauses.
+        const timer = setTimeout(() => setPage((old) => ({ ...old, page: 1, q: search.trim() })), 400);
         return () => clearTimeout(timer);
     }, [search, page.q, onlySelected, selection.length, setPage]);
 

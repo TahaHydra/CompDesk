@@ -8,6 +8,27 @@ type EmailFailure = {
 };
 const graphConnectionErrors = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT']);
 
+/** Claim and submission lease, measured on the database clock. */
+export const EMAIL_LEASE_MS = 5 * 60_000;
+/** Remaining claim lease required before a job may move to SENDING. */
+export const EMAIL_MIN_SEND_LEASE_MS = 60_000;
+/** Hard cap on one provider submission; stays well under the minimum lease. */
+export const EMAIL_SEND_TIMEOUT_MS = 45_000;
+/** Parallel submissions per replica; also the SMTP pool size. */
+export const EMAIL_CONCURRENCY = 4;
+/** Jobs one replica processes before yielding to cleanup and the next tick. */
+export const EMAIL_TICK_LIMIT = 200;
+
+/** Error class and code only; messages can carry addresses, bodies, or credentials. */
+export function emailErrorIdentity(error: unknown) {
+    const data = (error && typeof error === 'object' ? error : {}) as Record<string, unknown>;
+    const name = typeof data.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(data.name) ? data.name : 'UnknownError';
+    // Prisma uses `code` for request errors and `errorCode` for connection errors (P1001...).
+    const code = [data.code, data.errorCode, classifyNetworkError(error).code]
+        .find((value): value is string => typeof value === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(value));
+    return code ? { name, code } : { name };
+}
+
 export function nextEmailAttempt(attempts: number, now = Date.now(), retryAfterMs = 0) {
     return attempts >= 5 ? null : new Date(now + Math.max(retryAfterMs, 60_000 * 2 ** (attempts - 1)));
 }

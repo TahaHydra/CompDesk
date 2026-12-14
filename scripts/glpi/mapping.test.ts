@@ -172,3 +172,46 @@ test('preserves one disabled identity for repeat email-only requesters and obser
     assert.ok(observer?.needsEmailReview);
     assert.ok(plan.tickets[0].watchers.some(watcher => watcher.userId === observer.compDeskUserId));
 });
+
+test('requester-visible events carry only the source reference and statistics flags', () => {
+    const data = fixture();
+    data.get('itilfollowups')![1].users_id_editor = 7;
+    data.set('tickettasks', [{ id: 4, tickets_id: 70, users_id: 2, is_private: 0, actiontime: 3600, content: 'Public task' }]);
+    const [ticket] = buildMigration(data, 'office', new Map()).tickets;
+    const meta = (content: string) => ticket.timeline.find(event => event.content?.endsWith(content))?.metadata as Record<string, unknown>;
+    assert.deepEqual(meta('Public'), { source: 'glpi', recordType: 'follow-up',
+        glpi: { table: 'glpi_itilfollowups', id: 2, staffReply: false, unattributed: false } });
+    assert.deepEqual(meta('Public task'), { source: 'glpi', recordType: 'task', glpi: { table: 'glpi_tickettasks', id: 4 } });
+    assert.deepEqual(ticket.timeline.find(event => event.type === 'CREATED')?.metadata,
+        { source: 'glpi', recordType: 'created', glpi: { table: 'glpi_tickets', id: 70 } });
+    const note = meta('Private') as { glpi: Record<string, unknown> };
+    assert.equal(note.glpi.is_private, 1);
+    assert.equal(note.glpi.itemtype, 'Ticket');
+});
+
+test('a shared email goes to the active, most recently used GLPI account', () => {
+    const data = fixture();
+    const users = data.get('users')!;
+    users[0].is_active = 0;
+    const plan = () => buildMigration(data, 'office', new Map());
+    const email = (name: string) => plan().users.find(user => user.name === name)?.email;
+    assert.equal(email('duplicate'), 'jane@example.org');
+    assert.match(email('Jane Doe')!, /\.invalid$/);
+    users[0].is_active = 1;
+    users[2].is_deleted = 1;
+    assert.equal(email('Jane Doe'), 'jane@example.org');
+    users[2].is_deleted = 0;
+    users[2].last_login = new Date('2025-01-01Z');
+    users[0].date_mod = new Date('2024-01-01Z');
+    assert.equal(email('duplicate'), 'jane@example.org');
+    users[2].last_login = null;
+    assert.equal(email('Jane Doe'), 'jane@example.org');
+});
+
+test('marks a carried-over GLPI language as the person\'s own choice', () => {
+    const data = fixture();
+    data.get('users')![0].language = 'fr_FR';
+    const plan = buildMigration(data, 'office', new Map());
+    assert.ok(plan.users.find(user => user.name === 'Jane Doe')?.languageChosenAt instanceof Date);
+    assert.equal(plan.users.find(user => user.name === 'tech')?.languageChosenAt, undefined);
+});

@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { getMailSettings, mailProvider, graphMailConfig, sendGraphMail } from '@/lib/graph-mail';
 import nodemailer from 'nodemailer';
+import { EMAIL_CONCURRENCY } from '@/lib/email-queue-policy';
 import { ZodError } from 'zod';
 import logger from '@/lib/logger';
 import { prisma } from '@/lib/prisma';
@@ -87,11 +89,11 @@ export async function getSmtpConfig(branding: BrandingConfig): Promise<SmtpConfi
     return smtpConfigFromSettings(await loadSmtpSettings().catch(() => ({})));
 }
 
-export function createSmtpTransport(smtp: SmtpConfig) {
+function smtpTransportOptions(smtp: SmtpConfig) {
     if (!smtp.host || !hasSmtpAuthentication(smtp)) throw new Error('SMTP is not configured. Fill in the host and either a user and password or a client certificate.');
     if (!Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535) throw new Error('SMTP port must be between 1 and 65535.');
     validateSmtpSecurityCombination(smtp);
-    return nodemailer.createTransport({
+    return {
         host: smtp.host,
         port: smtp.port,
         secure: smtp.secure,
@@ -99,10 +101,41 @@ export function createSmtpTransport(smtp: SmtpConfig) {
         auth: smtp.user && smtp.pass ? { user: smtp.user, pass: smtp.pass } : undefined,
         // Verification always stays on; a custom CA narrows trust rather than disabling it.
         tls: { rejectUnauthorized: true, ...smtp.tls },
+        // Each phase stays far below EMAIL_SEND_TIMEOUT_MS, which caps a whole queued submission.
         connectionTimeout: 10000,
         greetingTimeout: 10000,
         socketTimeout: 10000,
+    };
+}
+
+export function createSmtpTransport(smtp: SmtpConfig) {
+    return nodemailer.createTransport(smtpTransportOptions(smtp));
+}
+
+type SmtpSender = { sendMail(mail: { from: string; to: string } & EmailContent): Promise<{ accepted?: unknown }>; close(): void };
+let queueTransport: { key: string; transport: SmtpSender } | undefined;
+
+/** Pooled transport for the delivery queue, rebuilt whenever the resolved SMTP settings change. */
+function queueSmtpTransport(smtp: SmtpConfig): SmtpSender {
+    const key = createHash('sha256').update(JSON.stringify(smtp)).digest('hex');
+    if (queueTransport?.key === key) return queueTransport.transport;
+    const transport = nodemailer.createTransport({
+        ...smtpTransportOptions(smtp),
+        pool: true,
+        maxConnections: EMAIL_CONCURRENCY,
+        maxMessages: 100,
+        idleTimeout: 60_000,
+        // The pool would resend a message whose connection closed mid-submission.
+        maxRequeues: 0,
     });
+    queueTransport?.transport.close();
+    queueTransport = { key, transport };
+    return transport;
+}
+
+export function resetQueueSmtpTransport() {
+    queueTransport?.transport.close();
+    queueTransport = undefined;
 }
 
 export function requireValidSmtpFrom(smtp: SmtpConfig): void {
@@ -163,7 +196,7 @@ export function formatSmtpError(error: unknown, smtp?: { host: string; port: num
 export function smtpFailureCategory(error: unknown) {
     return classifyNetworkError(error).category;
 }
-async function submitSmtpMail(transport: ReturnType<typeof createSmtpTransport>, from: string, to: string, content: EmailContent) {
+async function submitSmtpMail(transport: Pick<SmtpSender, 'sendMail'>, from: string, to: string, content: EmailContent) {
     const info = await transport.sendMail({ from, to, ...content });
     return Array.isArray(info.accepted) && info.accepted.length > 0;
 }
@@ -184,7 +217,7 @@ export async function prepareEmailSender(): Promise<PreparedEmailSender> {
         }
         const smtp = smtpConfigFromSettings(smtpSettings);
         requireValidSmtpFrom(smtp);
-        const transport = createSmtpTransport(smtp);
+        const transport = queueSmtpTransport(smtp);
         return { provider, send: (to, content) => submitSmtpMail(transport, smtp.from, to, content) };
     } catch {
         return { provider, send: null };

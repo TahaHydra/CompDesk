@@ -2,6 +2,7 @@ import { Prisma, type Role } from '@prisma/client';
 import { getAdministeredQueueIds, getQueueInboxQueueIds, isAdminRole, isAgentRole } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { activityBuckets, FIRST_AGENT_PAGE, statisticsWindow, type AgentPage, type AgentPerformance, type PerformanceReport, type Period } from '@/lib/statistics';
+import { resolvedWithin } from '@/lib/statistics-server';
 import { broadestTicketView } from '@/lib/ticket-search';
 
 export type PerformanceScope =
@@ -57,6 +58,13 @@ export function pagedAgentsSql(report: Prisma.Sql, options: AgentPage) {
     `;
 }
 
+// The per-ticket lookups inflate the cost estimate enough to trigger JIT
+// compilation, which then takes longer than the query itself.
+async function withoutJit<T>(query: Prisma.Sql) {
+    const [, rows] = await prisma.$transaction([prisma.$executeRaw`SET LOCAL jit = off`, prisma.$queryRaw<T>(query)]);
+    return rows;
+}
+
 export async function performanceReport(userId: string, role: Role, report: PerformanceReport['report'], period: Period, queueId: string | null, paging = FIRST_AGENT_PAGE): Promise<PerformanceReport | null> {
     if (!isAgentRole(role) || (report === 'agents' && !isAdminRole(role))) return null;
 
@@ -81,14 +89,14 @@ export async function performanceReport(userId: string, role: Role, report: Perf
         start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10),
     };
     if (report === 'agents') {
-        const [result] = queueIds?.length === 0 ? [] : await prisma.$queryRaw<AgentResult[]>(pagedAgentsSql(sql, paging));
+        const [result] = queueIds?.length === 0 ? [] : await withoutJit<AgentResult[]>(pagedAgentsSql(sql, paging));
         return {
             ...common, report, buckets: [], agents: result?.agents ?? [],
             pagination: { page: paging.page, limit: paging.limit, total: result?.total ?? 0,
                 maxActive: result?.maxActive ?? 0, rosterVersion: result?.rosterVersion ?? '' },
         };
     }
-    const rows = queueIds?.length === 0 ? [] : await prisma.$queryRaw<Row[]>(sql);
+    const rows = queueIds?.length === 0 ? [] : await withoutJit<Row[]>(sql);
     const daily = rows[0]?.daily ?? [];
     return {
         report, ...common,
@@ -137,6 +145,8 @@ export function performanceSql(scope: PerformanceScope, start: Date, now: Date) 
             WHERE t.status IN ('NEW','OPEN','PENDING_USER','PENDING_AGENT') AND ${actor(Prisma.sql`a.user_id`)}
 
             UNION ALL
+            -- Start from the period's comments (type, created_at index) so the
+            -- cost follows the period instead of the whole history.
             SELECT event.user_id, t.id, 'reply', event.created_at,
                 CASE WHEN t.created_at > TIMESTAMP '1970-01-01' AND event.created_at >= t.created_at
                     AND NOT EXISTS (
@@ -145,8 +155,8 @@ export function performanceSql(scope: PerformanceScope, start: Date, now: Date) 
                           AND (previous.created_at, previous.id) < (event.created_at, event.id)
                           AND ${publicReply('previous')}
                     ) THEN EXTRACT(EPOCH FROM event.created_at - t.created_at)::double precision END
-            FROM scoped t JOIN timeline_events event ON event.ticket_id = t.id
-            WHERE event.created_at BETWEEN ${from}::timestamp AND ${through}::timestamp
+            FROM timeline_events event JOIN scoped t ON t.id = event.ticket_id
+            WHERE event.type = 'COMMENT' AND event.created_at BETWEEN ${from}::timestamp AND ${through}::timestamp
               AND event.user_id <> t.requester_id AND ${publicReply('event')} AND ${actor(Prisma.sql`event.user_id`)}
 
             UNION ALL
@@ -166,7 +176,7 @@ export function performanceSql(scope: PerformanceScope, start: Date, now: Date) 
                 )
                 ORDER BY (e.type = 'STATUS_CHANGE') DESC, e.created_at DESC, e.id DESC LIMIT 1
             ) resolver
-            WHERE t.status IN ('RESOLVED','CLOSED') AND COALESCE(t.resolved_at, t.closed_at) BETWEEN ${from}::timestamp AND ${through}::timestamp
+            WHERE t.status IN ('RESOLVED','CLOSED') AND ${resolvedWithin(from, through)}
               AND ${actor(Prisma.sql`resolver.user_id`)}
         )
         SELECT u.id, u.name,

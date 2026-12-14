@@ -1,8 +1,12 @@
-import { type PrismaClient, type Prisma } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { attachmentLimits } from '@/lib/attachment-security';
 import { buildTicketFormSchemaSnapshot, serializeTemplate } from '@/lib/ticket-form/service';
 import { verifyDatabaseSchema } from '../database-schema.mjs';
 import { inspectGlpiFile, storedGlpiFileState, type AttachmentOutcome } from './files';
+import {
+    deletedIds, deletedUsers, ledgerTables, noDeletions, referenceIds, referenceKinds, referencesToWrite, reportNames, skippedReferences, ticketToWrite,
+    type DeletedReferences, type LedgerKind,
+} from './ledger';
 import type { Migration, MigrationTicket, TicketPages } from './mapping';
 
 const batchSize = 250;
@@ -11,6 +15,7 @@ const attachmentFields = { id: true, path: true, sha256: true, size: true, delet
 type ExistingAttachment = Prisma.AttachmentGetPayload<{ select: typeof attachmentFields }>;
 type ReadyAttachment = Exclude<AttachmentOutcome, { reason: string }>;
 type Usage = { files: number; bytes: number };
+type Client = Prisma.TransactionClient;
 
 function attachmentUsage(attachments: ExistingAttachment[]): Usage {
     const live = attachments.filter(item => !item.deletedAt);
@@ -28,6 +33,45 @@ async function batches<T>(items: T[], write: (items: T[]) => Promise<unknown>) {
     for (let offset = 0; offset < items.length; offset += batchSize) {
         await write(items.slice(offset, offset + batchSize));
     }
+}
+
+async function recordedIds(db: Client, source: string, kind: LedgerKind, ids: string[]) {
+    if (!ids.length) return new Set<string>();
+    const rows = await db.$queryRaw<{ id: string }[]>`SELECT target_id AS id FROM glpi_import_records
+        WHERE source = ${source} AND kind = ${kind} AND target_id = ANY(${ids}::text[])`;
+    return new Set(rows.map(row => row.id));
+}
+
+async function presentIds(db: Client, kind: LedgerKind, ids: string[]) {
+    if (!ids.length) return new Set<string>();
+    const rows = await db.$queryRaw<{ id: string }[]>`SELECT id FROM ${Prisma.raw(`"${ledgerTables[kind]}"`)} WHERE id = ANY(${ids}::text[])`;
+    return new Set(rows.map(row => row.id));
+}
+
+// Records every planned record that exists. This also adopts records imported before the ledger existed.
+async function recordExisting(db: Client, source: string, kind: LedgerKind, ids: string[]) {
+    if (!ids.length) return;
+    await db.$executeRaw`INSERT INTO glpi_import_records (source, kind, target_id)
+        SELECT ${source}::text, ${kind}::text, id FROM ${Prisma.raw(`"${ledgerTables[kind]}"`)} WHERE id = ANY(${ids}::text[])
+        ON CONFLICT DO NOTHING`;
+}
+
+async function deletedAmong(db: Client, source: string, kind: LedgerKind, ids: string[]) {
+    const recorded = await recordedIds(db, source, kind, ids);
+    return recorded.size ? deletedIds(ids, recorded, await presentIds(db, kind, [...recorded])) : new Set<string>();
+}
+
+// Records this label imported earlier that no longer exist in CompDesk. Archived or disabled records still exist.
+export async function deletedReferences(db: Client, plan: Migration, source: string): Promise<DeletedReferences> {
+    const ids = referenceIds(plan);
+    const result = noDeletions();
+    for (const kind of referenceKinds) result[kind] = await deletedAmong(db, source, kind, ids[kind]);
+    deletedUsers(result.user, source);
+    return result;
+}
+
+export function deletedCounts(deleted: DeletedReferences, tickets: number) {
+    return { ...Object.fromEntries(referenceKinds.map(kind => [reportNames[kind], deleted[kind].size])), tickets } as Record<string, number>;
 }
 
 export async function inspectDestination(db: PrismaClient, source: string) {
@@ -49,7 +93,7 @@ export async function inspectDestination(db: PrismaClient, source: string) {
     const snapshot = buildTicketFormSchemaSnapshot({ template, allFields: template.fields });
     const target = await db.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
     return {
-        template, snapshot, binding, target: installation?.applicationUrl ?? target[0].name,
+        template, snapshot, binding, source, target: installation?.applicationUrl ?? target[0].name,
         emails: new Map(users.map(user => [user.normalizedEmail, user.id])),
         hasSourceKeys: existing[0].found,
         storageBytes: storage._sum.size ?? 0,
@@ -73,25 +117,42 @@ export async function previewMigration(db: PrismaClient, pages: TicketPages, tar
     progress: (message: string) => void) {
     const issues: AttachmentIssue[] = [];
     const hashes = new Map<string, string>();
+    const removedDepartments = new Map<string, boolean>();
     let existingTickets = 0;
     let storageBytes = target.storageBytes;
     let attachmentBytes = 0;
+    let attachmentsReady = 0;
     let totalTickets = 0;
     let historyEntries = 0;
+    let existingHistoryEntries = 0;
+    // Tickets deleted in CompDesk, or new tickets whose department was, wait for --restore-deleted.
+    const deleted = { tickets: 0, orphanedTickets: 0, historyEntries: 0, attachments: 0, attachmentBytes: 0, issues: [] as AttachmentIssue[] };
     for await (const tickets of pages()) {
         const records = await db.ticket.findMany({
             where: { key: { in: tickets.map(ticket => ticket.data.key) } },
             select: { id: true, key: true, attachments: { select: attachmentFields } },
         });
         const byKey = new Map(records.map(record => [record.key, record]));
+        const recorded = await recordedIds(db, target.source, 'ticket', tickets.map(ticket => ticket.data.id));
+        const queues = [...new Set(tickets.map(ticket => ticket.data.queueId))].filter(id => !removedDepartments.has(id));
+        const gone = await deletedAmong(db, target.source, 'department', queues);
+        for (const id of queues) removedDepartments.set(id, gone.has(id));
         for (const ticket of tickets) {
             totalTickets++;
-            historyEntries += ticket.timeline.length;
             const existing = byKey.get(ticket.data.key);
             if (existing && existing.id !== ticket.data.id) {
                 throw new Error(`The ticket key ${ticket.data.key} already belongs to a different CompDesk ticket. Use a different source label for this GLPI database.`);
             }
-            if (existing) existingTickets++;
+            const deferred = !existing && (recorded.has(ticket.data.id) || Boolean(removedDepartments.get(ticket.data.queueId)));
+            if (existing) {
+                existingTickets++;
+                existingHistoryEntries += ticket.timeline.length;
+            } else if (deferred) {
+                if (recorded.has(ticket.data.id)) deleted.tickets++;
+                else deleted.orphanedTickets++;
+                deleted.historyEntries += ticket.timeline.length;
+            } else historyEntries += ticket.timeline.length;
+            const ticketIssues = deferred ? deleted.issues : issues;
             const existingFiles = existing?.attachments ?? [];
             const byId = new Map(existingFiles.map(file => [file.id, file]));
             const usage = attachmentUsage(existingFiles);
@@ -103,7 +164,7 @@ export async function previewMigration(db: PrismaClient, pages: TicketPages, tar
                     const state = await storedGlpiFileState(saved.path, ticket.data.id, saved.size, saved.sha256);
                     if (state === 'present') continue;
                     if (state !== 'missing') {
-                        issues.push({ ...issue, reason: state === 'corrupt'
+                        ticketIssues.push({ ...issue, reason: state === 'corrupt'
                             ? 'Existing CompDesk attachment failed size or SHA-256 verification. Check your backup before restoring.'
                             : 'Existing CompDesk attachment cannot be verified' });
                         continue;
@@ -111,54 +172,66 @@ export async function previewMigration(db: PrismaClient, pages: TicketPages, tar
                 }
                 const result = await inspectGlpiFile(sourceFiles, document, ticket.data.id);
                 if ('reason' in result) {
-                    issues.push({ ...issue, reason: result.reason });
+                    ticketIssues.push({ ...issue, reason: result.reason });
                     continue;
                 }
                 if (saved && (saved.sha256 !== result.data.sha256 || saved.path !== result.data.path)) {
-                    issues.push({ ...issue, reason: 'Source file does not match the previously imported attachment' });
+                    ticketIssues.push({ ...issue, reason: 'Source file does not match the previously imported attachment' });
                     continue;
                 }
                 const capacity = saved ? undefined : quotaReason(result.data.size, usage, storageBytes);
                 if (capacity) {
-                    issues.push({ ...issue, reason: capacity });
+                    ticketIssues.push({ ...issue, reason: capacity });
                     continue;
                 }
                 if (!saved) {
                     usage.files++;
                     usage.bytes += result.data.size;
-                    storageBytes += result.data.size;
+                    if (!deferred) storageBytes += result.data.size;
                 }
-                attachmentBytes += result.data.size;
+                if (deferred) {
+                    deleted.attachments++;
+                    deleted.attachmentBytes += result.data.size;
+                } else {
+                    attachmentsReady++;
+                    attachmentBytes += result.data.size;
+                }
                 hashes.set(document.id, result.data.sha256);
             }
         }
         progress(`Checked ${totalTickets.toLocaleString()} tickets.`);
     }
-    return { issues, hashes, existingTickets, attachmentBytes, totalTickets, historyEntries };
+    return { issues, hashes, existingTickets, attachmentBytes, attachmentsReady, totalTickets, historyEntries, existingHistoryEntries, deleted };
 }
 
-async function importReferences(db: PrismaClient, plan: Migration, source: string, fingerprint: string) {
+async function importReferences(db: PrismaClient, plan: Migration, source: string, fingerprint: string, restore: boolean) {
     // These records are insert-only. A later run leaves edits made by CompDesk admins intact.
-    await db.$transaction(async tx => {
+    return db.$transaction(async tx => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1537706910)`;
         const key = sourceSetting(source);
         const marker = await tx.appSetting.findUnique({ where: { key } });
         if (marker && marker.value !== fingerprint) throw new Error('This label was just bound to a different GLPI source. Run the preview again.');
         if (!marker) await tx.appSetting.create({ data: { key, value: fingerprint } });
-        await batches(plan.users, async users => {
+        const deleted = await deletedReferences(tx, plan, source);
+        const skip = skippedReferences(deleted, restore);
+        const write = referencesToWrite(plan, skip);
+        await batches(write.users, async users => {
             await tx.user.createMany({ data: users, skipDuplicates: true });
             const ids = users.map(user => user.id!);
             if (await tx.user.count({ where: { id: { in: ids } } }) !== ids.length) {
                 throw new Error('A CompDesk email changed after preview. Run the preview again to resolve the conflict.');
             }
         });
-        await batches(plan.groups, data => tx.group.createMany({ data, skipDuplicates: true }));
+        await batches(write.groups, data => tx.group.createMany({ data, skipDuplicates: true }));
         // The binding and initial grants commit together. Missing grants on retries may be deliberate revocations.
-        if (!marker) await batches(plan.groupMembers, data => tx.groupMember.createMany({ data, skipDuplicates: true }));
-        await batches(plan.queues, data => tx.queue.createMany({ data, skipDuplicates: true }));
-        await batches(plan.categories, data => tx.category.createMany({ data, skipDuplicates: true }));
-        await batches(plan.collections, data => tx.helpCollection.createMany({ data, skipDuplicates: true }));
-        await batches(plan.articles, data => tx.helpArticle.createMany({ data, skipDuplicates: true }));
+        if (!marker) await batches(write.groupMembers, data => tx.groupMember.createMany({ data, skipDuplicates: true }));
+        await batches(write.queues, data => tx.queue.createMany({ data, skipDuplicates: true }));
+        await batches(write.categories, data => tx.category.createMany({ data, skipDuplicates: true }));
+        await batches(write.collections, data => tx.helpCollection.createMany({ data, skipDuplicates: true }));
+        await batches(write.articles, data => tx.helpArticle.createMany({ data, skipDuplicates: true }));
+        const ids = referenceIds(plan);
+        for (const kind of referenceKinds) await recordExisting(tx, source, kind, ids[kind]);
+        return { deleted, skip, orphaned: write.orphaned };
     }, { timeout: 180_000 });
 }
 
@@ -171,41 +244,69 @@ async function createTicket(tx: Prisma.TransactionClient, ticket: MigrationTicke
         ...ticket.data, resolvedTemplateId: target.template.id, resolvedTemplateVersion: target.template.version,
         formSchemaSnapshot: target.snapshot as unknown as Prisma.InputJsonValue, submittedFormValues,
     } });
+    await tx.glpiImportRecord.createMany({ data: [{ source: target.source, kind: 'ticket', targetId: ticket.data.id }], skipDuplicates: true });
     await batches(ticket.timeline, data => tx.timelineEvent.createMany({ data, skipDuplicates: true }));
     await batches(ticket.assignments, data => tx.ticketAssignee.createMany({ data, skipDuplicates: true }));
     await batches(ticket.watchers, data => tx.ticketWatcher.createMany({ data, skipDuplicates: true }));
 }
 
+export function startImport(preview: Awaited<ReturnType<typeof previewMigration>>, restoreDeleted: boolean) {
+    return {
+        restoreDeleted, referencesImported: false, createdTickets: 0, restoredTickets: 0, copiedAttachments: 0,
+        deletedInCompDesk: {} as Record<string, number>, skippedDeleted: { tickets: 0, orphanedTickets: 0, categories: 0, knowledgeArticles: 0 },
+        issues: [...preview.issues, ...restoreDeleted ? preview.deleted.issues : []],
+    };
+}
+export type ImportResult = ReturnType<typeof startImport>;
+
+// Updates `result` as it goes, so a failed run can still report what was written.
 export async function applyMigration(db: PrismaClient, plan: Migration, pages: TicketPages, target: Destination, sourceFiles: string | undefined,
     preview: Awaited<ReturnType<typeof previewMigration>>, source: { label: string; fingerprint: string },
-    progress: (message: string) => void) {
-    await importReferences(db, plan, source.label, source.fingerprint);
-    let createdTickets = 0;
-    let copiedAttachments = 0;
-    const issues = [...preview.issues];
+    result: ImportResult, progress: (message: string) => void) {
+    const restore = result.restoreDeleted;
+    const references = await importReferences(db, plan, source.label, source.fingerprint, restore);
+    result.referencesImported = true;
+    result.deletedInCompDesk = deletedCounts(references.deleted, preview.deleted.tickets);
+    if (!restore) Object.assign(result.skippedDeleted, references.orphaned);
+    const { issues } = result;
     let processed = 0;
     for await (const tickets of pages()) {
+        const ids = tickets.map(ticket => ticket.data.id);
+        await recordExisting(db, source.label, 'ticket', ids);
         const existingIds = new Set((await db.ticket.findMany({
             where: { key: { in: tickets.map(ticket => ticket.data.key) } }, select: { id: true },
         })).map(record => record.id));
-        for (const ticket of tickets) {
+        const recorded = await recordedIds(db, source.label, 'ticket', ids);
+        for (const original of tickets) {
+            const known = existingIds.has(original.data.id);
+            if (!known && recorded.has(original.data.id) && !restore) {
+                result.skippedDeleted.tickets++;
+                continue;
+            }
+            const ticket = ticketToWrite(original, references.skip, source.label);
+            if (!ticket) {
+                result.skippedDeleted.orphanedTickets++;
+                continue;
+            }
             const attach: Array<ReadyAttachment & { sourceId: number }> = [];
             for (const document of ticket.documents) {
                 const hash = preview.hashes.get(document.id);
                 if (!hash) continue;
-                const result = await inspectGlpiFile(sourceFiles, document, ticket.data.id);
-                if ('reason' in result || result.data.sha256 !== hash) {
+                const outcome = await inspectGlpiFile(sourceFiles, document, ticket.data.id);
+                if ('reason' in outcome || outcome.data.sha256 !== hash) {
                     issues.push({ ticket: ticket.data.key, document: document.sourceId,
-                        reason: 'reason' in result ? result.reason : 'File changed after preview. Run the importer again.' });
+                        reason: 'reason' in outcome ? outcome.reason : 'File changed after preview. Run the importer again.' });
                     continue;
                 }
-                attach.push({ ...result, sourceId: document.sourceId });
+                attach.push({ ...outcome, sourceId: document.sourceId });
             }
-            if (existingIds.has(ticket.data.id) && !attach.length) continue;
-            const result = await db.$transaction(async tx => {
+            if (known && !attach.length) continue;
+            const written = await db.$transaction(async tx => {
                 await tx.$executeRaw`SELECT pg_advisory_xact_lock(1537706910)`;
                 const existing = await tx.ticket.findUnique({ where: { key: ticket.data.key }, select: { id: true } });
                 if (existing && existing.id !== ticket.data.id) throw new Error(`Ticket key collision on ${ticket.data.key}. Review the destination and rerun.`);
+                const restored = !existing && (await recordedIds(tx, source.label, 'ticket', [ticket.data.id])).size > 0;
+                if (restored && !restore) return { created: false, restored: false, skipped: true, copied: 0 };
                 if (!existing) await createTicket(tx, ticket, target);
                 let copied = 0;
                 if (attach.length) {
@@ -245,13 +346,15 @@ export async function applyMigration(db: PrismaClient, plan: Migration, pages: T
                         copied++;
                     }
                 }
-                return { created: !existing, copied };
+                return { created: !existing, restored, skipped: false, copied };
             }, { timeout: 180_000 });
-            if (result.created) createdTickets++;
-            copiedAttachments += result.copied;
+            if (written.skipped) result.skippedDeleted.tickets++;
+            if (written.created) result.createdTickets++;
+            if (written.restored) result.restoredTickets++;
+            result.copiedAttachments += written.copied;
         }
         processed += tickets.length;
         progress(`Processed ${processed.toLocaleString()} of ${preview.totalTickets.toLocaleString()} tickets.`);
     }
-    return { createdTickets, copiedAttachments, issues };
+    return result;
 }

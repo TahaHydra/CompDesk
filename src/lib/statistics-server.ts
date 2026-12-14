@@ -62,6 +62,13 @@ function departmentCounts(where: Prisma.TicketWhereInput) {
 
 type ActivityRow = Measurements & { day: string | null };
 
+// COALESCE(resolved_at, closed_at) in the period, spelled out so each column's
+// index can find the rows. Bounds are UTC wall times.
+export function resolvedWithin(from: string, through: string) {
+    return Prisma.sql`(t.resolved_at BETWEEN ${from}::timestamp AND ${through}::timestamp
+        OR (t.resolved_at IS NULL AND t.closed_at BETWEEN ${from}::timestamp AND ${through}::timestamp))`;
+}
+
 // ROLLUP provides the whole-period medians in the null-day row. Combining daily
 // medians would give a quiet day the same weight as a busy one.
 export function ticketActivitySql(predicate: Prisma.Sql, start: Date, now: Date) {
@@ -83,8 +90,12 @@ export function ticketActivitySql(predicate: Prisma.Sql, start: Date, now: Date)
                 ('resolved', CASE WHEN t.status IN ('RESOLVED', 'CLOSED')
                     THEN COALESCE(t.resolved_at, t.closed_at) END)
             ) AS event(kind, at)
+            -- Find tickets with any event in the period through the per-column
+            -- indexes before expanding them, instead of scanning every ticket.
             WHERE ${predicate} AND t.status <> 'WITHDRAWN'
-              AND GREATEST(t.created_at, t.first_response_at, t.resolved_at, t.closed_at) >= ${from}::timestamp
+              AND (t.created_at BETWEEN ${from}::timestamp AND ${through}::timestamp
+                OR t.first_response_at BETWEEN ${from}::timestamp AND ${through}::timestamp
+                OR ${resolvedWithin(from, through)})
               AND event.at BETWEEN ${from}::timestamp AND ${through}::timestamp
         )
         SELECT to_char(day, 'YYYY-MM-DD') AS day,
