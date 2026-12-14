@@ -262,7 +262,13 @@ async function verifyLatestReleaseUpgrade(databaseUrl) {
                 (SELECT COUNT(*)::int FROM "canned_responses" WHERE "id" = 'migration-canned') AS canned_response,
                 (SELECT COUNT(*)::int FROM "ticket_reminders" WHERE "id" = 'migration-reminder') AS reminder,
                 (SELECT "value" FROM "app_settings" WHERE "key" = 'feature_attachments_enabled') AS setting,
-                (SELECT COUNT(*)::int FROM "queue_members" WHERE "id" = 'migration-member-agent') AS membership
+                (SELECT COUNT(*)::int FROM "queue_members" WHERE "id" = 'migration-member-agent' AND "role" = 'agent') AS membership,
+                (SELECT COUNT(*)::int FROM "queues" WHERE "organization_id" IS NOT NULL) AS organized_departments,
+                (SELECT COUNT(*)::int FROM "organizations") AS organizations,
+                (SELECT COUNT(*)::int FROM "organization_members") + (SELECT COUNT(*)::int FROM "organization_groups") AS organization_grants,
+                (SELECT COUNT(*)::int FROM "category_members") + (SELECT COUNT(*)::int FROM "category_groups") AS category_grants,
+                (SELECT "category_id" FROM "tickets" WHERE "id" = 'migration-ticket') AS ticket_category,
+                (SELECT "queue_id" FROM "tickets" WHERE "id" = 'migration-ticket') AS ticket_department
         `);
         const expected = {
             ticket_count: 1,
@@ -280,6 +286,14 @@ async function verifyLatestReleaseUpgrade(databaseUrl) {
             reminder: 1,
             setting: 'true',
             membership: 1,
+            // Organizations and category grants start empty: existing departments stay ungrouped
+            // and every existing department grant keeps exactly its previous meaning.
+            organized_departments: 0,
+            organizations: 0,
+            organization_grants: 0,
+            category_grants: 0,
+            ticket_category: 'migration-category',
+            ticket_department: 'migration-queue',
         };
         const mismatched = Object.entries(expected).filter(([key, value]) => row[key] !== value).map(([key]) => key);
         if (mismatched.length > 0) {

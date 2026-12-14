@@ -1,12 +1,14 @@
 # Organizations and category-scoped agents
 
-Status on 14 December 2026: **built and committed locally on `release/v0.9.0-beta.8`, paused before release verification.** Nothing is pushed, merged or published. The package version is still beta.7 and there are no beta.8 release notes.
+Status on 14 December 2026: **built, reviewed and verified locally on `release/v0.9.0-beta.8`.** Nothing is pushed, merged or published. The package version is still beta.7 and there are no beta.8 release notes.
 
 | Commit | Content |
 | --- | --- |
 | `17df602` | Last commit before this work. Compare against it to review only these changes. |
 | `039bccc` | Database changes, the shared access rules, every API and background job moved to them, tests |
 | `fdfa4c1` | Access editor, Organizations page, grouped department choices, browser tests |
+| `5ef2ee7` | Documentation of the above. Pre-review HEAD. |
+| following commits | Review fixes and release checks, described below |
 
 How it works for users and administrators is in [PERMISSIONS.md](../PERMISSIONS.md), [USER_GUIDE.md](../USER_GUIDE.md) and [API_REFERENCE.md](../API_REFERENCE.md). This page covers the design, what was checked and what is left.
 
@@ -45,19 +47,60 @@ Migration `20261215100000_organizations_and_category_access` only adds: `organiz
 - **Group grants have no screen.** CompDesk had none for groups before either. Category and organization grants of a group work and are shown as inherited in the access editor, but have to be added in the database.
 - **Automatic assignment is not covered.** The department setting exists, but nothing in the application uses it. This was already the case.
 
-## Checked so far
+## Review fixes
 
-- 23 tests on a real PostgreSQL database, through the real API routes, with two organizations, direct and group grants, a disabled account, leftover assignments and forced timing conflicts. The main rules were broken on purpose to confirm that these tests fail.
-- The full unit suite: 978 passed. The 27 skipped ones need a PostgreSQL address and were run separately, all passing.
-- A production build, a fresh installation in the browser, and browser tests in French and English for the access editor, category agents and organizations, with automated accessibility checks. A small helper file was moved after that build, so build once more before release.
+An independent review of the server code (every ticket read, count, raw query, email and background job) found no way to open a ticket outside the scope. It found these smaller problems, now fixed and covered by tests:
+
+- **Moving a department between organizations under-reported administrators.** The review listed who could open the tickets, so an administrator who was already an agent of the department did not appear, although they gained or lost its administration. The review now lists administrators, and the dialog says **Becomes administrator** / **Stops being administrator**.
+- **Organizations could be filled while the feature was off**, through the API, with no page to see or undo it. While Organizations is off, an organization can now only be emptied.
+- **A category grant could race a category move**, and land on a category that had just changed department. Saving access now locks the chosen categories, so one waits for the other.
+- **The older `queueIds` field of `PATCH /api/users`** could create a whole-department grant beside selected categories of that department. It is now refused, and the field is audited. The access editor remains the main path.
+- **The staff directory showed colleagues' memberships in every department**, including those the viewer cannot reach. Staff now see only memberships in their own departments.
+- **Ticket lists matched category grants loosely.** A ticket whose category belonged to another department could appear in lists and counts while being refused when opened. Lists, counts and raw SQL now match each category only in its own department, like the single-ticket check.
+- **The access editor sent back only the departments it showed.** If the department list failed to load, saving would have removed every grant. Grants outside the list are now sent back unchanged.
+- Two lint warnings.
+
+A second review covered the beta.8 certificate and requester work and found:
+
+- **A private key pasted into a certificate field was stored unencrypted**, and for Microsoft sign-in shown again in Settings. This can happen with a combined certificate-and-key file loaded into both fields. Every certificate field (Microsoft sign-in, Microsoft 365 mail, SMTP, generic OIDC, first-run setup) now refuses text that contains a private key.
+- **Microsoft 365 mail accepted a key without its certificate.** It was checked against a certificate from the environment and then never used. This is now refused.
+
+## Checked
+
+| Check | Result |
+| --- | --- |
+| Typecheck, lint, localization check (2,152 French entries) | Pass |
+| Unit suite with the real-database suites | 1,007 tests pass, including the 23 access tests through the real API routes |
+| Upgrade rehearsals (`npm run test:migration:upgrade`) from the historical release and from beta.7 | Pass. The script now also checks that organizations and category grants start empty and that tickets keep their department and category. |
+| Upgrade of a copy of the beta.8 database from before this change | Pass. Ticket, department, category, membership, user, attachment, timeline and setting counts are identical, and a checksum of every ticket's department, category and form snapshot is unchanged. |
+| GLPI import with MariaDB and PostgreSQL, demo data lifecycle | Pass (16 and 8 tests) |
+| Backup, backup check and isolated restore (`backup.mjs`, `verify-backup.mjs`, `restore-rehearsal.mjs`) | Pass. A second restore compared row counts, the ticket checksum and attachments with the source: identical. |
+| Production build, then 10 browser tests in French and English, fresh installation included | Pass |
+| Known vulnerabilities in dependencies (`npm audit`) | None |
+| Secret scan (gitleaks) of the 13 beta.8 commits | No leaks |
+| Docker image build and lifecycle (`scripts/docker-lifecycle.test.mjs`): install over HTTP, restart, persistence, recovery checks | Pass (5 tests) |
+| Image scan (Trivy, high and critical with a fix available, as in CI) | None |
+
+### Speed
+
+A throwaway database with 300,000 tickets, 40 departments and 1,000 categories, using the queries the application generates:
+
+| Query | Time |
+| --- | --- |
+| Category agent (5 categories in 2 departments): first page of open tickets | 3.9 ms |
+| Category agent: total of open tickets | 2.0 ms |
+| Department agent (3 departments): first page | 0.1 ms |
+| Mixed scope (2 departments and 10 categories in 5 others): total | 18.6 ms |
+| Mixed scope: statistics by status over 90 days | 16.7 ms |
+
+PostgreSQL uses the existing department and category indexes. No new index is needed.
 
 ## Left before release
 
-1. Upgrade rehearsals from beta.7 and from the beta.8 database before this change. `scripts/validate-migration-upgrade.mjs` still needs checks for the new tables.
-2. Docker build and startup, backup and restore, security scans, the GLPI and demo-data integration tests.
-3. Query plans and timings with a realistic number of tickets and categories. Nothing has been measured yet.
-4. A final review of the complete diff against `v0.9.0-beta.7` and `17df602`.
-5. The screenshot of setup step 7.
+1. The screenshot of setup step 7.
+2. Real Microsoft certificate sign-in and Microsoft 365 mail in a test tenant. Only simulated Microsoft responses were used.
+3. CodeQL runs only on GitHub, so it has not run on these changes.
+
 
 Known limits that this work does not change: certificate sign-in and Microsoft 365 mail were tested only with simulated Microsoft responses, the first-run wizard is in English only, and the default purple is slightly below the recommended contrast in dark mode.
 
@@ -65,3 +108,7 @@ Known limits that this work does not change: certificate sign-in and Microsoft 3
 
 - **Requester memberships.** Existing ones did nothing in beta.7 and become active in beta.8. An administrator can list the people linked to a department with the filter in **Admin → Users**; there is no dedicated report.
 - **Staff who request a ticket** outside their departments cannot follow it. This is the existing rule, kept on purpose.
+- **An expired Microsoft sign-in certificate turns password login back on.** When the configured certificate expires or its key can no longer be decrypted, Microsoft sign-in counts as unavailable, and the existing lockout protection opens local login (logged as `auth.lockout_prevented`). On an installation that relies on Microsoft sign-in only, this happens without anyone acting. Keep it, or require an explicit setting, and consider a warning before the certificate expires.
+- **Microsoft sign-in values set only in the container environment** (`AZURE_AD_CLIENT_AUTH_METHOD=certificate` with `*_FILE` paths) show as "Client secret" in Settings, and saving any Microsoft field there is then refused. It fails safely but is confusing.
+- **Tenant-wide Mail.Send is not detected.** The guidance is correct, but CompDesk could also read the token's roles and warn when the application can send as any mailbox.
+- **The "No department" filter in Admin → Users** leaves out requesters who have request access to a private department.
