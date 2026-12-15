@@ -75,7 +75,8 @@ CompDesk is a self-hosted helpdesk for small organizations: department-scoped ti
 - Optional organizations that group departments under their own administrators, off by default.
 - Local credentials and optional Microsoft Entra ID or OpenID Connect sign-in, with a client secret or a certificate.
 - Runtime branding, SMTP or Microsoft 365 notifications, signed webhooks, and department-scoped external API clients.
-- Private ticket attachments with signature validation, quarantine state, quotas, audited removal, and optional ClamAV scanning.
+- Formatted replies and descriptions with inline screenshots, stored as validated structured content rather than HTML.
+- Private ticket attachments with signature validation, quarantine state, quotas, audited removal, and optional ClamAV scanning; image thumbnails and text/CSV previews re-checked on every request.
 - Optimistic ticket concurrency, PostgreSQL-backed throttling, session revocation after security changes, and normalized email identities.
 - English and French interface and Help Center content.
 
