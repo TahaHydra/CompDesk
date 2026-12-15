@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createCommentSchema } from '@/lib/validations';
@@ -14,12 +14,12 @@ import { RICH_TEXT_FORMAT, RichTextError } from '@/lib/rich-text';
 import { prepareRichMessage } from '@/lib/rich-text-server';
 
 /** Stored content and metadata of a message: plain text only, or a validated formatted document beside its plain text. */
-async function messageBody(ticketId: string, isInternal: boolean, content: unknown, rich: unknown) {
+async function messageBody(ticket: { id: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }, isInternal: boolean, authorRole: Role, content: unknown, rich: unknown) {
     if (rich === undefined) {
         if (typeof content !== 'string' || !content.trim()) throw new RichTextError('Comment cannot be empty');
         return { content: sanitizeHtml(content.trim()), rich: null };
     }
-    const prepared = await prepareRichMessage(rich, { ticketId, isInternal, db: prisma });
+    const prepared = await prepareRichMessage(rich, { ticket, isInternal, authorRole, db: prisma });
     return { content: prepared.content, rich: { format: RICH_TEXT_FORMAT, rich: prepared.rich } };
 }
 
@@ -64,7 +64,7 @@ export async function POST(
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
-        const message = await messageBody(id, isInternal, content, rich);
+        const message = await messageBody(ticket, isInternal, session.user.role, content, rich);
         const isFirstPublicStaffResponse = !ticket.firstPublicResponseAt && isAgentOrAbove(session.user.role) && !isInternal;
         const event = await prisma.$transaction(async (tx) => {
             const created = await tx.timelineEvent.create({
@@ -159,7 +159,7 @@ export async function PATCH(
         }
 
         const oldContent = event.content;
-        const message = await messageBody(id, event.type === 'INTERNAL_NOTE', content, rich);
+        const message = await messageBody(ticket, event.type === 'INTERNAL_NOTE', session.user.role, content, rich);
         // An edit without formatting drops the earlier formatted version, so the two never disagree.
         const previous = { ...((event.metadata as Record<string, unknown>) ?? {}) };
         delete previous.format;

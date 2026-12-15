@@ -8,8 +8,12 @@ export function projectTicketFormForRole<T extends { formSchemaSnapshot?: unknow
     const fields = fieldsVisibleToRoleFromSnapshot(ticket.formSchemaSnapshot, role);
     const values = ticket.submittedFormValues && typeof ticket.submittedFormValues === 'object' && !Array.isArray(ticket.submittedFormValues)
         ? ticket.submittedFormValues as Record<string, unknown> : {};
+    // The formatted description is sent only by the ticket page (GET /api/tickets/[id]), never in
+    // lists, dashboards, update responses or the external API.
+    const { descriptionRich: _descriptionRich, ...base } = projectTicketBuiltIns(ticket, role) as T & { descriptionRich?: unknown };
+    void _descriptionRich;
     return {
-        ...projectTicketBuiltIns(ticket, role),
+        ...base,
         formSchemaSnapshot: snapshot ? { ...snapshot, fields } : null,
         submittedFormValues: Object.fromEntries(fields
             .filter((field) => Object.prototype.hasOwnProperty.call(values, field.fieldKey))

@@ -32,7 +32,7 @@ beforeEach(() => {
     mockPrisma.ticket.findUnique.mockResolvedValue({ id: TICKET, requesterId: 'requester', queueId: 'q', categoryId: null, firstPublicResponseAt: new Date() });
     mockPrisma.$transaction.mockImplementation((callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma));
     mockPrisma.timelineEvent.create.mockImplementation(({ data }) => ({ id: EVENT, ...data }));
-    mockPrisma.attachment.findMany.mockResolvedValue([{ id: IMAGE, isInternal: false, detectedMimetype: 'image/png' }]);
+    mockPrisma.attachment.findMany.mockResolvedValue([{ id: IMAGE, isInternal: false, detectedMimetype: 'image/png', scanStatus: 'NOT_CONFIGURED' }]);
 });
 
 describe('formatted replies', () => {
@@ -40,7 +40,8 @@ describe('formatted replies', () => {
         expect((await post({ content: 'ignored', rich: rich(bold('Restart <b>Outlook</b>'), image) })).status).toBe(201);
         expect(mockPrisma.timelineEvent.create.mock.calls[0][0].data).toMatchObject({
             content: 'Restart Outlook\n[Image: screen.png]',
-            metadata: { format: 'rich-v1', rich: rich(bold('Restart <b>Outlook</b>'), image) },
+            // Typed markup is removed from the document too, so it says exactly what the plain text says.
+            metadata: { format: 'rich-v1', rich: rich(bold('Restart Outlook'), image) },
         });
         expect(mockPrisma.attachment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: [IMAGE] }, ticketId: TICKET, deletedAt: null } }));
 
@@ -53,14 +54,16 @@ describe('formatted replies', () => {
         mockPrisma.attachment.findMany.mockResolvedValue([]); // another ticket's file, or removed
         const foreign = await post({ rich: rich(image) });
         expect(foreign.status).toBe(400);
-        expect((await foreign.json()).error).toBe('An image in the message is not an attachment of this ticket.');
+        expect((await foreign.json()).error).toBe('An image in the message is not available to everyone who can read it.');
 
-        mockPrisma.attachment.findMany.mockResolvedValue([{ id: IMAGE, isInternal: true, detectedMimetype: 'image/png' }]);
+        mockPrisma.attachment.findMany.mockResolvedValue([{ id: IMAGE, isInternal: true, detectedMimetype: 'image/png', scanStatus: 'NOT_CONFIGURED' }]);
         expect((await post({ rich: rich(image) })).status).toBe(400);
         expect((await post({ rich: rich(image), isInternal: true })).status).toBe(201);
 
-        mockPrisma.attachment.findMany.mockResolvedValue([{ id: IMAGE, isInternal: false, detectedMimetype: 'image/svg+xml' }]);
+        mockPrisma.attachment.findMany.mockResolvedValue([{ id: IMAGE, isInternal: false, detectedMimetype: 'image/svg+xml', scanStatus: 'NOT_CONFIGURED' }]);
         expect((await post({ rich: rich(image) })).status).toBe(400);
+        mockPrisma.attachment.findMany.mockResolvedValue([{ id: IMAGE, isInternal: false, detectedMimetype: 'image/png', scanStatus: 'INFECTED' }]);
+        expect((await post({ rich: rich(image), isInternal: true })).status).toBe(400);
         expect(mockPrisma.timelineEvent.create).toHaveBeenCalledTimes(1);
     });
 

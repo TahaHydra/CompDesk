@@ -1,5 +1,5 @@
 import {
-    FONT_SIZES, HIGHLIGHT_COLORS, normalizeRichDocument, plainTextToRichDocument, readRichDocument, richMessageContent,
+    cleanRichDocument, formattedVersion, FONT_SIZES, HIGHLIGHT_COLORS, normalizeRichDocument, plainTextToRichDocument, readRichDocument, richMessageContent,
     richTextImageIds, richTextToPlainText, RichTextError, safeLinkHref, TEXT_COLORS,
 } from '@/lib/rich-text';
 import { sanitizeHtml } from '@/lib/utils';
@@ -72,10 +72,17 @@ describe('formatted messages', () => {
         }
     });
 
-    it('stores the same plain text the renderer expects', () => {
-        const document = normalizeRichDocument(doc(paragraph(text('Use <b>bold</b> & keep going'))));
-        // Typed markup is text in the document and stripped in the plain content, exactly like a plain reply.
-        expect(richMessageContent(document, sanitizeHtml)).toBe(sanitizeHtml('Use <b>bold</b> & keep going'));
+    it('shows exactly the text that is stored, even when markup is typed', () => {
+        // Markup is removed from every piece of text, exactly like a plain reply.
+        const document = cleanRichDocument(normalizeRichDocument(doc(paragraph(text('Use <b>bold</b> & a < b')))), sanitizeHtml);
+        expect(richMessageContent(document)).toBe('Use bold & a < b');
+        // An unclosed comment must not hide the rest from emails and search while the page shows it.
+        const hidden = cleanRichDocument(normalizeRichDocument(doc(paragraph(text('Please reset my VPN <!--')), paragraph(text('x'.repeat(50000))))), sanitizeHtml);
+        expect(richMessageContent(hidden)).toBe(`Please reset my VPN\n${'x'.repeat(50000)}`);
+        expect(formattedVersion(hidden, richMessageContent(hidden))).not.toBeNull();
+        // A stored document is shown only when it says exactly what the stored text says.
+        const raw = normalizeRichDocument(doc(paragraph(text('Visible <!--')), paragraph(text('hidden'))));
+        expect(formattedVersion(raw, sanitizeHtml(richTextToPlainText(raw)))).toBeNull();
         expect(richTextToPlainText(plainTextToRichDocument('First\n\nThird'))).toBe('First\n\nThird');
     });
 });

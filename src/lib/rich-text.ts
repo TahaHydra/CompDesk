@@ -256,12 +256,35 @@ export function plainTextToRichDocument(text: string): RichDocument {
 }
 
 /**
- * The content column for a formatted message: its plain text, cleaned like any typed message.
- * The renderer shows the formatting only while this still equals the stored content, so a later
- * change to the plain text (moderation, an older client editing it) falls back to that text.
+ * Cleans every piece of text like a typed plain message (markup such as <b> or <!-- removed), so the
+ * formatted version never shows text that the stored plain version, used by emails, search and the
+ * API, does not contain. Text left empty disappears.
  */
-export function richMessageContent(document: RichDocument, clean: (text: string) => string): string {
-    return clean(richTextToPlainText(document)).trim();
+export function cleanRichDocument(document: RichDocument, clean: (text: string) => string): RichDocument {
+    const inline = (content: RichInline[] | undefined): RichInline[] | undefined => {
+        const cleaned = (content ?? []).flatMap((part): RichInline[] => {
+            if (part.type !== 'text') return [part];
+            const text = clean(part.text);
+            return text ? [{ ...part, text }] : [];
+        });
+        return cleaned.length ? cleaned : undefined;
+    };
+    const block = (node: RichBlock): RichBlock => {
+        switch (node.type) {
+            case 'paragraph': { const content = inline(node.content); return content ? { ...node, content } : { type: 'paragraph' }; }
+            case 'heading': { const content = inline(node.content); return content ? { ...node, content } : { type: 'heading', attrs: node.attrs }; }
+            case 'codeBlock': { const text = clean(node.content?.[0]?.text ?? ''); return text ? { type: 'codeBlock', content: [{ type: 'text', text }] } : { type: 'codeBlock' }; }
+            case 'blockquote': return { ...node, content: node.content.map(block) };
+            case 'bulletList': case 'orderedList': return { ...node, content: node.content.map((item) => ({ ...item, content: item.content.map(block) })) };
+            default: return node;
+        }
+    };
+    return { type: 'doc', content: document.content.map(block) };
+}
+
+/** The content column for a formatted message: its plain text. Use on a document cleaned by {@link cleanRichDocument}. */
+export function richMessageContent(document: RichDocument): string {
+    return richTextToPlainText(document);
 }
 
 /** Returns the stored formatted version when it still matches the stored plain text, otherwise null so the plain text is shown. */
@@ -269,5 +292,7 @@ export function formattedVersion(raw: unknown, content: string | null | undefine
     if (!content) return null;
     const document = readRichDocument(raw);
     if (!document) return null;
-    return richMessageContent(document, sanitizeHtml) === content.trim() ? document : null;
+    // Shown only when it says exactly what the stored text says; otherwise (moderation, an older
+    // client's plain edit, text the cleaner would change) the plain text is shown.
+    return richTextToPlainText(document) === content.trim() && sanitizeHtml(content) === content ? document : null;
 }

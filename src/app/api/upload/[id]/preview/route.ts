@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { isAttachmentRefusal, loadReadableAttachment } from '@/lib/attachment-access';
-import { cachedImagePreview, PreviewError, previewKind, tablePreview, textPreview } from '@/lib/attachment-preview';
+import { cachedImagePreview, hasCachedPreview, PreviewError, previewKind, removeCachedPreviews, tablePreview, textPreview } from '@/lib/attachment-preview';
+import { consumeDatabaseRateLimit } from '@/lib/database-rate-limit';
+import { prisma } from '@/lib/prisma';
+import { requestSourceIp } from '@/lib/request-ip';
 import logger from '@/lib/logger';
 
 // Every request repeats the download checks: a revoked grant, a removed or quarantined file
@@ -24,7 +27,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         const kind = previewKind(attachment.detectedMimetype);
         if (kind === 'image') {
             const size = req.nextUrl.searchParams.get('size') === 'large' ? 'large' : 'thumb';
+            // Serving a cached preview is cheap; decoding a new one is limited per person.
+            if (!await hasCachedPreview(attachment, size)) {
+                const limit = await consumeDatabaseRateLimit('attachment-preview', `${session.user.id}:${requestSourceIp(req)}`, 120, 10 * 60 * 1000);
+                if (!limit.allowed) {
+                    return NextResponse.json({ error: 'Too many previews were requested. Try again later.' }, { status: 429, headers: { ...PRIVATE_HEADERS, 'Retry-After': String(limit.retryAfterSeconds) } });
+                }
+            }
             const image = await cachedImagePreview(attachment, size);
+            // Removed while the preview was being made: do not keep or send it.
+            const current = await prisma.attachment.findUnique({ where: { id: attachment.id }, select: { deletedAt: true } });
+            if (!current || current.deletedAt) {
+                await removeCachedPreviews(attachment.ticketId, attachment.id);
+                return NextResponse.json({ error: 'Attachment was removed' }, { status: 410, headers: PRIVATE_HEADERS });
+            }
             return new NextResponse(new Uint8Array(image), {
                 headers: { ...PRIVATE_HEADERS, 'Content-Type': 'image/webp', 'Content-Length': String(image.byteLength), 'Content-Disposition': 'inline; filename="preview.webp"' },
             });

@@ -78,6 +78,10 @@ Visible required fields and configured rules are shown in the browser, then inde
 
 You can add public comments and view notifications. Internal notes are never shown to end users.
 
+**Writing messages.** The description of a new ticket and every reply use the same editor. Click **Format** to show the formatting bar: text size, bold, italic, underline, strikethrough, a text color and a highlight from a fixed palette, bulleted and numbered lists, quotes, code blocks, dividers and links (web and email addresses only). Keyboard shortcuts work too (Ctrl+B, Ctrl+I, Ctrl+U), and **Ctrl+Enter** sends a reply. Paste or drop a screenshot into a reply and it is attached to the ticket and shown inside your message. In a new ticket, pasted screenshots are added to its attachments. Formatting copied from other programs is removed so that every message looks consistent; the text is kept.
+
+**Attachments.** Images show as thumbnails; click one to open it full screen and use the arrow keys to move between images. Text and CSV files have a **Preview** button. Every file can still be downloaded. Other types (PDF, Word, Excel, archives…) are download only.
+
 **Who am I talking to?** Hover or click any name (requester, assignee, message author, watcher, or a name in a ticket list) to open the person's card: their name, photo, role and department. Each message also shows the author's role (Requester, Agent, Department admin) and your own messages say **You**. If two people in the same ticket share a name, a short hint (part of their email, or their department) appears next to it. Whether the card also shows an email address, preferred language or job title depends on your organisation's privacy setting. Set your own job title in **My Profile**.
 
 ### Priority and severity
@@ -103,6 +107,8 @@ Each level always shows its name beside its color, so color is never the only cu
 ## Agents
 
 Agents see **Department Inbox** for departments and categories assigned directly or through a group. An agent of selected categories sees only those categories and their tickets, in the inbox, in search and when creating a ticket. They can claim/assign tickets, change permitted status/priority values, add internal notes, use saved replies, and escalate tickets.
+
+**Internal notes** use the same editor with an amber border. Screenshots pasted into an internal note are internal attachments, never shown to the requester. A public reply cannot show an internal attachment.
 
 **Saved replies.** In the reply box, **Saved replies** (next to Public reply / Internal note) lists your own replies, most used first, plus any **Shared responses** your installation already had. Search by title or text, use the arrow keys and Enter, or click an entry: its text is inserted where your cursor is and nothing is sent until you press Send. **Save current reply** stores what you have typed under a title of your choice. Edit, rename or delete your replies in **My Profile → My saved replies**. Saved replies are personal: nobody else, including administrators, can see or use yours. Requesters do not have this feature.
 

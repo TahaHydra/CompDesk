@@ -14,6 +14,8 @@ jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: { attachment: { findUnique: mockFindAttachment } } }));
 jest.mock('@/lib/permissions', () => ({ canAccessTicket: (...args: unknown[]) => mockCanAccess(...args) }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
+const mockRateLimit = jest.fn();
+jest.mock('@/lib/database-rate-limit', () => ({ consumeDatabaseRateLimit: (...args: unknown[]) => mockRateLimit(...args) }));
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/upload/[id]/preview/route';
@@ -39,6 +41,7 @@ beforeEach(() => {
     mockAuth.mockResolvedValue({ user: { id: 'agent', role: 'AGENT' } });
     mockCanAccess.mockResolvedValue(true);
     mockFindAttachment.mockResolvedValue(attachment());
+    mockRateLimit.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
 });
 
 describe('attachment preview endpoint', () => {
@@ -51,6 +54,22 @@ describe('attachment preview endpoint', () => {
         expect(response.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
         expect((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).width).toBe(320);
         await expect(access(path.join(storage, TICKET, '.previews', `${IMAGE}-thumb.webp`))).resolves.toBeUndefined();
+    });
+
+    it('limits new renders per person, not cached ones, and drops a preview made while the file was removed', async () => {
+        await rm(path.join(storage, TICKET, '.previews'), { recursive: true, force: true });
+        mockRateLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 30 });
+        expect((await preview('large')).status).toBe(429);
+        mockRateLimit.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+        expect((await preview('large')).status).toBe(200);
+        mockRateLimit.mockClear();
+        expect((await preview('large')).status).toBe(200);
+        expect(mockRateLimit).not.toHaveBeenCalled();
+
+        await rm(path.join(storage, TICKET, '.previews'), { recursive: true, force: true });
+        mockFindAttachment.mockResolvedValueOnce(attachment()).mockResolvedValueOnce({ deletedAt: new Date() });
+        expect((await preview()).status).toBe(410);
+        await expect(access(path.join(storage, TICKET, '.previews', `${IMAGE}-thumb.webp`))).rejects.toThrow();
     });
 
     it('repeats every download check on each request', async () => {

@@ -1,4 +1,5 @@
 import { unlink } from 'node:fs/promises';
+import { removeTicketPreviews } from '@/lib/attachment-preview';
 import { getDemoState as readDemoState, installDemoData as installDataset, removeDemoData as removeDataset, DEMO_CONFIRMATION } from '../../scripts/demo-data.mjs';
 import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
@@ -19,6 +20,7 @@ export async function removeDemoData(protectedUserId: string) {
     for (const attachment of attachments) {
         const location = resolveStoredAttachmentPath(attachment.path, attachment.ticketId);
         if (!location) { filesRetained += 1; continue; }
+        await removeTicketPreviews(attachment.ticketId);
         try { await unlink(location); } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
                 filesRetained += 1;

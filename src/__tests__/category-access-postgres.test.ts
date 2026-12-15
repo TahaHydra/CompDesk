@@ -252,7 +252,8 @@ suite('tickets follow department, category and organization grants', () => {
         const withFormatting = await file({ queueId: queue.hrA, categoryId: category.payroll, description: 'ignored', descriptionRich: formatted });
         expect(withFormatting.status).toBe(201);
         const stored = await db.ticket.findUniqueOrThrow({ where: { id: (await withFormatting.json()).id } });
-        expect([stored.description, stored.descriptionRich]).toEqual(['Cannot sign in', formatted]);
+        // Typed markup is removed from both, so the page shows exactly what emails and search see.
+        expect([stored.description, stored.descriptionRich]).toEqual(['Cannot sign in', { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Cannot sign in', marks: [{ type: 'bold' }] }] }] }]);
         await db.ticket.delete({ where: { id: stored.id } });
         const withImage = { type: 'doc', content: [{ type: 'image', attrs: { attachmentId: category.payroll, alt: '' } }] };
         expect((await file({ queueId: queue.hrA, categoryId: category.payroll, descriptionRich: withImage })).status).toBe(400);

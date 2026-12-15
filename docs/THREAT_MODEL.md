@@ -34,6 +34,9 @@ PostgreSQL is the only supported database provider for this release.
 | Stale concurrent ticket update | Version token and HTTP 409 |
 | History erasure | Withdrawal/tombstones, retention-only hard deletion |
 | Malicious attachment | Type verification, quarantine, optional scanner, private storage |
+| Stored XSS in formatted messages | Structured document instead of HTML, server allowlist of nodes, marks, preset styles and web/mail links, React-only rendering, plain-text fallback when the two disagree |
+| Malicious image or decompression bomb in previews | Same access check as downloads, decoder must match the checked type, pixel/size/time/concurrency limits, re-encoding without metadata, private sandboxed responses |
+| Cross-ticket or internal file shown inline | Inline images must be visible, non-removed attachments of the same ticket; public messages cannot show internal ones; the browser loads only attachments the viewer can see |
 | Path traversal | Canonical containment checks and generated filenames |
 | Webhook SSRF/replay | Address validation, DNS pinning, HMAC, replay window, outbox |
 | Setup takeover | One-time expiring token, local default, CSRF, permanent completion |

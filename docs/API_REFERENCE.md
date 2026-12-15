@@ -344,8 +344,19 @@ Updates permitted ticket columns. Routing changes independently verify that the 
 
 ### Comments and escalation
 
-- `POST /api/tickets/[id]/comments`
+- `POST /api/tickets/[id]/comments` takes `{ "content": "text", "isInternal": false }`. It may also take `rich`, a formatted document (below); the stored `content` is then its plain text and `content` may be left out. `PATCH` takes `eventId` with `content` and/or `rich`; an edit without `rich` removes the earlier formatting.
 - `POST /api/tickets/[id]/escalate` (agent/admin)
+
+### Formatted text
+
+`rich` on comments and `descriptionRich` on `POST /api/tickets` are documents shaped like `{ "type": "doc", "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "Hello", "marks": [ { "type": "bold" } ] } ] } ] }`.
+
+- Blocks: `paragraph`, `heading` (`level` 2 or 3), `bulletList` and `orderedList` of `listItem`, `blockquote`, `codeBlock`, `horizontalRule`, and `image` with `attrs: { attachmentId, alt }`. Inline: `text` and `hardBreak`.
+- Marks: `bold`, `italic`, `underline`, `strike`, `code`, `link` (`https:`, `http:` or a single `mailto:` address), `textStyle` with a preset `color` or `fontSize`, and `highlight` with a preset `color` (see `src/lib/rich-text.ts`).
+- Unknown blocks are refused with 400. Unknown marks, colors outside the presets and unsafe links are dropped and their text kept. Limits: 5,000 nodes, 12 levels of nesting, 256 KB of JSON and the usual 10,000 characters of text.
+- Text is cleaned like a plain message: markup such as `<b>` or `<!--` is removed, so the document says exactly what the plain text says.
+- An `image` must be an image attachment of the same ticket, not removed or quarantined, that every reader can open: requesters and staff for a public comment. A new ticket's description cannot contain images.
+- Responses keep returning the plain `content` and `description`. The formatted version is in a comment's `metadata.rich` and, only from `GET /api/tickets/[id]` and when the Description field is visible to the caller, in `descriptionRich`. Display it only while its plain text equals the stored text.
 
 ## Uploads
 
@@ -356,6 +367,10 @@ Authenticated multipart upload for ticket form files. Optional `ticketId` attach
 ### `GET` / `DELETE /api/upload/[id]`
 
 Download or remove an attachment subject to ticket authorization.
+
+### `GET /api/upload/[id]/preview`
+
+The same checks as a download on every request: ticket access, attachment visibility, not removed, not quarantined. PNG, JPEG, WebP and GIF (first frame) return a WebP image re-encoded without metadata, at most 320 pixels (`size=thumb`, the default) or 1,600 pixels (`size=large`) on the longest side. Text returns `{ "kind": "text", "text", "truncated" }` (first 256 KB) and CSV `{ "kind": "table", "rows", "truncated" }` (200 rows, 30 columns). Any other type answers 415. Responses are `private, no-store` and sandboxed. Making a new image preview is limited to 120 per 10 minutes per person (429); previews already made are not counted. A busy server answers 503.
 
 ## Other internal routes
 

@@ -9,9 +9,9 @@ import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { canAccessTicket, canRequestAt, newTicketAudienceWhere } from '@/lib/permissions';
-import { generateTicketKey } from '@/lib/utils';
+import { generateTicketKey, sanitizeHtml } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
-import { normalizeRichDocument, richTextToPlainText, RichTextError, type RichDocument } from '@/lib/rich-text';
+import { cleanRichDocument, normalizeRichDocument, richTextToPlainText, RichTextError, type RichDocument } from '@/lib/rich-text';
 import {
     buildTicketFormSchemaSnapshot,
     resolveTicketFormTemplate,
@@ -58,7 +58,12 @@ interface PreparedAttachment {
 /** The formatted description, validated. Images are not allowed: the ticket does not exist yet, so files go in its attachments. */
 function formattedDescription(input: CreateTicketInput): RichDocument | null {
     if (input.descriptionRich === undefined || input.descriptionRich === null) return null;
-    try { return normalizeRichDocument(input.descriptionRich, { allowImages: false }); }
+    try {
+        const document = cleanRichDocument(normalizeRichDocument(input.descriptionRich, { allowImages: false }), sanitizeHtml);
+        const text = richTextToPlainText(document);
+        if (sanitizeHtml(text) !== text) throw new RichTextError('The message contains markup that cannot be kept. Remove it and try again.');
+        return document;
+    }
     catch (error) {
         if (error instanceof RichTextError) throw new TicketFormValidationError({ description: error.message });
         throw error;

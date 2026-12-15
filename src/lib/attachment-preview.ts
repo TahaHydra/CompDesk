@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { privateAttachmentLocation } from '@/lib/attachment-storage';
@@ -21,6 +21,10 @@ export const PREVIEW_LIMITS = {
     maxSourceBytes: 25 * 1024 * 1024,
     processingSeconds: 15,
     concurrentImages: 2,
+    /** Requests waiting for an image slot; beyond this the server answers 503 instead of queueing memory. */
+    waitingImages: 16,
+    /** An image that failed is not decoded again for this long. */
+    failureMemoryMs: 10 * 60 * 1000,
     textBytes: 256 * 1024,
     tableRows: 200,
     tableColumns: 30,
@@ -32,22 +36,33 @@ export class PreviewError extends Error {
 }
 
 
-// A few images at a time, so a burst of large uploads cannot exhaust the server's memory.
+// A few images at a time, so a burst of requests cannot exhaust the server's memory. A finished
+// request hands its slot straight to the next one, so no newcomer can slip in between.
 let running = 0;
 const waiting: Array<() => void> = [];
 async function withImageSlot<T>(work: () => Promise<T>): Promise<T> {
-    if (running >= PREVIEW_LIMITS.concurrentImages) await new Promise<void>((resolve) => waiting.push(resolve));
-    running += 1;
-    try { return await work(); } finally {
-        running -= 1;
-        waiting.shift()?.();
+    if (running >= PREVIEW_LIMITS.concurrentImages) {
+        if (waiting.length >= PREVIEW_LIMITS.waitingImages) throw new PreviewError('Previews are busy. Try again in a moment.', 503);
+        await new Promise<void>((resolve) => waiting.push(resolve));
+    } else {
+        running += 1;
     }
+    try { return await work(); } finally {
+        const next = waiting.shift();
+        if (next) next(); else running -= 1;
+    }
+}
+
+const failures = new Map<string, number>();
+function rememberFailure(key: string) {
+    if (failures.size > 1000) failures.clear();
+    failures.set(key, Date.now() + PREVIEW_LIMITS.failureMemoryMs);
 }
 
 /** Renders a WebP preview of an image, at most `size` pixels on its longest side. */
 export async function renderImagePreview(source: Buffer, size: ImagePreviewSize, expectedType: string): Promise<Buffer> {
     if (source.byteLength > PREVIEW_LIMITS.maxSourceBytes) throw new PreviewError('This image is too large to preview. Download it instead.', 413);
-    return withImageSlot(async () => {
+    {
         const options = { limitInputPixels: PREVIEW_LIMITS.maxInputPixels, failOn: 'error' as const, animated: false, sequentialRead: true };
         let format: string | undefined;
         try { format = (await sharp(source, options).metadata()).format; } catch { throw new PreviewError('This image cannot be previewed. Download it instead.'); }
@@ -63,7 +78,7 @@ export async function renderImagePreview(source: Buffer, size: ImagePreviewSize,
         } catch {
             throw new PreviewError('This image cannot be previewed. Download it instead.');
         }
-    });
+    }
 }
 
 /** Cached previews live beside the ticket's private files, so removing the ticket's files removes them too. */
@@ -72,19 +87,36 @@ function previewPath(ticketId: string, attachmentId: string, size: ImagePreviewS
     return path.join(directory, '.previews', `${attachmentId}-${size}.webp`);
 }
 
-export async function cachedImagePreview(attachment: { id: string; ticketId: string; detectedMimetype: string; filePath: string }, size: ImagePreviewSize): Promise<Buffer> {
+type PreviewSource = { id: string; ticketId: string; detectedMimetype: string; filePath: string };
+
+/** Whether a preview is already on disk, so serving it costs no decoding. */
+export async function hasCachedPreview(attachment: PreviewSource, size: ImagePreviewSize): Promise<boolean> {
+    return access(previewPath(attachment.ticketId, attachment.id, size)).then(() => true, () => false);
+}
+
+export async function cachedImagePreview(attachment: PreviewSource, size: ImagePreviewSize): Promise<Buffer> {
     const cached = previewPath(attachment.ticketId, attachment.id, size);
     const hit = await readFile(cached).catch(() => null);
     if (hit) return hit;
-    const source = await readFile(attachment.filePath).catch(() => null);
-    if (!source) throw new PreviewError('Attachment file is missing', 404);
-    const preview = await renderImagePreview(source, size, attachment.detectedMimetype);
-    await mkdir(path.dirname(cached), { recursive: true, mode: 0o700 });
-    // Written under a temporary name first, so a concurrent reader never sees half a file.
-    const temporary = `${cached}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temporary, preview, { mode: 0o600 });
-    await rename(temporary, cached).catch(() => rm(temporary, { force: true }));
-    return preview;
+    const key = `${attachment.id}:${size}`;
+    if ((failures.get(key) ?? 0) > Date.now()) throw new PreviewError('This image cannot be previewed. Download it instead.');
+    // The slot is taken before the file is read, so waiting requests hold no image in memory.
+    return withImageSlot(async () => {
+        const rendered = await readFile(cached).catch(() => null);
+        if (rendered) return rendered;
+        const info = await stat(attachment.filePath).catch(() => null);
+        if (!info) throw new PreviewError('Attachment file is missing', 404);
+        if (info.size > PREVIEW_LIMITS.maxSourceBytes) { rememberFailure(key); throw new PreviewError('This image is too large to preview. Download it instead.', 413); }
+        let preview: Buffer;
+        try { preview = await renderImagePreview(await readFile(attachment.filePath), size, attachment.detectedMimetype); }
+        catch (error) { rememberFailure(key); throw error; }
+        await mkdir(path.dirname(cached), { recursive: true, mode: 0o700 });
+        // Written under a temporary name first, so a concurrent reader never sees half a file.
+        const temporary = `${cached}.${process.pid}.${Date.now()}.tmp`;
+        await writeFile(temporary, preview, { mode: 0o600 });
+        await rename(temporary, cached).catch(() => rm(temporary, { force: true }));
+        return preview;
+    });
 }
 
 /** Removes the cached previews of an attachment that was removed. */
@@ -161,4 +193,12 @@ export async function tablePreview(filePath: string): Promise<{ kind: 'table'; r
     const { data, truncated } = await readStart(filePath, PREVIEW_LIMITS.textBytes);
     const parsed = parseCsv(decodeText(data, truncated));
     return { kind: 'table', rows: parsed.rows, truncated: truncated || parsed.truncated };
+}
+
+/** Removes every cached preview of a ticket, for when all of its files are purged. */
+export async function removeTicketPreviews(ticketId: string): Promise<void> {
+    try {
+        const { directory } = privateAttachmentLocation(ticketId, 'preview.webp');
+        await rm(path.join(directory, '.previews'), { recursive: true, force: true });
+    } catch { /* best effort, see removeCachedPreviews */ }
 }

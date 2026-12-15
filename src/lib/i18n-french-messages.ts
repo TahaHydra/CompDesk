@@ -1,7 +1,10 @@
 /** French for administration screens, ticket forms and messages returned by the server. The key is the English text. */
 export const frenchMessages: Record<string, string> = {
     // Formatting editor and attachment previews.
-    'A public reply cannot show an internal attachment.': 'Une réponse publique ne peut pas afficher une pièce jointe interne.',
+    'The message contains markup that cannot be kept. Remove it and try again.': 'Le message contient du balisage qui ne peut pas être conservé. Retirez-le puis réessayez.',
+    'Previews are busy. Try again in a moment.': 'Les aperçus sont occupés. Réessayez dans un instant.',
+    'Too many previews were requested. Try again later.': 'Trop d’aperçus ont été demandés. Réessayez plus tard.',
+    'An image in the message is not available to everyone who can read it.': 'Une image du message n’est pas accessible à tous ceux qui peuvent le lire.',
     'An image in the message is not an attachment of this ticket.': 'Une image du message n’est pas une pièce jointe de ce ticket.',
     'Apply': 'Appliquer',
     'Automatic': 'Automatique',

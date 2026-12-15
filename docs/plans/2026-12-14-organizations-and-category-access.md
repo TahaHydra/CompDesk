@@ -106,6 +106,18 @@ A throwaway database with 300,000 tickets, 40 departments and 1,000 categories, 
 
 PostgreSQL uses the existing department and category indexes. No new index is needed.
 
+## Formatted messages and attachment previews (added 15 December)
+
+Added to beta.8 at the owner's request. A formatted message is a structured document checked by the server (`src/lib/rich-text.ts`), stored beside its plain text and rendered with React elements only; previews go through the same access check as downloads (`src/lib/attachment-access.ts`) and are re-encoded by sharp within limits (`src/lib/attachment-preview.ts`). PDF and Office previews were left out on purpose: they would need a document converter or a PDF renderer, with a much larger attack surface.
+
+An independent security review found no script injection and no cross-ticket access, and five issues that were fixed before pushing:
+
+- **The formatted description ignored the Description field's visibility** in lists and API responses. It now follows that visibility and is returned only by the ticket page's request.
+- **Markup such as `<!--` could make the formatted message show text the stored plain text dropped**, and so exceed the length limit. Text is now cleaned piece by piece like a plain message, and formatting is shown only when it matches the stored text exactly.
+- **Preview requests could pile up memory.** A slot is taken before a file is read, the queue is capped (503), failures are remembered and new renders are limited per person (429).
+- **Cached previews could outlive their file** after a race with a removal or a demo-data cleanup. Both cases now remove them.
+- **Inline images were checked less strictly than downloads.** They now need to be readable by everyone who can read the message, and every refusal gives the same answer.
+
 ## Left before release
 
 1. Real Microsoft certificate sign-in and Microsoft 365 mail in a test tenant. Only simulated Microsoft responses were used.
