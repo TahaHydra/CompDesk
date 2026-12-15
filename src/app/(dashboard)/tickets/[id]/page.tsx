@@ -783,7 +783,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         value={ticket.status}
                                         onValueChange={(v) => updateTicket.mutate({ status: v })}
                                     >
-                                        <SelectTrigger className="h-9">
+                                        <SelectTrigger className="h-9" aria-label={t("Status")}>
                                             <StatusBadge value={ticket.status} />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -834,7 +834,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         value={ticket.priority}
                                         onValueChange={(v) => updateTicket.mutate({ priority: v })}
                                     >
-                                        <SelectTrigger className="h-9">
+                                        <SelectTrigger className="h-9" aria-label={t("Priority")}>
                                             <PriorityBadge value={ticket.priority} />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -854,7 +854,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         value={ticket.categoryId ?? 'none'}
                                         onValueChange={(v) => updateTicket.mutate({ categoryId: v === 'none' ? null : v })}
                                     >
-                                        <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger className="h-9" aria-label={t("Category")}><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             {ticket.canLeaveUncategorized || !ticket.categoryId ? <SelectItem value="none">{t("No category")}</SelectItem> : null}
                                             {/* The current category may be archived, or no longer offered for other tickets. */}
@@ -900,7 +900,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                                 <div className="space-y-2">
                                                     <Label>{t("Escalate To (optional)")}</Label>
                                                     <Select value={escalateToId} onValueChange={setEscalateToId}>
-                                                        <SelectTrigger><SelectValue placeholder={t("Select agent/admin")} /></SelectTrigger>
+                                                        <SelectTrigger aria-label={t("Escalate To (optional)")}><SelectValue placeholder={t("Select agent/admin")} /></SelectTrigger>
                                                         <SelectContent>
                                                             {(users ?? []).filter((u: any) => u.role !== 'USER').map((u: any) => (
                                                                 <SelectItem key={u.id} value={u.id}>{u.name} ({u.role})</SelectItem>
