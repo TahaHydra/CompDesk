@@ -16,7 +16,7 @@ import { restartedSlaDueAt, statusTimestampChanges } from '@/lib/tickets/lifecyc
 import { isAttachmentDownloadable } from '@/lib/attachment-security';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
 import { projectFormFileValues, projectTicketBuiltIns, projectTicketTimelineEvent, ticketAttachmentVisibleToRole, ticketBuiltInAllowed } from '@/lib/ticket-form/privacy';
-import { BuiltInTicketField } from '@prisma/client';
+import { BuiltInTicketField, Prisma } from '@prisma/client';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
 import { TemplateResolutionError } from '@/lib/ticket-form/service';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
@@ -320,6 +320,8 @@ export async function PATCH(
         const timelineEvents: Array<{ type: string; content: string; metadata?: Record<string, unknown> }> = [];
         const mutationTime = new Date();
         const updateData: Record<string, unknown> = { ...changes };
+        // A description edited as plain text replaces its formatted version, so the two never disagree.
+        if (changes.description !== undefined) updateData.descriptionRich = Prisma.DbNull;
         if (changes.status && changes.status !== existingTicket.status) {
             if (!canTransition(existingTicket.status, changes.status, session.user.role)) {
                 return NextResponse.json({ error: `Cannot transition from ${existingTicket.status} to ${changes.status}` }, { status: 400 });

@@ -247,6 +247,15 @@ suite('tickets follow department, category and organization grants', () => {
         expect((await file({ queueId: queue.itA, categoryId: category.auth })).status).toBe(403);
         expect((await file({ queueId: queue.front, categoryId: category.auth })).status).toBe(400);
         for (const response of accepted) await db.ticket.delete({ where: { id: (await response.json()).id } });
+        // A formatted description: the stored text is derived from it, and images must wait for the ticket's attachments.
+        const formatted = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Cannot <b>sign in</b>', marks: [{ type: 'bold' }] }] }] };
+        const withFormatting = await file({ queueId: queue.hrA, categoryId: category.payroll, description: 'ignored', descriptionRich: formatted });
+        expect(withFormatting.status).toBe(201);
+        const stored = await db.ticket.findUniqueOrThrow({ where: { id: (await withFormatting.json()).id } });
+        expect([stored.description, stored.descriptionRich]).toEqual(['Cannot sign in', formatted]);
+        await db.ticket.delete({ where: { id: stored.id } });
+        const withImage = { type: 'doc', content: [{ type: 'image', attrs: { attachmentId: category.payroll, alt: '' } }] };
+        expect((await file({ queueId: queue.hrA, categoryId: category.payroll, descriptionRich: withImage })).status).toBe(400);
         // Asking for a ticket is not handling it: staff lose sight of their own request outside their scope.
         expect(await canAccessTicket(people.categoryAgent.id, 'AGENT', { requesterId: people.categoryAgent.id, queueId: queue.hrA, categoryId: category.payroll })).toBe(false);
     });

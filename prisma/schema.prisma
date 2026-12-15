@@ -458,6 +458,8 @@ model Ticket {
   idempotencyKey          String?      @map("idempotency_key")
   title                   String
   description             String?      @db.Text
+  /// Formatted version of the description (see src/lib/rich-text.ts). Null for plain-text tickets.
+  descriptionRich         Json?        @map("description_rich")
   status                  TicketStatus @default(NEW)
   priority                Priority     @default(NORMAL)
   severity                Severity?

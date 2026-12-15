@@ -19,7 +19,7 @@ import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-ac
 import {
     ArrowLeft, MessageSquare, User, AlertTriangle,
     Send, Eye, Shield, XCircle, ArrowUpCircle,
-    Paperclip, Download, FileIcon, Trash2, Upload,
+    Paperclip, Trash2, Upload,
     Hand, Pencil, X, Check, ChevronDown,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -35,15 +35,14 @@ import { TicketViewers } from '@/components/tickets/ticket-viewers';
 import { UserSearchCombobox } from '@/components/tickets/user-search-combobox';
 import { SavedRepliesMenu } from '@/components/tickets/saved-replies-menu';
 import { PersonName, roleLabel } from '@/components/people/person-name';
-import { insertAtSelection } from '@/lib/saved-replies';
 import { useLanguage } from '@/components/providers/language-provider';
 import { parseTicketContent } from '@/lib/ticket-content';
+import { RichTextEditor, type RichTextEditorHandle } from '@/components/rich-text/lazy-rich-text-editor';
+import { RichContent, type InlineImage } from '@/components/rich-text/rich-content';
+import { AttachmentViewer, TicketAttachments, type TicketAttachment } from '@/components/tickets/ticket-attachments';
+import { previewKind } from '@/lib/attachment-preview-kind';
+import { formattedVersion, plainTextToRichDocument, type RichDocument } from '@/lib/rich-text';
 
-function formatFileSize(bytes: number) {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 
 const CONVERSATION_EVENT_TYPES = ['COMMENT', 'INTERNAL_NOTE'];
@@ -66,6 +65,10 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     const queryClient = useQueryClient();
     const router = useRouter();
     const [comment, setComment] = useState('');
+    const [commentRich, setCommentRich] = useState<RichDocument | null>(null);
+    const [editRich, setEditRich] = useState<RichDocument | null>(null);
+    const [viewingAttachmentId, setViewingAttachmentId] = useState<string | null>(null);
+    const commentEditor = useRef<RichTextEditorHandle | null>(null);
     const [isInternal, setIsInternal] = useState(false);
     const [escalateOpen, setEscalateOpen] = useState(false);
     const [escalateReason, setEscalateReason] = useState('');
@@ -75,7 +78,6 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     const [editContent, setEditContent] = useState('');
     const [timelineOpen, setTimelineOpen] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const commentInputRef = useRef<HTMLTextAreaElement>(null);
     const assignmentRequestLock = useRef(false);
 
     const isAgent = session?.user?.role === 'AGENT' || session?.user?.role === 'ADMIN' || session?.user?.role === 'SUPER_ADMIN';
@@ -199,7 +201,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             const res = await fetch(`/api/tickets/${id}/comments`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ content: comment, isInternal }),
+                body: JSON.stringify({ content: comment, ...(commentRich ? { rich: commentRich } : {}), isInternal }),
             });
             if (!res.ok) {
                 const payload = await res.json().catch(() => null);
@@ -209,6 +211,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         },
         onSuccess: () => {
             setComment('');
+            setCommentRich(null);
+            commentEditor.current?.clear();
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
             toast({ title: t(isInternal ? 'Internal note added' : 'Comment added') });
         },
@@ -216,11 +220,11 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     });
 
     const editComment = useMutation({
-        mutationFn: async ({ eventId, content }: { eventId: string; content: string }) => {
+        mutationFn: async ({ eventId, content, rich }: { eventId: string; content: string; rich: RichDocument | null }) => {
             const res = await fetch(`/api/tickets/${id}/comments`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ eventId, content }),
+                body: JSON.stringify({ eventId, content, ...(rich ? { rich } : {}) }),
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -296,7 +300,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     });
 
     // File upload to existing ticket
-    const uploadToTicket = useCallback(async (file: File) => {
+    const uploadToTicket = useCallback(async (file: File): Promise<{ id: string; filename: string; mimetype: string } | null> => {
         const fd = new FormData();
         fd.append('file', file);
         fd.append('ticketId', id);
@@ -304,10 +308,13 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         try {
             const res = await fetch('/api/upload', { method: 'POST', body: fd });
             if (!res.ok) { const err = await res.json(); throw new Error(err.error); }
+            const uploaded = await res.json();
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
             toast({ title: t('File uploaded') });
+            return uploaded;
         } catch (err: any) {
             toast({ title: t('Upload failed'), description: t(err.message), variant: 'destructive' });
+            return null;
         }
     }, [id, isInternal, queryClient, toast, t]);
 
@@ -328,34 +335,27 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         e.target.value = '';
     };
 
-    // Handle paste in comment textarea
-    const handleCommentPaste = useCallback((e: React.ClipboardEvent) => {
-        const items = e.clipboardData?.items;
-        if (!items) return;
-        for (const item of Array.from(items)) {
-            if (item.type.startsWith('image/')) {
-                e.preventDefault();
-                const file = item.getAsFile();
-                if (file) {
-                    const named = new File([file], `screenshot-${Date.now()}.png`, { type: file.type });
-                    uploadToTicket(named);
-                }
-                break;
-            }
+    // Pasted or dropped files become attachments of the ticket. Screenshots are also shown inside
+    // the message; the upload follows the message's visibility, so an internal note keeps them internal.
+    const uploadFromEditor = useCallback(async (files: File[]) => {
+        const images: Array<{ id: string; filename: string }> = [];
+        for (const file of files) {
+            const named = file.name && file.name !== 'image.png' ? file : new File([file], `screenshot-${Date.now()}.${file.type === 'image/jpeg' ? 'jpg' : 'png'}`, { type: file.type });
+            const uploaded = await uploadToTicket(named);
+            if (uploaded && previewKind(uploaded.mimetype) === 'image') images.push({ id: uploaded.id, filename: uploaded.filename });
         }
+        return images;
     }, [uploadToTicket]);
 
     // Saved replies are inserted where the caret was, never replacing the draft or sending it.
     const insertIntoComment = useCallback((text: string) => {
-        const input = commentInputRef.current;
-        const next = insertAtSelection(comment, text, input?.selectionStart ?? null, input?.selectionEnd ?? null);
-        setComment(next.value);
-        requestAnimationFrame(() => {
-            input?.focus();
-            input?.setSelectionRange(next.caret, next.caret);
-        });
-    }, [comment]);
+        commentEditor.current?.insertText(text);
+    }, []);
 
+    const visibleAttachments: TicketAttachment[] = ticket?.attachments ?? [];
+    const inlineImages = new Map<string, InlineImage>(visibleAttachments
+        .filter((attachment) => attachment.path && !attachment.deletedAt && previewKind(attachment.mimetype) === 'image')
+        .map((attachment) => [attachment.id, { id: attachment.id, filename: attachment.filename }]));
     const isConversationEvent = (event: any) => CONVERSATION_EVENT_TYPES.includes(event.type);
     // Tells same-named people apart in the conversation: who asked, and in what role others answer.
     const authorTag = (event: any): string | null => event.userId === ticket?.requesterId ? 'Requester' : roleLabel(event.user?.role);
@@ -383,8 +383,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         );
     }
 
-    const activeAttachments = (ticket.attachments ?? []).filter((attachment: any) => !attachment.deletedAt && attachment.path);
-    const removedAttachments = (ticket.attachments ?? []).filter((attachment: any) => Boolean(attachment.deletedAt));
+    const activeAttachments = visibleAttachments.filter((attachment) => !attachment.deletedAt && attachment.path);
     const isRequester = ticket.requesterId === session?.user?.id;
     const assignments = ticket.assignments ?? [];
     type TicketTagView = { id: string; name: string; color: string; allDepartments?: boolean; scopes?: NamedTagScope[] };
@@ -478,7 +477,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             <div className="ml-auto flex gap-1">
                                 {showEditBtn && (
                                     <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary"
-                                        onClick={() => { setEditingEventId(event.id); setEditContent(event.content || ''); }}>
+                                        onClick={() => { setEditingEventId(event.id); setEditContent(event.content || ''); setEditRich(formattedVersion(event.metadata?.rich, event.content)); }}>
                                         <Pencil className="h-3 w-3" />
                                     </Button>
                                 )}
@@ -501,20 +500,28 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
 
                     {isEditing ? (
                         <div className="mt-2 space-y-2">
-                            <Textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={3} autoFocus />
+                            <RichTextEditor
+                                initialContent={formattedVersion(event.metadata?.rich, event.content) ?? plainTextToRichDocument(event.content || '')}
+                                ariaLabel={t('Edit message')} placeholder={t('Write a reply...')} disabled={editComment.isPending}
+                                tone={event.type === 'INTERNAL_NOTE' ? 'internal' : 'default'} minHeight="4rem"
+                                onChange={(document, plain) => { setEditRich(document); setEditContent(plain); }}
+                                onSubmit={() => { if (editContent.trim()) editComment.mutate({ eventId: event.id, content: editContent, rich: editRich }); }}
+                            />
                             <div className="flex gap-2">
-                                <Button size="sm" className="gap-1" disabled={editComment.isPending}
-                                    onClick={() => editComment.mutate({ eventId: event.id, content: editContent })}>
+                                <Button size="sm" className="gap-1" disabled={editComment.isPending || !editContent.trim()}
+                                    onClick={() => editComment.mutate({ eventId: event.id, content: editContent, rich: editRich })}>
                                     <Check className="h-3 w-3" /> {t("Save")}
                                 </Button>
                                 <Button size="sm" variant="ghost" className="gap-1"
-                                    onClick={() => { setEditingEventId(null); setEditContent(''); }}>
+                                    onClick={() => { setEditingEventId(null); setEditContent(''); setEditRich(null); }}>
                                     <X className="h-3 w-3" /> {t("Cancel")}
                                 </Button>
                             </div>
                         </div>
                     ) : (
-                        event.content && <RenderDescription text={ticketHistoryText(event, language, t)} />
+                        event.content && (isConversationEvent(event) && formattedVersion(event.metadata?.rich, event.content)
+                            ? <RichContent document={formattedVersion(event.metadata?.rich, event.content)!} images={inlineImages} onOpenImage={setViewingAttachmentId} />
+                            : <RenderDescription text={ticketHistoryText(event, language, t)} />)
                     )}
                 </div>
             </div>
@@ -583,7 +590,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             <Avatar className="h-10 w-10 shrink-0"><AvatarFallback className="bg-primary text-primary-foreground">{ticket.requester?.name?.split(' ').map((name: string) => name[0]).join('') || '?'}</AvatarFallback></Avatar>
                             <div className="min-w-0"><p className="text-xs text-muted-foreground">{t('Requested by')}</p><p className="break-words font-semibold text-primary"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></p><time className="text-xs text-muted-foreground" dateTime={ticket.createdAt}>{new Date(ticket.createdAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')}</time></div>
                         </CardHeader>
-                        <CardContent className="space-y-2 p-5"><h2 className="text-sm font-semibold">{t('Description')}</h2>{ticket.description ? <RenderDescription text={ticket.description} /> : <p className="text-sm text-muted-foreground">{t('No description provided')}</p>}</CardContent>
+                        <CardContent className="space-y-2 p-5"><h2 className="text-sm font-semibold">{t('Description')}</h2>{ticket.description ? (formattedVersion(ticket.descriptionRich, ticket.description)
+                            ? <RichContent document={formattedVersion(ticket.descriptionRich, ticket.description)!} images={inlineImages} onOpenImage={setViewingAttachmentId} />
+                            : <RenderDescription text={ticket.description} />) : <p className="text-sm text-muted-foreground">{t('No description provided')}</p>}</CardContent>
                     </Card>
 
                     {/* Immutable historical form submission */}
@@ -620,34 +629,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                     <Paperclip className="h-4 w-4 text-primary" /> {t("Attachments (")}{activeAttachments.length})
                                 </CardTitle>
                             </CardHeader>
-                            <CardContent className="space-y-3">
-                                {activeAttachments.map((att: any) => (
-                                    <div key={att.id} className="flex items-center gap-3 p-2 rounded-lg border bg-muted/30">
-                                        <FileIcon className="h-8 w-8 text-muted-foreground p-1 shrink-0" />
-                                        <div className="flex-1 min-w-0">
-                                            <p className="text-sm font-medium truncate">{att.filename}{att.isInternal ? <Badge variant="outline" className="ml-2 text-amber-700">{t('Internal')}</Badge> : null}</p>
-                                            <p className="text-xs text-muted-foreground">{formatFileSize(att.size)} · {t(att.scanStatus === 'CLEAN' ? 'Malware scan passed' : 'Malware scanner not configured')}</p>
-                                        </div>
-                                        <Button asChild size="icon" variant="ghost" className="h-8 w-8"><a href={att.path} download={att.filename} aria-label={t("Download {name}", { name: att.filename })}><Download className="h-3.5 w-3.5" /></a></Button>
-                                        {att.canDelete ? (
-                                            <ConfirmDestructiveAction
-                                                title={t("Remove attachment?")}
-                                                description={<>{t("The file")} <strong>{att.filename}</strong> {t("will be deleted from CompDesk. Only its name, size and who removed it are kept; copies may remain in your backups.")}</>}
-                                                onConfirm={() => void deleteAttachment(att.id)}
-                                                trigger={<Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label={t("Remove {name}", { name: att.filename })}><Trash2 className="h-3.5 w-3.5" /></Button>}
-                                            />
-                                        ) : null}
-                                    </div>
-                                ))}
-                                {removedAttachments.map((att: any) => (
-                                    <div key={att.id} className="flex items-center gap-3 rounded-lg border border-dashed p-2 text-muted-foreground">
-                                        <FileIcon className="h-8 w-8 p-1 shrink-0" />
-                                        <div className="min-w-0">
-                                            <p className="text-sm font-medium truncate">{att.filename}</p>
-                                            <p className="text-xs">{t("File removed")}</p>
-                                        </div>
-                                    </div>
-                                ))}                            </CardContent>
+                            <CardContent>
+                                <TicketAttachments attachments={visibleAttachments} onOpen={setViewingAttachmentId} onDelete={(attachmentId) => void deleteAttachment(attachmentId)} />
+                            </CardContent>
                         </Card>
                     )}
 
@@ -685,25 +669,20 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         <SavedRepliesMenu draft={comment} onInsert={insertIntoComment} disabled={addComment.isPending} />
                                     </div>
                                 )}
-                                <Textarea
-                                    ref={commentInputRef}
-                                    placeholder={t(isInternal ? 'Write an internal note... (Paste screenshots with Ctrl+V)' : 'Write a reply... (Paste screenshots with Ctrl+V)')}
-                                    value={comment}
+                                <RichTextEditor
+                                    key={isInternal ? 'internal' : 'public'}
+                                    controller={commentEditor}
+                                    initialContent={commentRich}
+                                    ariaLabel={t(isInternal ? 'Internal note' : 'Reply')}
+                                    placeholder={t(isInternal ? 'Write an internal note… Paste or drop screenshots here.' : 'Write a reply… Paste or drop screenshots here.')}
                                     disabled={addComment.isPending}
-                                    onChange={(e) => setComment(e.target.value)}
-                                    onPaste={handleCommentPaste}
-                                    rows={3}
-                                    className={isInternal ? 'border-amber-300 focus-visible:ring-amber-400' : ''}
-                                />
-                                <div className="flex justify-between">
-                                    <div className="flex gap-2">
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            className="gap-1.5"
-                                            onClick={() => fileInputRef.current?.click()}
-                                        >
-                                            <Upload className="h-3.5 w-3.5" /> {t("Attach file")}
+                                    tone={isInternal ? 'internal' : 'default'}
+                                    onChange={(document, plain) => { setCommentRich(document); setComment(plain); }}
+                                    onSubmit={() => { if (commentRich && !addComment.isPending) addComment.mutate(); }}
+                                    onFiles={uploadFromEditor}
+                                    tools={<>
+                                        <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs" onClick={() => fileInputRef.current?.click()} disabled={addComment.isPending}>
+                                            <Upload className="h-3.5 w-3.5" aria-hidden="true" /> {t('Attach file')}
                                         </Button>
                                         <input
                                             ref={fileInputRef}
@@ -713,22 +692,20 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                             onChange={handleFileSelect}
                                             className="hidden"
                                         />
-                                    </div>
-                                    <Button
-                                        onClick={() => addComment.mutate()}
-                                        disabled={!comment.trim() || addComment.isPending}
-                                        className="gap-2"
-                                        size="sm"
-                                    >
-                                        <Send className="h-3.5 w-3.5" />
-                                        {t(isInternal ? 'Add Note' : 'Send Reply')}
-                                    </Button>
-                                </div>
+                                    </>}
+                                    actions={
+                                        <Button onClick={() => addComment.mutate()} disabled={!commentRich || addComment.isPending} className={cn('h-8 gap-2', isInternal && 'bg-amber-500 hover:bg-amber-600')} size="sm">
+                                            <Send className="h-3.5 w-3.5" />
+                                            {t(isInternal ? 'Add Note' : 'Send Reply')}
+                                        </Button>
+                                    }
+                                />
                             </div>
                         </CardContent>
                     </Card>
                 </div>
 
+                <AttachmentViewer attachments={visibleAttachments} openId={viewingAttachmentId} onOpenChange={setViewingAttachmentId} />
                 {/* Sidebar */}
                 <div className="space-y-4">
                     {/* Details */}

@@ -20,6 +20,8 @@ import { PriorityBadge, SeverityBadge } from '@/components/tickets/ticket-badges
 import type { AppLanguage } from '@/lib/i18n';
 import type { Role } from '@prisma/client';
 import type { TicketFormFieldDefinition, UploadedFieldFile } from '@/lib/ticket-form/types';
+import { RichTextEditor } from '@/components/rich-text/lazy-rich-text-editor';
+import { plainTextToRichDocument, type RichDocument } from '@/lib/rich-text';
 
 interface TagOption { id: string; name: string; color?: string }
 
@@ -58,6 +60,8 @@ export function DynamicTicketForm({
     allowUploads = true,
     onUploadingChange,
     onChange,
+    descriptionRich,
+    onDescriptionRichChange,
 }: {
     fields: TicketFormFieldDefinition[];
     values: Record<string, unknown>;
@@ -68,6 +72,9 @@ export function DynamicTicketForm({
     allowUploads?: boolean;
     onUploadingChange?: (uploading: boolean) => void;
     onChange: (fieldKey: string, value: unknown) => void;
+    /** When set, the built-in description uses the formatting editor; its plain text still goes through onChange. */
+    descriptionRich?: RichDocument | null;
+    onDescriptionRichChange?: (document: RichDocument | null) => void;
 }) {
     const { t, language } = useLanguage();
     const latestValues = useRef(values);
@@ -75,9 +82,10 @@ export function DynamicTicketForm({
     const [uploading, setUploading] = useState<Set<string>>(new Set());
     const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({});
     const conditionValues = ticketFormSubmissionValues(fields, values, role);
+    const attachmentField = fields.find((field) => field.type === 'FILE' && field.editableBy.includes(role) && isFieldConditionVisible(field.conditionalRules, conditionValues));
     useEffect(() => onUploadingChange?.(uploading.size > 0), [onUploadingChange, uploading.size]);
 
-    const uploadFiles = async (field: TicketFormFieldDefinition, selected: FileList | null) => {
+    const uploadFiles = async (field: TicketFormFieldDefinition, selected: FileList | File[] | null) => {
         if (!selected?.length) return;
         setUploading((current) => new Set(current).add(field.fieldKey));
         setUploadErrors((current) => { const next = { ...current }; delete next[field.fieldKey]; return next; });
@@ -130,7 +138,15 @@ export function DynamicTicketForm({
                                 aria-invalid={Boolean(error)} aria-describedby={descriptionIds}
                                 disabled={fieldDisabled} onChange={(event) => onChange(field.fieldKey, event.target.value)} />
                         ) : null}
-                        {field.type === 'TEXTAREA' ? (
+                        {field.type === 'TEXTAREA' && field.builtIn === 'DESCRIPTION' && onDescriptionRichChange ? (
+                            <RichTextEditor id={inputId} ariaLabel={text.label} ariaDescribedBy={descriptionIds} ariaInvalid={Boolean(error)}
+                                initialContent={descriptionRich ?? (typeof value === 'string' && value ? plainTextToRichDocument(value) : null)}
+                                placeholder={text.placeholder ?? t('Describe your request… You can paste screenshots here.')} disabled={fieldDisabled} minHeight="9rem"
+                                onChange={(document, plain) => { onDescriptionRichChange(document); onChange(field.fieldKey, plain); }}
+                                // The ticket does not exist yet: pasted screenshots join the form's attachments.
+                                onFiles={attachmentField && allowUploads ? async (files) => { await uploadFiles(attachmentField, files); } : undefined} />
+                        ) : null}
+                        {field.type === 'TEXTAREA' && !(field.builtIn === 'DESCRIPTION' && onDescriptionRichChange) ? (
                             <Textarea id={inputId} value={typeof value === 'string' ? value : ''} placeholder={text.placeholder ?? undefined}
                                 aria-invalid={Boolean(error)} aria-describedby={descriptionIds} rows={6} disabled={fieldDisabled}
                                 onChange={(event) => onChange(field.fieldKey, event.target.value)} />

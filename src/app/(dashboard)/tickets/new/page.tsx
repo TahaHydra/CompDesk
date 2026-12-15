@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { DynamicTicketForm } from '@/components/ticket-form/dynamic-ticket-form';
+import type { RichDocument } from '@/lib/rich-text';
 import { HelpSuggestionsPanel } from '@/components/help/help-suggestions-panel';
 import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
@@ -71,6 +72,7 @@ export default function NewTicketPage() {
     const [queueId, setQueueId] = useState('');
     const [categoryId, setCategoryId] = useState('');
     const [values, setValues] = useState<Record<string, unknown>>({});
+    const [descriptionRich, setDescriptionRich] = useState<RichDocument | null>(null);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [filesUploading, setFilesUploading] = useState(false);
     const [routingMessage, setRoutingMessage] = useState('');
@@ -186,7 +188,7 @@ export default function NewTicketPage() {
             const submittedValues = ticketFormSubmissionValues(resolved.fields, values, resolved.role);
             const response = await fetch('/api/tickets', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues }),
+                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues, ...(descriptionRich ? { descriptionRich } : {}) }),
             });
             const payload = await response.json();
             if (!response.ok) {
@@ -253,7 +255,7 @@ export default function NewTicketPage() {
                     <CardContent className="space-y-6">
                         {templateQuery.isLoading ? <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />{t('Loading ticket form…')}</div> : null}
                         {templateQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{t(templateQuery.error.message)}</div> : null}
-                        {templateQuery.data ? <DynamicTicketForm fields={templateQuery.data.fields} values={values} role={templateQuery.data.role} errors={errors} tags={tagsQuery.data ?? []} disabled={createTicket.isPending} onUploadingChange={setFilesUploading} onChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setErrors((current) => { const next = { ...current }; delete next[key]; return next; }); }} /> : null}
+                        {templateQuery.data ? <DynamicTicketForm fields={templateQuery.data.fields} values={values} role={templateQuery.data.role} errors={errors} tags={tagsQuery.data ?? []} disabled={createTicket.isPending} onUploadingChange={setFilesUploading} descriptionRich={descriptionRich} onDescriptionRichChange={setDescriptionRich} onChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setErrors((current) => { const next = { ...current }; delete next[key]; return next; }); }} /> : null}
                         <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:justify-end"><Button asChild variant="outline"><Link href="/tickets">{t('Cancel')}</Link></Button><Button onClick={submit} disabled={!templateQuery.data || createTicket.isPending || filesUploading}>{createTicket.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{t('Submit Ticket')}</Button></div>
                     </CardContent>
                 </Card>

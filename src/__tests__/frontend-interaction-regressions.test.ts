@@ -167,5 +167,5 @@ test('reply failures surface an error and a pending send protects the draft', ()
     expect(harness.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive', description: 'Offline' }));
     harness.pending.add(2);
     tree = harness.render('default', { params: { id: 'ticket-1' } });
-    expect(find(tree, (node) => node.type === 'Textarea' && node.props.onPaste).props.disabled).toBe(true);
+    expect(find(tree, (node) => node.type === 'RichTextEditor' && node.props.onFiles).props.disabled).toBe(true);
 });

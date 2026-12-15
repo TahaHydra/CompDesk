@@ -430,3 +430,45 @@ test('settings keep deep links and unsaved edits, and fit a phone', async ({ bro
     await phone.getByRole('combobox', { name: 'Section des paramètres' }).selectOption('updates');
     await expect(phone).toHaveURL(/tab=updates/);
 });
+
+test('a formatted reply with a screenshot reaches the requester, with thumbnails and a full-screen viewer', async ({ browser }) => {
+    const id = await fileTicket(browser, `Printer ${Date.now()}`, 'Hardware');
+    const staff = await openAs(browser, 'superAdmin');
+    await staff.goto(`/tickets/${id}`);
+
+    // An ordinary upload gets a thumbnail made by the server, and opens in the viewer.
+    const { default: sharp } = await import('sharp');
+    const screenshot = await sharp({ create: { width: 1200, height: 700, channels: 3, background: '#1d4ed8' } }).png().toBuffer();
+    await staff.locator('input[type="file"]').setInputFiles({ name: 'spooler-error.png', mimeType: 'image/png', buffer: screenshot });
+    const thumbnail = staff.getByRole('button', { name: 'Open spooler-error.png' });
+    await expect(thumbnail.locator('img')).toHaveJSProperty('complete', true);
+    expect(await thumbnail.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320);
+    await thumbnail.click();
+    const viewer = staff.getByRole('dialog', { name: 'spooler-error.png' });
+    await expect(viewer.locator('img')).toHaveJSProperty('complete', true);
+    expect(await viewer.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1200);
+    await staff.keyboard.press('Escape');
+
+    // Formatting with the keyboard, sent with Ctrl+Enter.
+    const reply = staff.getByRole('textbox', { name: 'Reply' });
+    await reply.click();
+    await staff.keyboard.press('Control+B');
+    await staff.keyboard.type('Restart the spooler');
+    await staff.keyboard.press('Control+B');
+    await staff.keyboard.type(' then print again.');
+    await staff.getByRole('button', { name: 'Format' }).click();
+    await expect(staff.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+    await expectAccessible(staff);
+    await reply.click();
+    await staff.keyboard.press('Control+Enter');
+    await expect(staff.locator('strong', { hasText: 'Restart the spooler' })).toBeVisible();
+
+    const stored = await prisma.timelineEvent.findFirstOrThrow({ where: { ticketId: id, type: 'COMMENT' }, orderBy: { createdAt: 'desc' } });
+    expect(stored.content).toBe('Restart the spooler then print again.');
+    expect(stored.metadata).toMatchObject({ format: 'rich-v1' });
+
+    const requester = await openAs(browser, 'requester');
+    await requester.goto(`/tickets/${id}`);
+    await expect(requester.locator('strong', { hasText: 'Restart the spooler' })).toBeVisible();
+    await expect(requester.getByRole('button', { name: 'Open spooler-error.png' })).toBeVisible();
+});

@@ -11,6 +11,7 @@ import { fireWebhook } from '@/lib/webhooks';
 import { canAccessTicket, canRequestAt, newTicketAudienceWhere } from '@/lib/permissions';
 import { generateTicketKey } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
+import { normalizeRichDocument, richTextToPlainText, RichTextError, type RichDocument } from '@/lib/rich-text';
 import {
     buildTicketFormSchemaSnapshot,
     resolveTicketFormTemplate,
@@ -54,10 +55,21 @@ interface PreparedAttachment {
     scannedAt: Date | null;
 }
 
-function submissionValues(input: CreateTicketInput): Record<string, unknown> {
+/** The formatted description, validated. Images are not allowed: the ticket does not exist yet, so files go in its attachments. */
+function formattedDescription(input: CreateTicketInput): RichDocument | null {
+    if (input.descriptionRich === undefined || input.descriptionRich === null) return null;
+    try { return normalizeRichDocument(input.descriptionRich, { allowImages: false }); }
+    catch (error) {
+        if (error instanceof RichTextError) throw new TicketFormValidationError({ description: error.message });
+        throw error;
+    }
+}
+
+function submissionValues(input: CreateTicketInput, description: RichDocument | null): Record<string, unknown> {
     const values: Record<string, unknown> = { ...(input.formData ?? {}), ...(input.values ?? {}) };
     if (input.title !== undefined) values.title = input.title;
     if (input.description !== undefined) values.description = input.description;
+    if (description) values.description = richTextToPlainText(description);
     if (input.priority !== undefined) values.priority = input.priority;
     if (input.severity !== undefined) values.severity = input.severity;
     if (input.tagIds !== undefined) values.tags = input.tagIds;
@@ -200,7 +212,8 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
     }
 
     const resolved = await resolveTicketFormTemplate(input.queueId, input.categoryId, requester.role);
-    const validated = validateTicketFormSubmission(resolved, submissionValues(input));
+    const descriptionRich = formattedDescription(input);
+    const validated = validateTicketFormSubmission(resolved, submissionValues(input, descriptionRich));
 
     const uniqueTagIds = [...new Set(validated.tagIds)];
     if (uniqueTagIds.length > 0) {
@@ -238,6 +251,8 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                     idempotencyKey: input.idempotencyKey,
                     title: validated.title,
                     description: validated.description,
+                    // Kept only when the template has a description that was filled in.
+                    ...(descriptionRich && validated.description ? { descriptionRich: descriptionRich as unknown as Prisma.InputJsonValue } : {}),
                     status: 'NEW',
                     priority: validated.priority,
                     severity: validated.severity,

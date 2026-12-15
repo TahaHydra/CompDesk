@@ -5,6 +5,8 @@ import * as departmentGroups from '@/lib/department-groups';
 import * as ticketDisplay from '@/lib/ticket-display';
 import * as ticketHistory from '@/lib/ticket-history';
 import * as ticketLevels from '@/lib/ticket-levels';
+import * as richText from '@/lib/rich-text';
+import * as previewKinds from '@/lib/attachment-preview-kind';
 
 /** Real modules without React or network dependencies, for the harnesses that compile one component and stub the rest. */
 export const pureModules: Record<string, unknown> = {
@@ -15,4 +17,6 @@ export const pureModules: Record<string, unknown> = {
     '@/lib/ticket-form/built-in-text': builtInText,
     '@/lib/ticket-history': ticketHistory,
     '@/lib/ticket-levels': ticketLevels,
+    '@/lib/rich-text': richText,
+    '@/lib/attachment-preview-kind': previewKinds,
 };

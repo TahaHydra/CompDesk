@@ -12,15 +12,15 @@ describe('ticket page moderation and tag layout contract', () => {
     });
 
     it('only offers attachment removal the server allows', () => {
-        expect(ticketPage).toContain('att.canDelete ?');
+        expect(read('src/components/tickets/ticket-attachments.tsx')).toContain('attachment.canDelete ?');
     });
 
     it('describes deletion honestly', () => {
         expect(ticketPage).not.toContain('authorized administrators');
         expect(ticketPage).not.toContain('Removed · history retained');
         expect(ticketPage).toContain('Super Admins can still read the original text');
-        expect(ticketPage).toContain('will be deleted from CompDesk');
-        expect(ticketPage).toContain('copies may remain in your backups');
+        expect(read('src/components/tickets/ticket-attachments.tsx')).toContain('will be deleted from CompDesk');
+        expect(read('src/components/tickets/ticket-attachments.tsx')).toContain('copies may remain in your backups');
     });
 
     it('keeps a gap between every Details label and its value, even when the value wraps', () => {

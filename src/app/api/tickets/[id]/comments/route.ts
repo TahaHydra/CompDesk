@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createCommentSchema } from '@/lib/validations';
@@ -9,6 +10,18 @@ import logger from '@/lib/logger';
 import { canAccessTicket } from '@/lib/permissions';
 import { canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversation } from '@/lib/ticket-moderation';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
+import { RICH_TEXT_FORMAT, RichTextError } from '@/lib/rich-text';
+import { prepareRichMessage } from '@/lib/rich-text-server';
+
+/** Stored content and metadata of a message: plain text only, or a validated formatted document beside its plain text. */
+async function messageBody(ticketId: string, isInternal: boolean, content: unknown, rich: unknown) {
+    if (rich === undefined) {
+        if (typeof content !== 'string' || !content.trim()) throw new RichTextError('Comment cannot be empty');
+        return { content: sanitizeHtml(content.trim()), rich: null };
+    }
+    const prepared = await prepareRichMessage(rich, { ticketId, isInternal, db: prisma });
+    return { content: prepared.content, rich: { format: RICH_TEXT_FORMAT, rich: prepared.rich } };
+}
 
 // POST /api/tickets/[id]/comments
 export async function POST(
@@ -28,7 +41,7 @@ export async function POST(
             return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
         }
 
-        const { content, isInternal } = parsed.data;
+        const { content, rich, isInternal } = parsed.data;
 
         // Only agents/admins can create internal notes
         if (isInternal && !isAgentOrAbove(session.user.role)) {
@@ -51,6 +64,7 @@ export async function POST(
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
+        const message = await messageBody(id, isInternal, content, rich);
         const isFirstPublicStaffResponse = !ticket.firstPublicResponseAt && isAgentOrAbove(session.user.role) && !isInternal;
         const event = await prisma.$transaction(async (tx) => {
             const created = await tx.timelineEvent.create({
@@ -58,7 +72,8 @@ export async function POST(
                     ticketId: id,
                     userId: session.user.id,
                     type: isInternal ? 'INTERNAL_NOTE' : 'COMMENT',
-                    content: sanitizeHtml(content),
+                    content: message.content,
+                    ...(message.rich ? { metadata: message.rich as unknown as Prisma.InputJsonValue } : {}),
                 },
                 include: {
                     user: { select: { id: true, name: true, image: true } },
@@ -79,6 +94,7 @@ export async function POST(
 
         return NextResponse.json(event, { status: 201 });
     } catch (error) {
+        if (error instanceof RichTextError) return NextResponse.json({ error: error.message }, { status: 400 });
         logger.error('Failed to create comment', { error });
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
@@ -97,11 +113,12 @@ export async function PATCH(
 
         const { id } = await params;
         const body = await req.json();
-        const { eventId, content } = body;
+        const { eventId, content, rich } = body ?? {};
 
-        if (!eventId || !content || typeof content !== 'string' || content.trim().length === 0) {
+        if (typeof eventId !== 'string' || !eventId || (rich === undefined && (typeof content !== 'string' || content.trim().length === 0))) {
             return NextResponse.json({ error: 'eventId and content are required' }, { status: 400 });
         }
+        if (typeof content === 'string' && content.length > 10000) return NextResponse.json({ error: 'Validation failed' }, { status: 400 });
 
         const event = await prisma.timelineEvent.findUnique({ where: { id: eventId }, include: { user: { select: { role: true } } } });
         if (!event || event.ticketId !== id) {
@@ -142,16 +159,22 @@ export async function PATCH(
         }
 
         const oldContent = event.content;
+        const message = await messageBody(id, event.type === 'INTERNAL_NOTE', content, rich);
+        // An edit without formatting drops the earlier formatted version, so the two never disagree.
+        const previous = { ...((event.metadata as Record<string, unknown>) ?? {}) };
+        delete previous.format;
+        delete previous.rich;
 
         const updated = await prisma.timelineEvent.update({
             where: { id: eventId },
             data: {
-                content: sanitizeHtml(content.trim()),
+                content: message.content,
                 metadata: {
-                    ...((event.metadata as Record<string, unknown>) ?? {}),
+                    ...previous,
+                    ...(message.rich ?? {}),
                     edited: true,
                     editedAt: new Date().toISOString(),
-                },
+                } as unknown as Prisma.InputJsonValue,
             },
             include: {
                 user: { select: { id: true, name: true, image: true } },
@@ -168,6 +191,7 @@ export async function PATCH(
 
         return NextResponse.json(updated);
     } catch (error) {
+        if (error instanceof RichTextError) return NextResponse.json({ error: error.message }, { status: 400 });
         logger.error('Failed to edit comment', { error });
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
