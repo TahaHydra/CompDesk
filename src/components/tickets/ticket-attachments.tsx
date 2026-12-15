@@ -94,19 +94,22 @@ export function AttachmentViewer({ attachments, openId, onOpenChange }: { attach
                             <DialogTitle className="truncate pr-8">{current.filename}</DialogTitle>
                             <DialogDescription>{formatFileSize(current.size)}{items.length > 1 ? ` · ${t('{current} of {total}', { current: index + 1, total: items.length })}` : ''}{current.isInternal ? ` · ${t('Internal')}` : ''}</DialogDescription>
                         </DialogHeader>
-                        <div className="relative flex min-h-0 flex-1 items-center justify-center">
+                        {/* Nothing is laid over the file: navigation lives in the bar below. */}
+                        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
                             {previewKind(current.mimetype) === 'image'
                                 // eslint-disable-next-line @next/next/no-img-element -- authenticated preview, not a static asset
                                 ? <img key={current.id} src={previewUrl(current.id, 'large')} alt={current.filename} className="max-h-[72vh] max-w-full rounded-md object-contain" />
                                 : <div className="w-full"><TextPreview attachment={current} /></div>}
-                            {items.length > 1 ? (
-                                <>
-                                    <Button type="button" variant="secondary" size="icon" className="absolute left-1 top-1/2 h-9 w-9 -translate-y-1/2 rounded-full opacity-90 shadow" onClick={() => move(-1)} aria-label={t('Previous attachment')}><ChevronLeft className="h-5 w-5" /></Button>
-                                    <Button type="button" variant="secondary" size="icon" className="absolute right-1 top-1/2 h-9 w-9 -translate-y-1/2 rounded-full opacity-90 shadow" onClick={() => move(1)} aria-label={t('Next attachment')}><ChevronRight className="h-5 w-5" /></Button>
-                                </>
-                            ) : null}
                         </div>
-                        <div className="flex justify-end">
+                        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                            {items.length > 1 ? (
+                                <div className="flex items-center gap-1">
+                                    <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => move(-1)} aria-label={t('Previous attachment')}><ChevronLeft className="h-4 w-4" aria-hidden="true" />{t('Previous')}</Button>
+                                    <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => move(1)} aria-label={t('Next attachment')}>{t('Next')}<ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
+                                    <span className="ml-1 hidden text-xs text-muted-foreground sm:inline">{t('Arrow keys also work')}</span>
+                                </div>
+                            ) : null}
+                            <span className="ml-auto" />
                             <Button asChild variant="outline" size="sm" className="gap-1.5"><a href={current.path ?? undefined} download={current.filename}><Download className="h-3.5 w-3.5" />{t('Download')}</a></Button>
                         </div>
                     </>
