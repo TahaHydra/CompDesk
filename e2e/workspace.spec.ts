@@ -173,6 +173,33 @@ test('a language choice applies at once, survives a reload and follows the perso
     await expect(navigation.getByRole('link', { name: 'Dashboard' })).toBeVisible();
 });
 
+test('the theme is light until someone switches it, then stays as they left it', async ({ browser }) => {
+    // The computer prefers dark, which no longer decides.
+    const context = await browser.newContext({ baseURL: origin, colorScheme: 'dark' });
+    const page = await context.newPage();
+    const html = page.locator('html');
+    await page.goto('/auth/signin');
+    await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
+    await expect(html).not.toHaveClass(/dark/);
+    await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+    await expect(html).toHaveClass(/dark/);
+    await expect(page.getByRole('menu')).toHaveCount(0);
+
+    await prisma.user.update({ where: { email: people.agent.email }, data: { preferredLanguage: 'en', languageChosenAt: new Date() } });
+    await signIn(page, people.agent.email);
+    await expect(html).toHaveClass(/dark/);
+    await page.reload();
+    await expect(html).toHaveClass(/dark/);
+    await context.clearCookies();
+    await page.goto('/auth/signin');
+    await expect(html).toHaveClass(/dark/);
+
+    await page.getByRole('button', { name: 'Switch to light mode' }).click();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
+    await expect(html).not.toHaveClass(/dark/);
+});
+
 for (const { language, text } of [
     { language: 'en', text: { heading: 'New Ticket', title: /^Title/, required: 'Title is required', submit: 'Submit Ticket', category: 'Category', priority: /^Priority/, levels: ['Low', 'Normal', 'High', 'Urgent'], chosen: 'High' } },
     { language: 'fr', text: { heading: 'Nouveau ticket', title: /^Titre/, required: 'Le champ Titre est obligatoire', submit: 'Envoyer le ticket', category: 'Catégorie', priority: /^Priorité/, levels: ['Faible', 'Normale', 'Haute', 'Urgente'], chosen: 'Haute' } },
