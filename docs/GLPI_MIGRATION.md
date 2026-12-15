@@ -30,9 +30,44 @@ Enter the database details and the source files path when asked. Leave the path 
 | `--files PATH` | Read-only copy of the GLPI `files` directory |
 | `--report PATH` | Save a JSON report to a new file |
 | `--env-file PATH` | Read the GLPI connection settings from a private dotenv file |
+| `--entity-organizations` | Group new private departments under their top-level GLPI entity. Enable Organizations in CompDesk first. |
 | `--restore-deleted` | Recreate records deleted in CompDesk after an earlier import |
 | `--source-timezone ZONE` | Time zone of the GLPI server, such as `Europe/Paris`, for dates stored without one |
 | `--assume-utc` | Read GLPI dates stored without a time zone as UTC |
+
+### Group departments by GLPI entity
+
+Use this option on the **first import** when each branch of the [GLPI entity tree](https://help.glpi-project.org/documentation/modules/administration/entities) should have its own administrators. A Super Admin must turn on **Settings → Features → Organizations** first. The importer never changes that setting. Without the option, each entity still becomes an independent private department.
+
+The importer follows parent IDs in `glpi_entities.entities_id`, including nested entities with identical names. Each immediate child of root (ID 0) starts an organization. All its descendants become separate private departments in that organization. The root has its own organization for tickets filed there. CompDesk organizations are flat. The full GLPI paths remain in the report.
+
+| GLPI entity path | CompDesk organization | Private department for its tickets |
+| --- | --- | --- |
+| Root | Root | Root |
+| Root → North | North | North |
+| Root → North → IT | North | North → IT |
+| Root → North → IT → Paris | North | North → IT → Paris |
+| Root → South → IT | South | South → IT |
+
+Names in CompDesk also include the source label and GLPI ID. **An organization administrator can see ticket history in every department of that organization.** GLPI permissions and recursive profiles stay in GLPI. Groups and memberships carry over without automatic grants. Review the map before assigning administrators.
+
+From the checkout, preview against a staging destination using a restored GLPI database and matching files. The example assumes the GLPI server used Paris time for local dates. Replace that zone if needed.
+
+```sh
+npm run migrate:glpi -- --source head-office --entity-organizations --source-timezone Europe/Paris --dry-run --report glpi-preview.json
+```
+
+In the private report, compare `newOrganizations`, `newLinks`, `existingLinks`, `linksNeedingReview` and every entry of `organizationReview` with the GLPI tree. Check ticket totals, identities and attachments too. When ready, repeat the same command without `--dry-run` and use a new filename such as `glpi-import.json`. Check the destination and type `IMPORT` only after taking a backup. With Docker, add `--entity-organizations` to **both** commands below. Check that the image's `--help` includes the option.
+
+| Report status | What happens |
+| --- | --- |
+| `create` | The new department will join a new organization for its branch. |
+| `linked` | The department already belongs to that organization. Local names are kept. |
+| `missing-entity` or `invalid-hierarchy` | A missing entity, broken parent chain or loop gets no automatic link. New departments remain private. A ticket without a valid numeric entity ID stops this preview to avoid assigning it to root. |
+| `existing-department` or `deleted-department` | Existing links, moves and removals are respected. Even with `--restore-deleted`, restored departments have no automatic organization grant. |
+| `review-branch` | An organization, name or top-level department already exists or was previously imported. New departments stay unlinked to prevent silently expanding an administrator's access. |
+
+For a previous import or a link needing review, use **Admin → Organizations** as a Super Admin. Choose the department and review who gains or loses access before saving. Keep the same source label on retries. Changing it can duplicate users and tickets. Never use an extra label just to regroup departments.
 
 ### Time zones
 
@@ -85,7 +120,7 @@ The options in the table above work the same way with Docker. Add them after the
 | GLPI records | How they appear in CompDesk |
 | --- | --- |
 | Users | Display name, a unique valid email when available, job title, and historical timestamps. English and French preferences carry over and count as the person's own choice, so a later change to the workspace language leaves them alone. Other or missing languages follow the CompDesk installation default. Imported users are disabled and have the regular User role. A missing, invalid, or conflicting email gets a unique address ending in `.invalid`. When several GLPI users share an email, it goes to an active account first, then to the most recently used one, then to the oldest. Existing CompDesk accounts keep their email, role, and credentials. |
-| Entities | Each entity becomes a private department with automatic assignment off. A missing entity gets a placeholder. |
+| Entities | Each entity becomes a private department with automatic assignment off. A missing entity gets a placeholder. Use [`--entity-organizations`](#group-departments-by-glpi-entity) to group departments by top-level entity. |
 | ITIL categories | Each category becomes a department category. Shared categories appear in each department that uses them. Missing categories get placeholders. |
 | Groups and members | Groups remain groups. CompDesk copies memberships once during the first successful reference import. It preserves local membership changes and revocations during retries. Review groups before granting any department access. |
 | Tickets | Original GLPI ticket number in the key, title, description, status, priority, impact as severity, due dates, and creation, update, resolution, and closure dates when available. GLPI’s trash maps to Withdrawn. |
@@ -109,6 +144,8 @@ A resolved or closed ticket can contribute to department totals even when there 
 The importer reads ticket history in pages of 100 tickets from a single read-only snapshot. Keep the restored database available through confirmation and import. Reference data, attachment checksums and report details still use memory. Rehearse a full backup on staging to measure runtime and storage requirements.
 
 ## Verify and finish
+
+For an organization import, first compare **Admin → Organizations** with the private report. In staging, grant one test administrator access to a single branch. Verify that they can open a ticket in a child department and cannot open a ticket in another branch or in root. Test both direct ticket links and statistics. Remove the test grant before enabling accounts.
 
 1. Search for a ticket by its imported key in CompDesk. Compare requester, assignees, dates, attachments, and public and private history with GLPI. Check an older or withdrawn ticket as well.
 2. Open **Admin → Users** and review identities, especially `.invalid` addresses. Update verified emails, set staff roles and department access, and enable the accounts that should sign in. To enable many imported accounts at once, choose **Disabled accounts** in the status filter and select **Enable all**, or tick individual users and choose **Enable**. Accounts with an `.invalid` address are skipped until you correct them. Set CompDesk credentials or configure SSO for those accounts.

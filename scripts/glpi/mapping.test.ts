@@ -1,10 +1,49 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildMigration } from './mapping';
+import { buildMigration, createMigrationMapper, migrationId } from './mapping';
 import { hasUncertainImportedResponse } from '../../src/lib/sla-deadline';
 import type { SourceRow, SourceTable } from './source';
 
 const created = new Date('2024-06-07T10:00:00Z');
+
+test('top-level organizations follow parent IDs, even with repeated names, deep nesting and broken branches', () => {
+    const data = fixture();
+    const path = 'Root > ' + '🌍'.repeat(100) + ' > Service';
+    data.set('entities', [
+        { id: 0, name: 'Root', entities_id: 0 },
+        { id: 12, name: 'Service', completename: path, entities_id: 5 },
+        { id: 1, name: 'North', entities_id: 0 },
+        { id: 5, name: 'North', entities_id: 1 },
+        { id: 6, name: 'North', entities_id: 0 },
+        { id: 7, entities_id: 8 }, { id: 8, entities_id: 7 }, { id: 9, entities_id: 90 },
+        { id: 10, entities_id: null }, { id: 11, entities_id: 11 },
+    ]);
+    data.set('itilcategories', [{ id: 1, entities_id: 12, completename: path }]);
+    const source = 'x'.repeat(24);
+    const mapper = createMigrationMapper(data, source, new Map(), true);
+    const tickets = mapper.mapTickets(data);
+    const plan = mapper.finishPreview();
+    const links = new Map(plan.entityLinks.map(link => [link.entityId, link]));
+    assert.equal(links.get(0)?.topLevelEntityId, 0);
+    assert.equal(links.get(12)?.organizationId, migrationId(source, 'organization', 1));
+    assert.equal(links.get(12)?.path, path);
+    assert.equal(links.get(12)?.departmentId, tickets[1].data.queueId);
+    assert.notEqual(links.get(1)?.organizationName, links.get(6)?.organizationName);
+    for (const id of [7, 8, 9, 10, 11]) {
+        assert.equal(links.get(id)?.issue, 'invalid-hierarchy');
+        assert.equal(links.get(id)?.organizationId, null);
+    }
+    for (const { name } of [...plan.queues, ...plan.categories]) {
+        assert.ok(name.length <= 100 && !/[\uD800-\uDFFF]/u.test(name));
+    }
+    assert.match(links.get(12)!.departmentName, /Service \(#12\)$/);
+    assert.equal(buildMigration(data, source, new Map()).entityLinks.length, 0);
+});
+
+test('a ticket without an entity ID cannot silently fall into the root organization', () => {
+    const mapper = createMigrationMapper(fixture(), 'office', new Map(), true);
+    assert.throws(() => mapper.mapTickets(new Map([['tickets', [{ id: 7, entities_id: null }]]])), /valid entity ID/);
+});
 
 test('only dated public follow-ups by a known assigned non-requester establish a staff response', () => {
     const data = fixture();

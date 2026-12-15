@@ -136,7 +136,8 @@ async function* ticketPages(connection: Connection, queries: Map<SourceTable, st
     }
 }
 
-export async function readGlpi(options: ConnectionOptions, progress: (message: string) => void, sourceTimezone?: string) {
+export async function readGlpi(options: ConnectionOptions, progress: (message: string) => void, sourceTimezone?: string,
+    hierarchy?: { enabled: boolean; binding?: string }) {
     const connection = await createConnection({ ...options, multipleStatements: false, timezone: 'Z',
         charset: 'utf8mb4', connectTimeout: 10_000 });
     try {
@@ -152,6 +153,9 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
         const [instance] = await select(connection,
             "SELECT value AS identifier FROM glpi_configs WHERE context = 'core' AND name = 'instance_uuid' LIMIT 1");
         const identity = typeof instance?.identifier === 'string' ? instance.identifier.trim() : '';
+        // A label without a GLPI UUID is tied to the exact snapshot. New organization imports
+        // include parent IDs in that hash. Existing labels keep their original hash format.
+        const bindParents = !identity && (hierarchy?.binding?.startsWith('hierarchy:') ?? hierarchy?.enabled);
         const fingerprint = createHash('sha256').update(identity ? `glpi-instance/${identity}` : 'glpi-snapshot/');
 
         const columns = await select(connection, `SELECT TABLE_NAME as table_name, COLUMN_NAME as column_name, DATA_TYPE as data_type
@@ -188,6 +192,11 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
                 continue;
             }
             const selected = ['id', ...projection.split(' ')];
+            const readParents = label === 'entities' && (hierarchy?.enabled || bindParents);
+            if (readParents) {
+                if (!actual.has('entities_id')) throw new Error('Grouping departments requires glpi_entities.entities_id. Check the GLPI snapshot.');
+                selected.push('entities_id');
+            }
             const missing = selected.filter(column => !actual.has(column));
             const requiredForPrivacy = ['itemtype', 'items_id', 'tickets_id', 'documents_id', 'is_private'];
             if (label === 'tickets_tickets' && missing.length) {
@@ -212,7 +221,10 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
             let after = -1;
             for (;;) {
                 const batch = await select(connection, query + ' WHERE id > ? ' + filter + ' ORDER BY id LIMIT ' + pageSize, [after]);
-                if (!identity) for (const row of batch) fingerprint.update(JSON.stringify(row) + '\n');
+                if (!identity) for (const row of batch) {
+                    const serialized = readParents && !bindParents ? JSON.stringify(row, selected.slice(0, -1)) : JSON.stringify(row);
+                    fingerprint.update(serialized + '\n');
+                }
                 if (references.has(label)) rows.push(...adjust(label, batch));
                 if (batch.length < pageSize) break;
                 after = batch[batch.length - 1].id;
@@ -221,7 +233,7 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
             if (rows.length && progressLabels[label]) progress(`Loaded ${progressLabels[label]} (${rows.length.toLocaleString()}).`);
         }
         const localTimeColumns = [...localColumns].flatMap(([label, fields]) => fields.map(field => `glpi_${label}.${field}`));
-        return { version, data, warnings, fingerprint: fingerprint.digest('hex'), localTimeColumns,
+        return { version, data, warnings, fingerprint: (bindParents ? 'hierarchy:' : '') + fingerprint.digest('hex'), localTimeColumns,
             pages: () => ticketPages(connection, queries, adjust), close: () => connection.end() };
     } catch (error) {
         await connection.end();

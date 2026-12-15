@@ -93,7 +93,53 @@ export function migrationId(source: string, type: string, id: string | number) {
     return uuid(`${source}/${type}/${id}`, namespace);
 }
 
-export function createMigrationMapper(data: SourceData, source: string, destinationEmails: ReadonlyMap<string, string>) {
+// Match the administration editors' 100-character limit. Keep the distinguishing ID even on deep paths.
+function displayName(prefix: string, path: string, id: number) {
+    const suffix = ` (#${id})`;
+    const available = 100 - prefix.length - suffix.length;
+    const label = path.length <= available ? path : '…' + path.slice(1 - available).replace(/^[\uDC00-\uDFFF]/, '');
+    return prefix + label + suffix;
+}
+
+// Entity 0 owns its own tickets. Each immediate child of 0 starts an independent branch.
+// Resolve by ID, never by splitting display names. Cache ancestors and stop at broken paths.
+function entityBranches(entities: ReadonlyMap<number, SourceRow>) {
+    const roots = new Map<number, number | null>();
+    for (const entity of entities.keys()) {
+        const path = new Set<number>();
+        let current = entity;
+        let root: number | null = null;
+        while (!path.has(current)) {
+            if (roots.has(current)) {
+                root = roots.get(current)!;
+                break;
+            }
+            path.add(current);
+            const parent = entities.get(current)?.entities_id;
+            if (current === 0 || parent === 0) {
+                root = current;
+                break;
+            }
+            if (typeof parent !== 'number' || !Number.isSafeInteger(parent) || parent < 0) break;
+            current = parent;
+        }
+        for (const id of path) roots.set(id, root);
+    }
+    return roots;
+}
+
+export type EntityLink = {
+    entityId: number;
+    path: string;
+    departmentId: string;
+    departmentName: string;
+    topLevelEntityId: number | null;
+    organizationId: string | null;
+    organizationName: string | null;
+    issue: 'missing-entity' | 'invalid-hierarchy' | null;
+};
+
+export function createMigrationMapper(data: SourceData, source: string, destinationEmails: ReadonlyMap<string, string>, entityOrganizations = false) {
     const rows = (table: SourceTable) => data.get(table) ?? [];
     const id = (type: string, key: number | string) => migrationId(source, type, key);
     const ticketKey = (key: number) => `GLPI-${source.toUpperCase()}-${key}`;
@@ -165,14 +211,27 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
     });
 
     const queues = new Map<number, Prisma.QueueCreateManyInput>();
+    const branches = entityOrganizations ? entityBranches(entities) : undefined;
+    const entityLinks: EntityLink[] = [];
     const categories = new Map<string, Prisma.CategoryCreateManyInput>();
     function queue(entity: number) {
         const queueId = id('department', entity);
         if (!queues.has(entity)) {
             const info = entities.get(entity);
             if (!info) warn('Missing GLPI entities represented by private departments');
-            const name = named(info, entity ? `Entity #${entity}` : 'Root');
-            queues.set(entity, { id: queueId, name: `GLPI ${source} · ${name.slice(0, 170)} (#${entity})`,
+            const path = named(info, entity ? `Entity #${entity}` : 'Root');
+            const name = displayName(`GLPI ${source} · `, path, entity);
+            if (branches) {
+                const top = branches.get(entity) ?? null;
+                const root = top === null ? undefined : entities.get(top);
+                entityLinks.push({
+                    entityId: entity, path, departmentId: queueId, departmentName: name, topLevelEntityId: top,
+                    organizationId: top === null ? null : id('organization', top),
+                    organizationName: top === null ? null : displayName(`GLPI ${source} · `, text(root?.name) || named(root, top ? `Entity #${top}` : 'Root'), top),
+                    issue: !info ? 'missing-entity' : top === null ? 'invalid-hierarchy' : null,
+                });
+            }
+            queues.set(entity, { id: queueId, name,
                 isPublic: false, autoAssign: false, createdAt: date(info?.date_creation) ?? epoch,
                 updatedAt: date(info?.date_mod, info?.date_creation) ?? epoch });
         }
@@ -187,7 +246,7 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
             const row = categoryRows.get(key);
             if (!row) warn('Missing GLPI categories represented by placeholder categories');
             categories.set(categoryId, { id: categoryId, queueId: queue(entity),
-                name: `${named(row, 'Imported category').slice(0, 170)} (#${key})`, description: plain(row?.comment) || null,
+                name: displayName('', named(row, 'Imported category'), key), description: plain(row?.comment) || null,
                 isActive: row?.is_helpdeskvisible === 1,
                 createdAt: date(row?.date_creation) ?? epoch, updatedAt: date(row?.date_mod, row?.date_creation) ?? epoch });
         }
@@ -223,6 +282,9 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
             const sourceId = row.id;
             const ticketId = id('ticket', sourceId);
             const createdAt = date(row.date, row.date_creation, row.date_mod) ?? epoch;
+            if (entityOrganizations && (typeof row.entities_id !== 'number' || !Number.isSafeInteger(row.entities_id) || row.entities_id < 0)) {
+                throw new Error(`GLPI ticket #${sourceId} has no valid entity ID. Check glpi_tickets.entities_id before importing organizations.`);
+            }
             const entity = number(row.entities_id);
             const title = text(row.name) || `GLPI ticket #${sourceId}`;
             const timeline: Prisma.TimelineEventCreateManyInput[] = [];
@@ -410,7 +472,7 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
     function finishPreview() {
         preview = false;
         return { users: [...users.values()], groups, groupMembers, queues: [...queues.values()], categories: [...categories.values()],
-            collections: [...collections.values()], articles, warnings: counts, identities };
+            collections: [...collections.values()], articles, warnings: counts, identities, entityLinks };
     }
     return { mapTickets, finishPreview };
 }

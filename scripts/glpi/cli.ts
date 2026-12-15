@@ -10,7 +10,8 @@ import { parseEnvFile } from '../orchestrator-core.mjs';
 import { resolveRuntimeEnvFiles } from '@/lib/runtime-paths';
 import { verifyFileRoots } from './files';
 import {
-    applyMigration, deletedCounts, deletedReferences, inspectDestination, previewMigration, startImport, verifySourceBinding,
+    applyMigration, deletedCounts, deletedReferences, inspectDestination, previewMigration, requireOrganizations, reviewOrganizations,
+    startImport, verifySourceBinding,
     type AttachmentIssue,
 } from './destination';
 import { createMigrationMapper } from './mapping';
@@ -29,6 +30,7 @@ The guided command reads GLPI, shows a preview and asks before importing.
   --files PATH            Read-only snapshot of the GLPI files directory.
   --report PATH           Save a JSON summary and every unresolved attachment ID.
   --env-file PATH         Load GLPI connection settings from a private file.
+  --entity-organizations  Group private departments by top-level GLPI entity. Root stays separate.
   --restore-deleted       Recreate records deleted in CompDesk after an earlier import.
   --source-timezone ZONE  GLPI server time zone for dates stored without one, such as Europe/Paris.
   --assume-utc            Read GLPI dates stored without a time zone as UTC.
@@ -90,7 +92,8 @@ async function main() {
     const { values } = parseArgs({ options: {
         help: { type: 'boolean', short: 'h' }, 'dry-run': { type: 'boolean' }, apply: { type: 'boolean' }, yes: { type: 'boolean' },
         source: { type: 'string' }, files: { type: 'string' }, 'env-file': { type: 'string' }, report: { type: 'string' },
-        'restore-deleted': { type: 'boolean' }, 'source-timezone': { type: 'string' }, 'assume-utc': { type: 'boolean' },
+        'entity-organizations': { type: 'boolean' }, 'restore-deleted': { type: 'boolean' },
+        'source-timezone': { type: 'string' }, 'assume-utc': { type: 'boolean' },
     } });
     if (values.help) {
         console.log(help);
@@ -175,16 +178,23 @@ async function main() {
         };
         console.log('\nChecking the CompDesk destination and reading the GLPI snapshot.');
         const target = await inspectDestination(db, source);
+        const entityOrganizations = Boolean(values['entity-organizations']);
+        if (entityOrganizations) await requireOrganizations(db);
         const progress = (message: string) => console.log(`  ${message}`);
-        snapshot = await readGlpi(mysql, progress, zone);
+        snapshot = await readGlpi(mysql, progress, zone, { enabled: entityOrganizations, binding: target.binding?.value });
         verifySourceBinding(target, snapshot.fingerprint);
-        const mapper = createMigrationMapper(snapshot.data, source, target.emails);
+        const mapper = createMigrationMapper(snapshot.data, source, target.emails, entityOrganizations);
         const sourcePages = snapshot.pages;
         async function* pages() {
             for await (const batch of sourcePages()) yield mapper.mapTickets(batch);
         }
         const preview = await previewMigration(db, pages, target, files, progress);
         const plan = mapper.finishPreview();
+        const organizationReview = entityOrganizations ? await reviewOrganizations(db, plan, source) : undefined;
+        const newOrganizations = organizationReview?.create.length ?? 0;
+        const newLinks = organizationReview?.links.filter(link => link.status === 'create').length ?? 0;
+        const existingLinks = organizationReview?.links.filter(link => link.status === 'linked').length ?? 0;
+        const needsReview = (organizationReview?.links.length ?? 0) - newLinks - existingLinks;
         const deleted = await deletedReferences(db, plan, source);
         const deletedInCompDesk = deletedCounts(deleted, preview.deleted.tickets);
         const deletedTotal = Object.values(deletedInCompDesk).reduce((total, count) => total + count, 0) + preview.deleted.orphanedTickets;
@@ -200,6 +210,7 @@ async function main() {
                     + waiting.tickets + waiting.orphanedTickets,
                 existingTickets: preview.existingTickets,
                 departments: plan.queues.length, categories: plan.categories.length,
+                ...(organizationReview && { newOrganizations, newLinks, existingLinks, linksNeedingReview: needsReview, organizationReview: organizationReview.links }),
                 groups: plan.groups.length, knowledgeArticles: plan.articles.length,
                 historyEntries: preview.historyEntries + waiting.historyEntries, existingHistoryEntries: preview.existingHistoryEntries,
                 initialMemberships: target.binding ? 0 : plan.groupMembers.length,
@@ -220,12 +231,30 @@ async function main() {
             'Initial group memberships': summary.initialMemberships,
             'New tickets': summary.newTickets, 'Previously imported tickets': summary.existingTickets,
             'Departments': summary.departments, 'Categories': summary.categories, 'Groups': summary.groups,
+            ...(organizationReview && {
+                'New organizations': newOrganizations, 'New department links': newLinks, 'Already linked': existingLinks, 'Entity links needing review': needsReview,
+            }),
             'Knowledge articles (drafts)': summary.knowledgeArticles, 'Source timeline entries': summary.historyEntries,
             'Attachments ready to copy': summary.attachmentsReady,
             'Attachment data to copy (bytes)': summary.attachmentBytes,
         })) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
         for (const [label, count] of Object.entries(plan.warnings)) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
         for (const warning of snapshot.warnings) console.log(`  ${warning}`);
+        if (organizationReview) {
+            console.log('  Each top-level GLPI entity groups its own department and descendants. Root stays separate. No administrator grants are imported.');
+            console.log('  Organization administrators can access every ticket in their branch. Review this grouping before granting access.');
+            const sizes = new Map<string, number>();
+            for (const link of organizationReview.links) {
+                if (link.status === 'create' && link.organizationId) sizes.set(link.organizationId, (sizes.get(link.organizationId) ?? 0) + 1);
+            }
+            for (const { id, name } of organizationReview.create.slice(0, 10)) {
+                console.log(`  ${name.replace(/[\x00-\x1f\x7f-\x9f]/g, '')} → ${sizes.get(id)} private department(s)`);
+            }
+            if (needsReview) console.log('  Some links need manual review in Admin → Organizations. Existing assignments stay in place.');
+            if (needsReview || sizes.size > 10) console.log('  Use --report for the complete entity map in organizationReview.');
+        } else {
+            console.log('  Entities map to private departments. To also create organizations for new entities, preview with --entity-organizations.');
+        }
         if (target.binding) console.log('  Retry with existing source label. Group memberships and removals will be preserved.');
         if (deletedTotal) {
             console.log(`\nDeleted in CompDesk after an earlier import (${restore ? 'will be restored' : 'will be skipped'}):`);
@@ -263,7 +292,8 @@ async function main() {
             const outcome = summarize(restore);
             const result = startImport(preview, restore);
             try {
-                await applyMigration(db, plan, pages, target, files, preview, { label: source, fingerprint: snapshot.fingerprint }, result, progress);
+                await applyMigration(db, plan, pages, target, files, preview,
+                    { label: source, fingerprint: snapshot.fingerprint, organizationReview }, result, progress);
             } catch (error) {
                 // Keep a record of what was written before the failure.
                 if (report) {

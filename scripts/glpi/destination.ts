@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { attachmentLimits } from '@/lib/attachment-security';
+import { getFeatureFlag } from '@/lib/feature-flags';
+import { lockOrganizations, ORGANIZATIONS_DISABLED } from '@/lib/organizations';
 import { buildTicketFormSchemaSnapshot, serializeTemplate } from '@/lib/ticket-form/service';
 import { verifyDatabaseSchema } from '../database-schema.mjs';
 import { inspectGlpiFile, storedGlpiFileState, type AttachmentOutcome } from './files';
@@ -204,7 +207,59 @@ export async function previewMigration(db: PrismaClient, pages: TicketPages, tar
     return { issues, hashes, existingTickets, attachmentBytes, attachmentsReady, totalTickets, historyEntries, existingHistoryEntries, deleted };
 }
 
-async function importReferences(db: PrismaClient, plan: Migration, source: string, fingerprint: string, restore: boolean) {
+export async function requireOrganizations(db: Client) {
+    if (!await getFeatureFlag('feature_organizations_enabled', db)) throw new Error(ORGANIZATIONS_DISABLED);
+}
+
+// Only create links when both sides are new. Linking an existing department or organization
+// could give administrators ticket history without CompDesk's department transfer review.
+export async function reviewOrganizations(db: Client, plan: Migration, source: string) {
+    const recorded = await recordedIds(db, source, 'department', plan.entityLinks.map(link => link.departmentId));
+    const departments = new Map<string, string | null>();
+    const organizations = new Map<string, string>();
+    const names = new Set<string>();
+    await batches(plan.entityLinks, async links => {
+        const queues = await db.queue.findMany({
+            where: { id: { in: links.map(link => link.departmentId) } }, select: { id: true, organizationId: true },
+        });
+        for (const queue of queues) departments.set(queue.id, queue.organizationId);
+        const existing = await db.organization.findMany({
+            where: { OR: [
+                { id: { in: links.flatMap(link => link.organizationId ? [link.organizationId] : []) } },
+                { name: { in: links.flatMap(link => link.organizationName ? [link.organizationName] : []) } },
+            ] }, select: { id: true, name: true },
+        });
+        for (const row of existing) {
+            organizations.set(row.id, row.name);
+            names.add(row.name);
+        }
+    });
+    // A branch may have hundreds of children. Only its top-level entity can create an organization.
+    const create = plan.entityLinks.flatMap(link => {
+        const { entityId, topLevelEntityId, organizationId: id, organizationName: name, departmentId } = link;
+        if (entityId !== topLevelEntityId || !id || !name || organizations.has(id) || names.has(name)
+            || departments.has(departmentId) || recorded.has(departmentId)) return [];
+        return [{ id, name }];
+    });
+    const newIds = new Set(create.map(item => item.id));
+    const links = plan.entityLinks.map(link => {
+        const current = departments.get(link.departmentId);
+        const id = link.organizationId;
+        const row = { ...link, currentOrganizationId: current ?? null };
+        if (!id) return { ...row, status: link.issue };
+        if (current === id) return { ...row, organizationName: organizations.get(id) ?? link.organizationName, status: 'linked' };
+        if (current !== undefined) return { ...row, status: 'existing-department' };
+        if (recorded.has(link.departmentId)) return { ...row, status: 'deleted-department' };
+        if (!newIds.has(id)) return { ...row, status: 'review-branch' };
+        return { ...row, status: 'create' };
+    });
+    return { create, links };
+}
+
+type ImportSource = { label: string; fingerprint: string; organizationReview?: Awaited<ReturnType<typeof reviewOrganizations>> };
+
+async function importReferences(db: PrismaClient, plan: Migration, input: ImportSource, restore: boolean) {
+    const { label: source, fingerprint, organizationReview } = input;
     // These records are insert-only. A later run leaves edits made by CompDesk admins intact.
     return db.$transaction(async tx => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1537706910)`;
@@ -215,6 +270,21 @@ async function importReferences(db: PrismaClient, plan: Migration, source: strin
         const deleted = await deletedReferences(tx, plan, source);
         const skip = skippedReferences(deleted, restore);
         const write = referencesToWrite(plan, skip);
+        if (organizationReview) {
+            await lockOrganizations(tx);
+            await requireOrganizations(tx);
+            const reviewed = await reviewOrganizations(tx, plan, source);
+            if (!isDeepStrictEqual(reviewed, organizationReview)) {
+                throw new Error('Organization or department assignments changed after preview. Run the preview again.');
+            }
+            const parents = new Map(reviewed.links.filter(link => link.status === 'create').map(link => [link.departmentId, link.organizationId!]));
+            await batches(reviewed.create, data => tx.organization.createMany({ data }));
+            const linked = write.queues.filter(queue => parents.has(queue.id!));
+            await batches(linked, queues => tx.queue.createMany({
+                data: queues.map(queue => ({ ...queue, organizationId: parents.get(queue.id!) })),
+            }));
+            write.queues = write.queues.filter(queue => !parents.has(queue.id!));
+        }
         await batches(write.users, async users => {
             await tx.user.createMany({ data: users, skipDuplicates: true });
             const ids = users.map(user => user.id!);
@@ -261,10 +331,10 @@ export type ImportResult = ReturnType<typeof startImport>;
 
 // Updates `result` as it goes, so a failed run can still report what was written.
 export async function applyMigration(db: PrismaClient, plan: Migration, pages: TicketPages, target: Destination, sourceFiles: string | undefined,
-    preview: Awaited<ReturnType<typeof previewMigration>>, source: { label: string; fingerprint: string },
+    preview: Awaited<ReturnType<typeof previewMigration>>, source: ImportSource,
     result: ImportResult, progress: (message: string) => void) {
     const restore = result.restoreDeleted;
-    const references = await importReferences(db, plan, source.label, source.fingerprint, restore);
+    const references = await importReferences(db, plan, source, restore);
     result.referencesImported = true;
     result.deletedInCompDesk = deletedCounts(references.deleted, preview.deleted.tickets);
     if (!restore) Object.assign(result.skippedDeleted, references.orphaned);
