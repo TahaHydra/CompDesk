@@ -835,7 +835,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         onValueChange={(v) => updateTicket.mutate({ priority: v })}
                                     >
                                         <SelectTrigger className="h-9" aria-label={t("Priority")}>
-                                            <PriorityBadge value={ticket.priority} />
+                                            <span><PriorityBadge value={ticket.priority} /></span>
                                         </SelectTrigger>
                                         <SelectContent>
                                             {PRIORITIES.map((p) => (

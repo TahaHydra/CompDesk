@@ -210,6 +210,38 @@ for (const { language, text } of [
     });
 }
 
+test('a request is accepted after switching to a form without a description', async ({ browser }) => {
+    const template = await prisma.ticketFormTemplate.create({ data: { name: 'Title only', fields: { create: { fieldKey: 'title', label: 'Title', type: 'TEXT', builtIn: 'TITLE', required: true, visibleTo: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'], editableBy: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'], sortOrder: 10 } } } });
+    await prisma.category.updateMany({ where: { name: 'Software', queueId: queues.it }, data: { templateId: template.id } });
+    try {
+        const page = await openAs(browser, 'requester');
+        page.on('dialog', (dialog) => void dialog.accept());
+        const choose = async (category: string) => {
+            await page.getByRole('combobox', { name: 'Category' }).click();
+            await page.getByRole('option', { name: category }).click();
+        };
+        const subject = `Badge ${Date.now()}`;
+        await page.goto('/tickets/new');
+        await choose('Hardware');
+        const description = page.getByRole('textbox', { name: /^Description/ });
+        await description.fill('Typed for the first form.');
+        await page.getByRole('textbox', { name: /^Title/ }).fill(subject);
+
+        // Back and forth: text removed with the field does not come back as if it were still filled in.
+        await choose('Software');
+        await expect(description).toHaveCount(0);
+        await choose('Hardware');
+        await expect(description).toHaveText('');
+        await choose('Software');
+        await expect(description).toHaveCount(0);
+        await page.getByRole('button', { name: 'Submit Ticket' }).click();
+        await expect(page).toHaveURL(/\/tickets\/(?!new)/);
+        expect(await prisma.ticket.findFirstOrThrow({ where: { title: subject } })).toMatchObject({ description: null, descriptionRich: null });
+    } finally {
+        await prisma.category.updateMany({ where: { templateId: template.id }, data: { templateId: null } });
+    }
+});
+
 test('each role only reaches its own administration, in the interface and the API', async ({ browser }) => {
     const requester = await openAs(browser, 'requester');
     for (const route of ['/admin/settings', '/admin/categories', '/admin/users']) {
@@ -366,7 +398,7 @@ test('categories are searched, selected with the keyboard, archived and copied a
     await expect(support.getByRole('listitem')).toHaveCount(0);
     await page.getByRole('searchbox', { name: 'Rechercher une catégorie…' }).fill('soft');
     await expect(support.getByRole('listitem')).toHaveCount(1);
-    await page.getByRole('searchbox').fill('');
+    await page.getByRole('searchbox', { name: 'Rechercher une catégorie…' }).fill('');
     await toggle.press('Enter');
 
     await support.getByRole('checkbox', { name: 'Sélectionner Network' }).press('Space');

@@ -48,7 +48,8 @@ test('every text of the setup pages has French', () => {
 });
 
 test('every sentence the wizard writes itself has French', () => {
-    const script = [...read('setup-ui.html').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => code.replace('{{TRANSLATE_FUNCTION}}', '')).join('\n');
+    const script = read('setup-ui.html').split('<script>').slice(1)
+        .map((part) => part.slice(0, part.indexOf('</script>')).replace('{{TRANSLATE_FUNCTION}}', '')).join('\n');
     // A sentence starts with a capital letter and has a space; selectors, code and formats do not.
     const sentences = scriptTexts(script, (value) => /^[A-Z][^/<>=[\]]* [^=[\]]*$/.test(value) && !UNTRANSLATED.test(value));
     assert.ok(sentences.length > 40, `only ${sentences.length} sentences found`);

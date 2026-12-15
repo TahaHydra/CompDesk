@@ -138,6 +138,8 @@ export default function NewTicketPage() {
         const fields = templateQuery.data?.fields;
         if (!fields) return;
         setValues((current) => compatibleValues(current, previousFields.current, fields));
+        // The formatted description goes with its field, like any other value the new form does not have.
+        if (!fields.some((field) => field.builtIn === 'DESCRIPTION')) setDescriptionRich(null);
         setErrors({});
         previousFields.current = fields;
     }, [templateQuery.data?.template.id, templateQuery.data?.template.version, templateQuery.data?.fields]);
@@ -186,9 +188,11 @@ export default function NewTicketPage() {
             const resolved = templateQuery.data;
             if (!resolved) throw new Error('The ticket form is not loaded');
             const submittedValues = ticketFormSubmissionValues(resolved.fields, values, resolved.role);
+            // A description hidden by a condition is not submitted, so neither is its formatted version.
+            const formatted = descriptionRich && typeof submittedValues.description === 'string' ? { descriptionRich } : {};
             const response = await fetch('/api/tickets', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues, ...(descriptionRich ? { descriptionRich } : {}) }),
+                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues, ...formatted }),
             });
             const payload = await response.json();
             if (!response.ok) {
