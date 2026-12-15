@@ -238,11 +238,10 @@ describe('Phase 3 ticket-content and presence safety', () => {
     });
     it('uses corrected non-exclusive presence wording and not authorization', () => {
         const api = source('src/app/api/tickets/[id]/route.ts');
-        const page = source('src/app/(dashboard)/tickets/[id]/page.tsx');
+        const viewers = source('src/components/tickets/ticket-viewers.tsx');
         expect(api).toContain('exclusive: false');
         expect(api).toContain('Never used for authorization');
-        expect(page).toContain('non-exclusive presence');
-        expect(page).not.toContain('Being viewed by');
+        expect(viewers).toContain('The ticket is not locked. Everyone can keep working on it.');
     });
 });
 describe('Phase 3 settings-key startup wiring', () => {

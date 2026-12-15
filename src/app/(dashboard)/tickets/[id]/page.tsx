@@ -31,6 +31,7 @@ import { TicketReminders } from '@/components/tickets/ticket-reminders';
 import { TagChip } from '@/components/tags/tag-chip';
 import { TagPicker, type TagPickerOption } from '@/components/tags/tag-picker';
 import { describeTagScope, isTagAvailable, type NamedTagScope } from '@/lib/tag-scope';
+import { TicketViewers } from '@/components/tickets/ticket-viewers';
 import { UserSearchCombobox } from '@/components/tickets/user-search-combobox';
 import { SavedRepliesMenu } from '@/components/tickets/saved-replies-menu';
 import { PersonName, roleLabel } from '@/components/people/person-name';
@@ -544,6 +545,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-2 pl-11 sm:pl-0">
+                    {isAgent ? <TicketViewers viewers={ticket.presenceInfo?.viewers} currentUserId={session?.user?.id} /> : null}
                     {isAgent && ticket.status !== 'WITHDRAWN' && !assignedToCurrentUser ? (
                         <Button onClick={() => runAssignment('claim')} className="gap-2 bg-emerald-600 shadow-lg hover:bg-emerald-700" disabled={assignmentMutation.isPending}>
                             <Hand className="h-4 w-4" /> {t("Claim Ticket")}
@@ -568,15 +570,6 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                 </Button>
                             }
                         />
-                    )}
-
-                    {Array.isArray(ticket.presenceInfo?.viewers) && ticket.presenceInfo.viewers.some((viewer: { id: string }) => viewer.id !== session?.user?.id) && (
-                        <Badge variant="outline" className="gap-1 text-muted-foreground">
-                            <Eye className="h-3 w-3" /> {t("Viewing now:")} {ticket.presenceInfo.viewers
-                                .filter((viewer: { id: string }) => viewer.id !== session?.user?.id)
-                                .map((viewer: { name: string }) => viewer.name)
-                                .join(', ')} {t("· non-exclusive presence")}
-                        </Badge>
                     )}
                 </div>
             </div>

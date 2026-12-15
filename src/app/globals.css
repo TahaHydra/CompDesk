@@ -262,3 +262,26 @@
     opacity: 1;
   }
 }
+
+/* Ticket viewers: the eye blinks and glances left, then right. */
+.viewer-eye-lid,
+.viewer-eye-pupil {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .viewer-eye-lid { animation: viewer-eye-blink 6s ease-in-out infinite; }
+    .viewer-eye-pupil { animation: viewer-eye-glance 6s ease-in-out infinite; }
+}
+
+@keyframes viewer-eye-blink {
+    0%, 4%, 10%, 62%, 68%, 70%, 76%, 100% { transform: scaleY(1); }
+    7%, 65%, 73% { transform: scaleY(0.08); }
+}
+
+@keyframes viewer-eye-glance {
+    0%, 14%, 56%, 100% { transform: translateX(0); }
+    20%, 32% { transform: translateX(-4px); }
+    38%, 50% { transform: translateX(4px); }
+}

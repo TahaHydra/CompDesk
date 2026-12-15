@@ -280,6 +280,32 @@ test('an agent limited to one category only meets that category', async ({ brows
     await expect(agent.getByRole('option')).toHaveText(['Software']);
 });
 
+test('the eye on a ticket shows who else is there without moving the buttons', async ({ browser }) => {
+    const id = await fileTicket(browser, 'Shared ticket', 'Hardware');
+    const page = await openAs(browser, 'superAdmin');
+    await page.goto(`/tickets/${id}`);
+    const claim = page.getByRole('button', { name: 'Claim Ticket' });
+    await expect(page.getByRole('button', { name: 'Nobody else is viewing this ticket' })).toBeVisible();
+    const before = await claim.boundingBox();
+
+    for (const person of [people.agent, people.admin]) {
+        const { id: userId } = await prisma.user.findUniqueOrThrow({ where: { email: person.email } });
+        await prisma.ticketPresence.create({ data: { ticketId: id, userId, lastSeenAt: new Date() } });
+    }
+    await page.reload();
+    const eye = page.getByRole('button', { name: /^Viewing now: .*Anna Agent/ });
+    await eye.hover();
+    await expect(page.getByRole('dialog')).toContainText('Anna Agent');
+    await expect(page.getByRole('dialog')).toContainText('Adam Admin');
+    expect(await claim.boundingBox()).toEqual(before);
+    // Hovering must not take the cursor away from a reply.
+    await expect(eye).not.toBeFocused();
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await eye.press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('Anna Agent');
+});
+
 test('organizations appear only once enabled, and departments move after a review', async ({ browser }) => {
     const page = await openAs(browser, 'superAdmin');
     await page.goto('/admin/settings?tab=features');
