@@ -381,7 +381,8 @@ function FeatureFlagsTab() {
                                 aria-label={flag.label}
                                 checked={enabled}
                                 onCheckedChange={(checked) => toggleMutation.mutate({ [flag.key]: String(checked) })}
-                                disabled={toggleMutation.isPending}
+                                // Until the saved values arrive the switch shows a default, and a click could do the opposite.
+                                disabled={!settings || toggleMutation.isPending}
                             />
                         </div>
                     );

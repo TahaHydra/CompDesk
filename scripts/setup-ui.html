@@ -6,13 +6,14 @@
     <meta name="color-scheme" content="light dark">
     <title>CompDesk first-run setup</title>
     <style>
-        :root{font:16px/1.5 system-ui,sans-serif;color-scheme:light dark;--accent:#4f46e5}*{box-sizing:border-box}body{margin:0;background:#0f172a;color:#e2e8f0}.shell{max-width:960px;margin:auto;padding:2rem 1rem 5rem}header{margin-bottom:1.5rem}.card{background:#111827;border:1px solid #334155;border-radius:14px;padding:1.25rem;box-shadow:0 18px 40px #0005}.progress{height:.5rem;background:#334155;border-radius:1rem;overflow:hidden}.progress span{display:block;height:100%;background:var(--accent);transition:width .2s}h1{margin:.25rem 0}h2{margin-top:0}fieldset{border:0;padding:0;margin:1rem 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}label{display:grid;gap:.35rem;font-weight:600}label.full,.full{grid-column:1/-1}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;padding:.7rem;border-radius:8px;border:1px solid #64748b;background:#0f172a;color:inherit}input[type=checkbox],input[type=radio]{width:auto}.choice{display:flex;align-items:flex-start;gap:.6rem}.actions{display:flex;justify-content:space-between;gap:1rem;margin-top:1.25rem}button{border:0;border-radius:8px;padding:.7rem 1rem;font-weight:700;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #a5b4fc;outline-offset:2px}.primary{background:var(--accent);color:#fff}.secondary{background:#334155;color:#fff}.danger{color:#fecaca}.notice{padding:.75rem;border:1px solid #475569;border-radius:8px;background:#1e293b;margin:.75rem 0;white-space:pre-line}.error{border-color:#ef4444;color:#fecaca}.success{border-color:#22c55e;color:#bbf7d0}code{word-break:break-all}.hidden{display:none!important}.hint{margin:-.6rem 0 0;font-size:.875rem;color:#94a3b8}dl{display:grid;grid-template-columns:minmax(160px,1fr) 2fr;gap:.5rem}dt{font-weight:700}@media(max-width:650px){fieldset{grid-template-columns:1fr}.actions{position:sticky;bottom:0;background:#111827;padding-top:1rem}dl{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+        :root{font:16px/1.5 system-ui,sans-serif;color-scheme:light dark;--accent:#4f46e5}*{box-sizing:border-box}body{margin:0;background:#0f172a;color:#e2e8f0}.shell{max-width:960px;margin:auto;padding:2rem 1rem 5rem}header{margin-bottom:1.5rem}.card{background:#111827;border:1px solid #334155;border-radius:14px;padding:1.25rem;box-shadow:0 18px 40px #0005}.progress{height:.5rem;background:#334155;border-radius:1rem;overflow:hidden}.progress span{display:block;width:0;height:100%;background:var(--accent);transition:width .2s}h1{margin:.25rem 0}h2{margin-top:0}fieldset{border:0;padding:0;margin:1rem 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}label{display:grid;gap:.35rem;font-weight:600}label.full,.full{grid-column:1/-1}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;padding:.7rem;border-radius:8px;border:1px solid #64748b;background:#0f172a;color:inherit}input[type=checkbox],input[type=radio]{width:auto}.choice{display:flex;align-items:flex-start;gap:.6rem}.actions{display:flex;justify-content:space-between;gap:1rem;margin-top:1.25rem}button{border:0;border-radius:8px;padding:.7rem 1rem;font-weight:700;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #a5b4fc;outline-offset:2px}.primary{background:var(--accent);color:#fff}.secondary{background:#334155;color:#fff}.danger{color:#fecaca}.notice{padding:.75rem;border:1px solid #475569;border-radius:8px;background:#1e293b;margin:.75rem 0;white-space:pre-line}.error{border-color:#ef4444;color:#fecaca}.success{border-color:#22c55e;color:#bbf7d0}code{word-break:break-all}.hidden{display:none!important}.hint{margin:-.6rem 0 0;font-size:.875rem;color:#94a3b8}dl{display:grid;grid-template-columns:minmax(160px,1fr) 2fr;gap:.5rem}dt{font-weight:700}@media(max-width:650px){fieldset{grid-template-columns:1fr}.actions{position:sticky;bottom:0;background:#111827;padding-top:1rem}dl{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
         .token-help{margin-top:1rem;padding:1rem;border:1px solid #475569;border-radius:10px;background:#0f172a}.token-help h3{margin:.25rem 0 .5rem}.command-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.5rem;margin:.75rem 0}.command-row p{grid-column:1/-1;margin:0;font-size:.875rem;color:#cbd5e1}.command-row pre{margin:0;overflow-x:auto;border:1px solid #334155;border-radius:8px;background:#020617;padding:.65rem}.command-row code{word-break:normal;white-space:pre}.copy-command{padding:.6rem .75rem;background:#334155;color:#fff}.copy-status{min-height:1.5rem;margin:.25rem 0 0;color:#bbf7d0;font-size:.875rem}@media(max-width:650px){.command-row{grid-template-columns:1fr}.copy-command{justify-self:start}}
+        .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem}.languages{display:flex;gap:.25rem;padding:.25rem;border:1px solid #475569;border-radius:10px}.languages button{padding:.45rem .9rem;background:transparent;color:#cbd5e1}.languages button[aria-pressed=true]{background:var(--accent);color:#fff}
     </style>
 </head>
 <body>
 <main class="shell">
-    <header><strong>CompDesk</strong><h1>First-run setup</h1><div class="progress" aria-label="Setup progress"><span id="progress"></span></div><p id="stepLabel"></p></header>
+    <header><div class="top"><strong>CompDesk</strong><div class="languages" role="group" aria-label="Language"><button type="button" data-language="en" lang="en" translate="no">English</button><button type="button" data-language="fr" lang="fr" translate="no">Français</button></div></div><h1>First-run setup</h1><div class="progress" aria-label="Setup progress"><span id="progress"></span></div><p id="stepLabel"></p></header>
     <section class="card" id="login">
         <h2>Authorize setup</h2>
         <p>Enter the one-time token printed in the server console. It is never stored in this page URL.</p>
@@ -53,7 +54,7 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             <label class="full">Public application URL<input name="applicationUrl" type="url" value="{{SETUP_PUBLIC_ORIGIN}}" required></label>
             <label>Application name<input name="applicationName" value="CompDesk" maxlength="80" required></label>
             <label>Support email<input name="supportEmail" type="email" placeholder="support@example.com"></label>
-            <label class="full">Default language<select name="defaultLanguage" aria-describedby="defaultLanguageHint" required><option value="en">English</option><option value="fr">Français</option></select></label>
+            <label class="full">Default language<select name="defaultLanguage" aria-describedby="defaultLanguageHint" required><option value="en" translate="no">English</option><option value="fr" translate="no">Français</option></select></label>
             <p id="defaultLanguageHint" class="full hint">Used for sign-in and new accounts. Change it later in Settings → Language. People who pick a language in My Profile keep it.</p>
             <label>Primary color<input name="primaryColor" value="#4f46e5" pattern="#[0-9A-Fa-f]{6}" required></label>
             <label>Accent color<input name="accentColor" value="#8b5cf6" pattern="#[0-9A-Fa-f]{6}" required></label>
@@ -147,8 +148,54 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         <p><a href="https://xhydra.fr" target="_blank" rel="noopener noreferrer" style="color:#94a3b8">xhydra.fr</a> · <a href="https://github.com/TahaHydra/CompDesk" target="_blank" rel="noopener noreferrer" style="color:#94a3b8">GitHub</a></p>
     </footer>
 </main>
+<script type="application/json" id="french">{{FRENCH_JSON}}</script>
 <script>
+{{TRANSLATE_FUNCTION}}
+
+/**
+ * The page and the setup server speak English. While French is chosen, every text that appears is
+ * translated, and its English source is kept so that the choice can change at any step.
+ */
+const setupLanguage = (() => {
+    const french = JSON.parse(document.getElementById('french').textContent);
+    const SKIPPED = 'script,style,pre,code,[translate="no"]';
+    const ATTRIBUTES = ['placeholder', 'aria-label'];
+    const sources = new WeakMap();
+    let language = 'en';
+    const t = (text) => language === 'fr' ? translateSetup(text, french) : text;
+    const show = (owner, key, current, write) => {
+        if (!sources.has(owner)) sources.set(owner, {});
+        const known = sources.get(owner)[key];
+        // Anything other than our own last output was written by the page, in English.
+        const source = known && known.shown === current ? known.source : current;
+        const shown = source.replace(/\S(?:[\s\S]*\S)?/, (text) => t(text));
+        sources.get(owner)[key] = { source, shown };
+        if (shown !== current) write(shown);
+    };
+    const localize = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            if (node.data.trim() && !node.parentElement?.closest(SKIPPED)) show(node, 'text', node.data, (text) => { node.data = text; });
+            return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE || node.closest(SKIPPED)) return;
+        for (const name of ATTRIBUTES) if (node.hasAttribute(name)) show(node, name, node.getAttribute(name), (text) => node.setAttribute(name, text));
+        node.childNodes.forEach(localize);
+    };
+    new MutationObserver((changes) => {
+        for (const { type, target, addedNodes } of changes) (type === 'childList' ? addedNodes : [target]).forEach(localize);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
+    const choose = (next) => {
+        language = next;
+        document.documentElement.lang = next;
+        document.title = t('CompDesk first-run setup');
+        document.querySelectorAll('[data-language]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.language === next)));
+        localize(document.body);
+    };
+    return { t, choose };
+})();
+
 (() => {
+    const { t } = setupLanguage;
     const $ = (selector) => document.querySelector(selector);
     const form = $('#wizard');
     const sections = [...form.querySelectorAll('[data-step]')];
@@ -161,6 +208,15 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         if (className) node.className = className;
         return node;
     };
+    // The language of the wizard is also the proposed default, until someone picks another one.
+    let defaultLanguageChosen = false;
+    form.elements.defaultLanguage.addEventListener('change', () => { defaultLanguageChosen = true; });
+    const chooseLanguage = (language) => {
+        setupLanguage.choose(language);
+        if (!defaultLanguageChosen) form.elements.defaultLanguage.value = language;
+    };
+    document.querySelectorAll('[data-language]').forEach((button) => { button.onclick = () => chooseLanguage(button.dataset.language); });
+    chooseLanguage((navigator.languages?.[0] ?? navigator.language ?? '').toLowerCase().startsWith('fr') ? 'fr' : 'en');
     const definitionList = (rows) => {
         const list = document.createElement('dl');
         for (const [term, description] of rows) {
@@ -211,8 +267,8 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         if(authMode()==='sso'){$('#ssoOnlyNotice').classList.remove('hidden');$('#ssoOnlyNotice').focus?.();return false;}
         const results=passwordResults();
         const policyValid=['minimumLength','lowercase','uppercase','number','symbol'].every((key)=>results[key]);
-        form.elements.adminPassword.setCustomValidity(policyValid?'':`Use at least ${passwordPolicy.minimumLength} characters with lowercase, uppercase, number, and symbol.`);
-        form.elements.adminPasswordConfirm.setCustomValidity(results.confirmation?'':'Passwords must match.');
+        form.elements.adminPassword.setCustomValidity(policyValid?'':t(`Use at least ${passwordPolicy.minimumLength} characters with lowercase, uppercase, number, and symbol.`));
+        form.elements.adminPasswordConfirm.setCustomValidity(results.confirmation?'':t('Passwords must match.'));
         form.elements.adminPassword.setAttribute('aria-invalid',String(!policyValid));
         form.elements.adminPasswordConfirm.setAttribute('aria-invalid',String(!results.confirmation));
         renderPasswordRequirements();
@@ -258,7 +314,7 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             const review = $('#review');
             review.replaceChildren(
                 definitionList([
-                    ['Deployment', state.deploymentMode],
+                    ['Deployment', {'docker-compose':'Docker Compose',standalone:'Standalone Node.js','docker-external-db':'Docker with an existing PostgreSQL'}[state.deploymentMode]],
                     ['Database', `PostgreSQL at ${state.database.host}:${state.database.port}/${state.database.database}`],
                     ['Application URL', state.identity.applicationUrl],
                     ['Default language', state.identity.defaultLanguage === 'fr' ? 'Français' : 'English'],
@@ -278,10 +334,14 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             $('#login').classList.add('hidden'); form.classList.remove('hidden');
             const [system,state]=await Promise.all([api('/setup/api/system'),api('/setup/api/state')]);
             const systemNode = $('#system');
-            const checks = Object.entries(system.checks).map(([key,item])=>[key, `${item.ok?'✓':'⚠'} ${item.value||item.message}`]);
-            systemNode.replaceChildren(definitionList(checks), element('div', system.guidance.join('\n'), 'notice'));
+            const checkNames = {operatingSystem:'Operating system',architecture:'Architecture',node:'Node.js',npm:'npm',diskSpace:'Disk space',applicationDirectory:'Application directory',setupListener:'Setup address',docker:'Docker',dockerCompose:'Docker Compose',postgresqlClient:'PostgreSQL client',openssl:'OpenSSL',clamav:'ClamAV (optional)',reverseProxy:'Reverse proxy',installation:'Installation'};
+            const checks = Object.entries(system.checks).map(([key,item])=>[checkNames[key]||key, `${item.ok?'✓':'⚠'} ${item.value||item.message}`]);
+            const guidance = element('div', undefined, 'notice');
+            guidance.append(...system.guidance.map((line)=>element('div', line)));
+            systemNode.replaceChildren(definitionList(checks), guidance);
             if(system.bootstrapDatabase){for(const [key,name] of Object.entries({host:'dbHost',port:'dbPort',database:'dbName',username:'dbUser',sslMode:'dbSslMode'}))form.elements[name].value=system.bootstrapDatabase[key];form.elements.dbPassword.placeholder='Managed by the Docker setup stack';form.elements.dbPassword.required=false;}
             if(state.state) Object.entries(state.state.identity||{}).forEach(([key,item])=>{if(form.elements[key]&&typeof item!=='boolean')form.elements[key].value=item;});
+            if(state.state?.identity?.defaultLanguage) defaultLanguageChosen=true;
             const savedAuth=state.state?.authentication||{};
             for(const [key,name] of Object.entries({provider:'ssoProvider',tenantId:'tenantId',clientId:'clientId',entraAuthMethod:'entraAuthMethod',oidcIssuer:'oidcIssuer',oidcClientId:'oidcClientId',oidcAuthMethod:'oidcAuthMethod',oidcKeyId:'oidcKeyId',adminName:'adminName',adminEmail:'adminEmail'})) if(savedAuth[key]&&form.elements[name]) form.elements[name].value=savedAuth[key];
             const savedMail=state.state?.mail||{};
@@ -353,15 +413,18 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             if (result.demoCredentials) {
                 const demo = element('div', undefined, 'notice success');
                 const accounts = result.demoCredentials.accounts || [{ email: result.demoCredentials.email, role: 'USER' }];
-                const credentialsText=`CompDesk demo credentials\n${accounts.map(account=>`${account.role}: ${account.email}`).join('\n')}\nPassword: ${result.demoCredentials.password}\n`;
+                const roleNames={SUPER_ADMIN:'Super Admin',ADMIN:'Department admin',AGENT:'Agent',USER:'Requester'};
+                const roleName=(account)=>t(roleNames[account.role]||account.role);
+                const credentialsText=()=>`${t('CompDesk demo credentials')}\n${accounts.map(account=>`${roleName(account)}: ${account.email}`).join('\n')}\n${t(`Password: ${result.demoCredentials.password}`)}\n`;
+                const accountLine=(account)=>{const line=element('p');line.append(element('strong',roleNames[account.role]||account.role),` · ${account.email}`);return line;};
                 const controls=element('div',undefined,'actions');
                 const copyButton=element('button','Copy demo credentials','secondary');copyButton.type='button';
                 const downloadButton=element('button','Download demo credentials','secondary');downloadButton.type='button';
                 const credentialStatus=element('p','', 'copy-status');credentialStatus.setAttribute('role','status');credentialStatus.setAttribute('aria-live','polite');
-                copyButton.onclick=async()=>{try{await copyText(credentialsText);credentialStatus.textContent='Demo credentials copied.';}catch(error){credentialStatus.textContent=error instanceof Error?error.message:'Copy failed. Select the credentials manually.';}};
-                downloadButton.onclick=()=>{const url=URL.createObjectURL(new Blob([credentialsText],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='compdesk-demo-credentials.txt';link.click();URL.revokeObjectURL(url);credentialStatus.textContent='Demo credentials downloaded.';};
+                copyButton.onclick=async()=>{try{await copyText(credentialsText());credentialStatus.textContent='Demo credentials copied.';}catch(error){credentialStatus.textContent=error instanceof Error?error.message:'Copy failed. Select the credentials manually.';}};
+                downloadButton.onclick=()=>{const url=URL.createObjectURL(new Blob([credentialsText()],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='compdesk-demo-credentials.txt';link.click();URL.revokeObjectURL(url);credentialStatus.textContent='Demo credentials downloaded.';};
                 controls.append(copyButton,downloadButton);
-                demo.append(element('h3', 'Demo credentials (shown once)'), ...accounts.map(account=>element('p', `${account.role}: ${account.email}`)), element('p', `Password: ${result.demoCredentials.password}`), controls, credentialStatus);
+                demo.append(element('h3', 'Demo credentials (shown once)'), ...accounts.map(accountLine), element('p', `Password: ${result.demoCredentials.password}`), controls, credentialStatus);
                 children.push(demo);
             }
             const continueButton=loginUrl?element('button','Continue to sign in','primary'):null;

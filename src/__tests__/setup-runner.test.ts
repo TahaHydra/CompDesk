@@ -10,6 +10,7 @@ describe('first-run setup primitives', () => {
                 path.join(process.cwd(), 'scripts', 'setup-core.test.mjs'),
                 path.join(process.cwd(), 'scripts', 'setup-sso.test.mjs'),
                 path.join(process.cwd(), 'scripts', 'setup-mail.test.mjs'),
+                path.join(process.cwd(), 'scripts', 'setup-french.test.mjs'),
                 path.join(process.cwd(), 'scripts', 'setup-ui.test.mjs'),
                 path.join(process.cwd(), 'scripts', 'setup-terminal.test.mjs'),
                 path.join(process.cwd(), 'scripts', 'setup-server.test.mjs'),

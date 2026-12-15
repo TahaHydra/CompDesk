@@ -44,6 +44,7 @@ COPY --from=builder /app/scripts/setup-bootstrap.mjs ./scripts/setup-bootstrap.m
 COPY --from=builder /app/scripts/setup-core.mjs ./scripts/setup-core.mjs
 COPY --from=builder /app/scripts/setup-sso.mjs ./scripts/setup-sso.mjs
 COPY --from=builder /app/scripts/setup-mail.mjs ./scripts/setup-mail.mjs
+COPY --from=builder /app/scripts/setup-french.mjs ./scripts/setup-french.mjs
 COPY --from=builder /app/scripts/auth-policy.mjs ./scripts/auth-policy.mjs
 COPY --from=builder /app/scripts/oidc-policy.mjs ./scripts/oidc-policy.mjs
 COPY --from=builder /app/scripts/microsoft-credential.mjs ./scripts/microsoft-credential.mjs

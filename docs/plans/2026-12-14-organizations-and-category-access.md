@@ -108,13 +108,12 @@ PostgreSQL uses the existing department and category indexes. No new index is ne
 
 ## Left before release
 
-1. The screenshot of setup step 7.
-2. Real Microsoft certificate sign-in and Microsoft 365 mail in a test tenant. Only simulated Microsoft responses were used.
-3. Publication, following [the release checklist](../PUBLIC_RELEASE_CHECKLIST.md): merge, tag `v0.9.0-beta.8`, let the image workflow publish and scan the image, check anonymous access, then `npm run release:announce -- 0.9.0-beta.8`.
+1. Real Microsoft certificate sign-in and Microsoft 365 mail in a test tenant. Only simulated Microsoft responses were used.
+2. Publication, following [the release checklist](../PUBLIC_RELEASE_CHECKLIST.md): merge, tag `v0.9.0-beta.8`, let the image workflow publish and scan the image, check anonymous access, then `npm run release:announce -- 0.9.0-beta.8`.
 
 New migrations must be named after `20261215100000_organizations_and_category_access` so that they keep running in order.
 
-Known limits that this work does not change: certificate sign-in and Microsoft 365 mail were tested only with simulated Microsoft responses, the first-run wizard is in English only, and the default purple is slightly below the recommended contrast in dark mode.
+Known limits that this work does not change: certificate sign-in and Microsoft 365 mail were tested only with simulated Microsoft responses, and the default purple is slightly below the recommended contrast in dark mode.
 
 ## To decide
 

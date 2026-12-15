@@ -16,6 +16,7 @@ import { PrismaClient } from '@prisma/client';
 import { installDemoDataInTransaction } from './demo-data.mjs';
 import { entraCredential, assertSetupLoginPolicy, normalizeSetupAuthentication, setupSsoEnvironment, ssoProviderLabel, testSetupSso, validateSetupSso } from './setup-sso.mjs';
 import { MicrosoftCredentialError, verifyMicrosoftCredentials } from './microsoft-credential.mjs';
+import { setupFrench, translateSetup } from './setup-french.mjs';
 import { setupMailProvider, setupMailSettings, smtpTransportOptions, testSetupGraph } from './setup-mail.mjs';
 import {
     SESSION_COOKIE,
@@ -149,10 +150,18 @@ function renderSetupPage(request) {
     const publicOrigin = originFromRequest(request) || explicitSetupOrigin || fallbackOrigin;
     return fs.readFileSync(uiPath, 'utf8')
         .replace('{{SETUP_PUBLIC_ORIGIN}}', escapeHtml(publicOrigin))
+        .replace('{{FRENCH_JSON}}', () => JSON.stringify(setupFrench).replace(/</g, '\\u003c'))
+        .replace('{{TRANSLATE_FUNCTION}}', () => translateSetup.toString())
         .replace('{{PASSWORD_POLICY_JSON}}', JSON.stringify(PASSWORD_POLICY).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/</g, '\\u003c'));
 }
 
-function renderInstalledPage() {
+/** Translates the texts between the tags of a page without scripts. Commands in <pre> are left alone. */
+function frenchPage(page) {
+    return page.replace('<html lang="en">', '<html lang="fr">').split(/(<style[\s\S]*?<\/style>|<pre[\s\S]*?<\/pre>)/).map((part, index) => index % 2 ? part
+        : part.replace(/>([^<]*[^<\s][^<]*)</g, (_, text) => `>${text.replace(/\S(?:[\s\S]*\S)?/, (english) => escapeHtml(translateSetup(english, setupFrench)))}<`)).join('');
+}
+
+function renderInstalledPage(request) {
     let receipt = null;
     try {
         receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
@@ -164,12 +173,13 @@ function renderInstalledPage() {
     const steps = deployment
         ? deployment.commands.map((step) => `<li>${escapeHtml(step.description)}<pre><code>${escapeHtml(step.command)}</code></pre></li>`).join('')
         : '<li>Start the application you configured during installation.</li>';
-    return template
+    const page = template
         .replace('{{SUMMARY}}', escapeHtml(deployment?.summary || 'CompDesk is installed and this setup server is permanently disabled.'))
         .replace('{{INSTALLED_AT}}', escapeHtml(receipt?.installedAt || 'an earlier session'))
         .replace('{{APPLICATION_URL}}', escapeHtml(receipt?.applicationUrl || 'the configured application URL'))
         .replace('{{STEPS}}', steps)
         .replace('{{LOGIN_URL}}', escapeHtml(deployment?.loginUrl || ''));
+    return String(request.headers['accept-language'] || '').trim().toLowerCase().startsWith('fr') ? frenchPage(page) : page;
 }
 
 async function readBody(request, limit = 128 * 1024) {
@@ -678,7 +688,7 @@ async function handle(request, response) {
             && !requestUrl.pathname.startsWith('/setup/api/')
             && String(request.headers.accept || '').includes('text/html');
         if (isBrowserNavigation) {
-            html(response, renderInstalledPage(), status, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+            html(response, renderInstalledPage(request), status, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
             return;
         }
         json(response, status, { error: 'First-run setup is no longer available.' });

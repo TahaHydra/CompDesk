@@ -313,6 +313,7 @@ test('organizations appear only once enabled, and departments move after a revie
     await expect(navigation.getByRole('link', { name: 'Departments' })).toBeVisible();
     await expect(navigation.getByRole('link', { name: 'Organizations' })).toBeHidden();
     const toggle = page.getByRole('switch', { name: 'Organizations' });
+    await expect(toggle).toBeEnabled();
     await expect(toggle).not.toBeChecked();
     await toggle.press('Space');
     await navigation.getByRole('link', { name: 'Organizations' }).click();
@@ -345,8 +346,9 @@ test('organizations appear only once enabled, and departments move after a revie
 
     // Still in use, so it stays on.
     await page.goto('/admin/settings?tab=features');
+    await expect(page.getByRole('switch', { name: 'Organizations' })).toBeChecked();
     await page.getByRole('switch', { name: 'Organizations' }).press('Space');
-    await expect(page.getByText('Remove every department and administrator from your organizations')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Remove every department and administrator from your organizations' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('switch', { name: 'Organizations' })).toBeChecked();
 });
