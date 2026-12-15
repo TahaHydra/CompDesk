@@ -20,7 +20,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/layout/page-header';
 import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
-import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
@@ -49,7 +48,6 @@ interface DashboardData {
 export default function DashboardPage() {
     const branding = useBranding();
     const { t, language } = useLanguage();
-    const { mode } = useStatusMode();
     const { data, isLoading, error, refetch } = useQuery<DashboardData>({
         queryKey: ['dashboard-stats'],
         queryFn: async () => {
@@ -70,7 +68,7 @@ export default function DashboardPage() {
     const ticketHref = (filters = '') => `/tickets?view=${ticketView}${filters}`;
     const statCards = [
         { label: t('Total Tickets'), value: stats.total, icon: Ticket, className: 'text-primary', href: ticketHref() },
-        { label: t(mode === 'standard' ? 'New and in progress' : 'Open'), value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW,OPEN') },
+        { label: t('Open'), value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW,OPEN') },
         { label: t('Pending'), value: stats.pending, icon: Clock, className: 'text-amber-700 dark:text-amber-300', href: ticketHref('&status=pending') },
         { label: t('Resolved'), value: stats.resolved, icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-300', href: ticketHref('&status=RESOLVED,CLOSED') },
         { label: t('Urgent'), value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', href: ticketHref('&priority=URGENT&status=NEW,OPEN,PENDING_USER,PENDING_AGENT') },
