@@ -45,6 +45,7 @@ const mockPrisma: any = {
     timelineEvent: { create: mockTimelineCreate },
 };
 mockPrisma.$transaction = jest.fn(async (callback: any) => callback(mockPrisma));
+mockPrisma.$queryRaw = jest.fn(async () => [...mockUsers.values()].filter((user) => user.isActive));
 
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({

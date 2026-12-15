@@ -11,6 +11,7 @@ import { enqueueTicketEmails } from '@/lib/email-queue';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
 import { canAccessTicket, canHandleTicketsAt, isAgentRole } from '@/lib/permissions';
+import { AssignmentServiceError, assertCanAssign } from '@/lib/tickets/assignment-service';
 import { restartedSlaDueAt } from '@/lib/tickets/lifecycle';
 
 const escalationSchema = z.object({
@@ -64,6 +65,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         let updated;
         try {
             updated = await prisma.$transaction(async (tx) => {
+                await assertCanAssign(tx, session.user.id, candidate ? [candidate.id] : [], ticket);
                 const changed = await tx.ticket.updateMany({
                     where: { id: ticketId, version: expectedVersion },
                     data: {
@@ -123,6 +125,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                 const current = await prisma.ticket.findUnique({ where: { id: ticketId }, select: { version: true } });
                 return NextResponse.json({ error: 'Ticket changed since it was loaded. Refresh before escalating it.', currentVersion: current?.version }, { status: 409 });
             }
+            if (error instanceof AssignmentServiceError) return NextResponse.json({ error: error.message }, { status: error.status });
             throw error;
         }
 

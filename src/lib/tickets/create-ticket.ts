@@ -28,6 +28,7 @@ import { attachmentLimits, isAttachmentDownloadable } from '@/lib/attachment-sec
 import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
+import { holdAccounts } from '@/lib/tickets/current-access';
 
 export interface TicketCreationActor {
     id: string;
@@ -247,6 +248,11 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
     let ticket;
     try {
         ticket = await prisma.$transaction(async (tx) => {
+            // Reading the uploaded files can take a while; the department may have been closed to this person since.
+            if (source === 'web') {
+                const role = (await holdAccounts(tx, [actor.id])).get(actor.id);
+                if (!role || !(await canRequestAt(actor.id, role, location, tx))) throw new Error('FORBIDDEN_QUEUE');
+            }
             const year = new Date().getFullYear();
             const ticketKey = generateTicketKey(year, await reserveNextTicketCount(tx, year));
             await tx.ticket.create({

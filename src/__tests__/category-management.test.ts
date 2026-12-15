@@ -12,6 +12,7 @@ const mockPrisma = {
     categoryHelpArticle: { createMany: jest.fn() },
     $executeRaw: jest.fn(),
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/audit', () => ({ auditLog: mockAudit }));

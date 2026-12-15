@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { isAttachmentRefusal, loadReadableAttachment } from '@/lib/attachment-access';
+import { type AttachmentRefusal, isAttachmentRefusal, loadReadableAttachment } from '@/lib/attachment-access';
 import { cachedImagePreview, hasCachedPreview, PreviewError, previewKind, removeCachedPreviews, tablePreview, textPreview } from '@/lib/attachment-preview';
 import { consumeDatabaseRateLimit } from '@/lib/database-rate-limit';
-import { prisma } from '@/lib/prisma';
 import { requestSourceIp } from '@/lib/request-ip';
 import logger from '@/lib/logger';
 
@@ -16,13 +15,21 @@ const PRIVATE_HEADERS = {
     'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
+const refuse = ({ error, status }: AttachmentRefusal) => NextResponse.json({ error }, { status, headers: PRIVATE_HEADERS });
+
 // GET /api/upload/[id]/preview?size=thumb|large — a WebP image, or JSON for text and CSV files.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
         const session = await auth();
         if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         const attachment = await loadReadableAttachment(session.user, (await params).id);
-        if (isAttachmentRefusal(attachment)) return NextResponse.json({ error: attachment.error }, { status: attachment.status, headers: PRIVATE_HEADERS });
+        if (isAttachmentRefusal(attachment)) return refuse(attachment);
+
+        // Making a preview takes time: what was allowed before may be removed, quarantined or out of reach now.
+        const refusedSince = async () => {
+            const current = await loadReadableAttachment(session.user, attachment.id);
+            return isAttachmentRefusal(current) ? current : null;
+        };
 
         const kind = previewKind(attachment.detectedMimetype);
         if (kind === 'image') {
@@ -35,18 +42,21 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
                 }
             }
             const image = await cachedImagePreview(attachment, size);
-            // Removed while the preview was being made: do not keep or send it.
-            const current = await prisma.attachment.findUnique({ where: { id: attachment.id }, select: { deletedAt: true } });
-            if (!current || current.deletedAt) {
-                await removeCachedPreviews(attachment.ticketId, attachment.id);
-                return NextResponse.json({ error: 'Attachment was removed' }, { status: 410, headers: PRIVATE_HEADERS });
+            const refusal = await refusedSince();
+            if (refusal) {
+                // Kept only for a file that others may still open.
+                if (refusal.status !== 403) await removeCachedPreviews(attachment.ticketId, attachment.id);
+                return refuse(refusal);
             }
             return new NextResponse(new Uint8Array(image), {
                 headers: { ...PRIVATE_HEADERS, 'Content-Type': 'image/webp', 'Content-Length': String(image.byteLength), 'Content-Disposition': 'inline; filename="preview.webp"' },
             });
         }
-        if (kind === 'text') return NextResponse.json(await textPreview(attachment.filePath), { headers: PRIVATE_HEADERS });
-        if (kind === 'table') return NextResponse.json(await tablePreview(attachment.filePath), { headers: PRIVATE_HEADERS });
+        if (kind === 'text' || kind === 'table') {
+            const content = await (kind === 'text' ? textPreview : tablePreview)(attachment.filePath);
+            const refusal = await refusedSince();
+            return refusal ? refuse(refusal) : NextResponse.json(content, { headers: PRIVATE_HEADERS });
+        }
         return NextResponse.json({ error: 'This file type cannot be previewed. Download it instead.' }, { status: 415, headers: PRIVATE_HEADERS });
     } catch (error) {
         if (error instanceof PreviewError) return NextResponse.json({ error: error.message }, { status: error.status, headers: PRIVATE_HEADERS });

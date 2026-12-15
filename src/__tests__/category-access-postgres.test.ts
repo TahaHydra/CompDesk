@@ -17,7 +17,7 @@ import { DELETE as deleteOrganization, GET as listOrganizations, PATCH as patchO
 import { GET as listQueues } from '@/app/api/queues/route';
 import { PATCH as patchSettings } from '@/app/api/settings/route';
 import { GET as resolveForm } from '@/app/api/ticket-form/resolve/route';
-import { GET as ticketDetail, PATCH as patchTicket } from '@/app/api/tickets/[id]/route';
+import { DELETE as withdrawTicket, GET as ticketDetail, PATCH as patchTicket } from '@/app/api/tickets/[id]/route';
 import { POST as addComment } from '@/app/api/tickets/[id]/comments/route';
 import { POST as escalate } from '@/app/api/tickets/[id]/escalate/route';
 import { POST as presence } from '@/app/api/tickets/[id]/presence/route';
@@ -29,14 +29,15 @@ import { GET as personCard } from '@/app/api/users/[id]/card/route';
 import { GET as directory, PATCH as patchUser } from '@/app/api/users/route';
 import { GET as searchUsers } from '@/app/api/users/search/route';
 import { performanceReport } from '@/lib/agent-performance';
-import { canAccessTicket, canAdministerQueue, loadStaffScope, newTicketAudienceWhere, staffAtWhere, ticketScopeSql } from '@/lib/permissions';
+import { canAccessTicket, canAdministerQueue, colleaguesWhere, loadStaffScope, newTicketAudienceWhere, staffAtWhere, ticketScopeSql } from '@/lib/permissions';
 import { lockOrganizations } from '@/lib/organizations';
 import { departmentStatistics, statisticsOverview } from '@/lib/statistics-server';
 import { ensureSystemDefaultTemplate } from '@/lib/ticket-form/service';
 import { buildTicketVisibilityWhere, broadestTicketView } from '@/lib/ticket-search';
 import { canModerateTicketConversation } from '@/lib/ticket-moderation';
 import { addAssignee, replaceAssignmentSet } from '@/lib/tickets/assignment-service';
-import { lockCategory } from '@/lib/tickets/category-routing';
+import { lockCategories } from '@/lib/tickets/category-routing';
+import { holdAccounts } from '@/lib/tickets/current-access';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
 
 const suite = testDatabaseUrl ? describe : describe.skip;
@@ -151,7 +152,13 @@ suite('tickets follow department, category and organization grants', () => {
             if (await canAccessTicket(id, role, { requesterId: people.requester.id, ...location })) opened.push(key);
             // Seen from the ticket's side: who may take it.
             expect(await db.user.count({ where: { AND: [{ id }, staffAtWhere(location)] } })).toBe(expected.includes(key) ? 1 : 0);
+            // Nobody hears about a new ticket they could not open.
+            if (!expected.includes(key)) expect(await db.user.count({ where: { AND: [{ id }, newTicketAudienceWhere(location)] } })).toBe(0);
         }
+        // Colleagues are exactly the people who can open at least one of the same tickets, and Super Admins.
+        const colleagues = await db.user.findMany({ where: { AND: [colleaguesWhere(scope), { name: { in: Object.keys(EXPECTED) } }] }, select: { name: true } });
+        const sharing = role === 'SUPER_ADMIN' ? Object.keys(EXPECTED) : Object.keys(EXPECTED).filter((other) => other === 'superAdmin' || EXPECTED[other].some((key) => expected.includes(key)));
+        expect(colleagues.map((user) => user.name).sort()).toEqual(sharing.sort());
         expect(opened.sort()).toEqual(expected);
         const listed = await db.ticket.findMany({ where: buildTicketVisibilityWhere(id, role, broadestTicketView(role), scope), select: { id: true } });
         expect(labels(listed.map((row) => row.id))).toEqual(expected);
@@ -422,7 +429,7 @@ suite('tickets follow department, category and organization grants', () => {
         await db.categoryMember.deleteMany({ where: { categoryId: spare.id } });
 
         const misplaced = async () => (await db.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS count FROM tickets t JOIN categories c ON c.id = t.category_id WHERE c.queue_id <> t.queue_id`)[0].count;
-        const moveAway = async (tx: Prisma.TransactionClient) => { await lockCategory(tx, spare.id); await tx.category.update({ where: { id: spare.id }, data: { queueId: queue.hrA } }); };
+        const moveAway = async (tx: Prisma.TransactionClient) => { await lockCategories(tx, [spare.id]); await tx.category.update({ where: { id: spare.id }, data: { queueId: queue.hrA } }); };
         const file = () => createTicket(request('/api/tickets', { body: { title: 'Race', description: 'Body', priority: 'NORMAL', queueId: queue.itA, categoryId: spare.id } }));
         expect((await during(moveAway, file)).status).toBe(409);
         await db.category.update({ where: { id: spare.id }, data: { queueId: queue.itA } });
@@ -439,6 +446,71 @@ suite('tickets follow department, category and organization grants', () => {
         await db.ticket.delete({ where: { id: other.id } });
         await db.category.delete({ where: { id: spare.id } });
     }, 60_000);
+
+    it('saves nothing on access that is being removed', async () => {
+        const { id } = people.categoryAgent;
+        const open = await newTicket('closing', ['itA', 'auth']);
+        // What the access editor does: it holds the account, then removes the grants.
+        const revoke = async (tx: Prisma.TransactionClient) => { await tx.$queryRaw`SELECT id FROM users WHERE id = ${id} FOR UPDATE`; await tx.categoryMember.deleteMany({ where: { userId: id } }); };
+        const restore = () => db.categoryMember.createMany({ data: [category.auth, category.retired].map((categoryId) => ({ userId: id, categoryId })), skipDuplicates: true });
+        const asAgent = async (start: () => Promise<Response>) => { as('categoryAgent'); try { return (await during(revoke, start)).status; } finally { await restore(); } };
+        expect(await asAgent(() => patchTicket(request('/x', { method: 'PATCH', body: { expectedVersion: 1, priority: 'LOW' } }), params(open.id)))).toBe(403);
+        expect(await asAgent(() => escalate(request('/x', { body: { expectedVersion: 1 } }), params(open.id)))).toBe(403);
+        expect(await asAgent(() => createTicket(request('/api/tickets', { body: { title: 'Late', description: 'Body', priority: 'NORMAL', queueId: queue.itA, categoryId: category.auth } })))).toBe(403);
+        const assign = () => addAssignee(people.deptAgent, open.id, id, 1).then(() => 'assigned', (error: { status: number }) => error.status);
+        expect(await during(revoke, assign)).toBe(400);
+        await restore();
+        const disable = (tx: Prisma.TransactionClient) => tx.user.update({ where: { id }, data: { isActive: false } });
+        expect(await during(disable, assign)).toBe(400);
+        await db.user.update({ where: { id }, data: { isActive: true } });
+
+        // A requester loses a private department while their ticket is being prepared.
+        as('requester');
+        const closeDepartment = async (tx: Prisma.TransactionClient) => { await tx.user.update({ where: { id: people.requester.id }, data: { updatedAt: new Date() } }); await tx.queueMember.deleteMany({ where: { userId: people.requester.id, role: 'requester' } }); };
+        expect((await during(closeDepartment, () => createTicket(request('/api/tickets', { body: { title: 'Late', description: 'Body', priority: 'NORMAL', queueId: queue.hrA, categoryId: category.payroll } })))).status).toBe(403);
+        await db.queueMember.create({ data: { userId: people.requester.id, queueId: queue.hrA, role: 'requester' } });
+
+        expect(await db.ticket.findUniqueOrThrow({ where: { id: open.id } })).toMatchObject({ version: 1, priority: 'NORMAL', escalationLevel: 0 });
+        expect(await db.ticketAssignee.count({ where: { ticketId: open.id } })).toBe(0);
+        expect(await db.ticket.count({ where: { title: 'Late' } })).toBe(0);
+
+        // The other way round: removing access waits for the assignment, then reports it.
+        as('superAdmin');
+        const grants = { departmentIds: [], categoryIds: [category.auth, category.retired] };
+        const assignNow = async (tx: Prisma.TransactionClient) => { await holdAccounts(tx, [id]); await tx.ticketAssignee.create({ data: { ticketId: open.id, userId: id, assignedById: id } }); };
+        const before = await db.ticketAssignee.count({ where: { userId: id, ticket: { status: 'OPEN' } } });
+        const saved = await during(assignNow, () => putStaffAccess(request('/x', { method: 'PUT', body: { grants: { departmentIds: [], categoryIds: [] }, expected: grants } }), params(id)));
+        expect(await saved.json()).toEqual({ unreachableAssignments: before + 1 });
+        await restore();
+        await db.ticket.delete({ where: { id: open.id } });
+    }, 60_000);
+
+    it('never withdraws a ticket that is being assigned', async () => {
+        as('requester');
+        for (let round = 0; round < 5; round += 1) {
+            const contested = await newTicket(`contested-${round}`, ['itA', 'auth']);
+            const [withdrawn, assigned] = await Promise.allSettled([
+                withdrawTicket(request(`/api/tickets/${contested.id}?expectedVersion=1`, { method: 'DELETE', body: {} }), params(contested.id)),
+                addAssignee(people.deptAgent, contested.id, people.categoryAgent.id, 1),
+            ]);
+            const withdrew = withdrawn.status === 'fulfilled' && withdrawn.value.status === 200;
+            expect(Number(withdrew) + Number(assigned.status === 'fulfilled')).toBe(1);
+            const stored = await db.ticket.findUniqueOrThrow({ where: { id: contested.id }, include: { assignments: true } });
+            expect([stored.status === 'WITHDRAWN', stored.assignments.length]).toEqual([withdrew, withdrew ? 0 : 1]);
+            await db.ticket.delete({ where: { id: contested.id } });
+        }
+    });
+
+    it('checks a category that is being moved against its new department', async () => {
+        const moving = await db.category.create({ data: { name: 'moving', queueId: queue.hrA } });
+        const form = await db.ticketFormTemplate.findFirstOrThrow({ where: { isSystemDefault: true } });
+        as('deptAdmin');
+        const moveAway = async (tx: Prisma.TransactionClient) => { await lockCategories(tx, [moving.id]); await tx.category.update({ where: { id: moving.id }, data: { queueId: queue.itB } }); };
+        const assign = () => bulkCategories(request('/api/categories/bulk', { body: { action: 'assign_template', ids: [moving.id], templateId: form.id } }));
+        expect((await during(moveAway, assign)).status).toBe(403);
+        expect((await db.category.findUniqueOrThrow({ where: { id: moving.id } })).templateId).toBeNull();
+        await db.category.delete({ where: { id: moving.id } });
+    });
 
     it('reviews a department before it changes organization and keeps used organizations', async () => {
         as('superAdmin');

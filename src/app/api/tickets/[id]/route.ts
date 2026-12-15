@@ -22,6 +22,7 @@ import { BuiltInTicketField, Prisma } from '@prisma/client';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
 import { TemplateResolutionError } from '@/lib/ticket-form/service';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
+import { holdAccounts } from '@/lib/tickets/current-access';
 import { canDeleteTicketAttachment, canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversation } from '@/lib/ticket-moderation';
 import { loadPrivacyContext, redactTicketPeople, sameNameHints } from '@/lib/people-privacy-server';
 
@@ -354,6 +355,11 @@ export async function PATCH(
         let updatedTicket;
         try {
             updatedTicket = await prisma.$transaction(async (tx) => {
+                // The checks above may be out of date by now.
+                const { id: actorId, role } = session.user;
+                if ((await holdAccounts(tx, [actorId])).get(actorId) !== role
+                    || !(await canAccessTicket(actorId, role, existingTicket, tx))
+                    || moves && !(await canHandleTicketsAt(actorId, role, destination, tx))) throw new Error('ACCESS_REMOVED');
                 const changed = await tx.ticket.updateMany({ where: { id, version: expectedVersion }, data: { ...updateData, version: { increment: 1 } } as never });
                 if (changed.count !== 1) throw new Error('TICKET_VERSION_CONFLICT');
                 if (moves) await assertCategoryInDepartment(tx, destination);
@@ -376,6 +382,7 @@ export async function PATCH(
                 const current = await prisma.ticket.findUnique({ where: { id }, select: { id: true, key: true, version: true, status: true, priority: true, queueId: true, categoryId: true, updatedAt: true } });
                 return NextResponse.json({ error: 'Ticket changed since it was loaded. Refresh and review the latest values.', currentTicket: current, currentVersion: current?.version }, { status: 409 });
             }
+            if (error instanceof Error && error.message === 'ACCESS_REMOVED') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             if (error instanceof TemplateResolutionError) return NextResponse.json({ error: error.message }, { status: error.status });
             throw error;
         }

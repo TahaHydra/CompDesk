@@ -5,6 +5,7 @@ import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
 import { getAdministeredQueueIds, isAdminRole } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
+import { lockCategories } from '@/lib/tickets/category-routing';
 
 const ids = z.array(z.guid()).min(1).max(500).transform((values) => [...new Set(values)]);
 const bodySchema = z.discriminatedUnion('action', [
@@ -36,9 +37,11 @@ export async function POST(req: NextRequest) {
             const template = await prisma.ticketFormTemplate.findFirst({ where: { id: input.templateId, isActive: true, archivedAt: null }, select: { id: true } });
             if (!template) return NextResponse.json({ error: 'Category overrides must use an active template' }, { status: 400 });
         }
-        const administered = session.user.role === 'SUPER_ADMIN' ? null : new Set(await getAdministeredQueueIds(session.user.id));
 
         const result = await prisma.$transaction(async (tx) => {
+            // A category that is being moved is checked against its new department.
+            await lockCategories(tx, input.ids);
+            const administered = session.user.role === 'SUPER_ADMIN' ? null : new Set(await getAdministeredQueueIds(session.user.id, tx));
             const categories = await tx.category.findMany({ where: { id: { in: input.ids } }, select: { id: true, queueId: true, isActive: true, templateId: true } });
             if (administered && categories.some((category) => !administered.has(category.queueId))) return null;
             const targets = categories.filter((category) => input.action === 'assign_template'

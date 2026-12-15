@@ -71,7 +71,11 @@ export async function describeStaffAccess(userId: string) {
     };
 }
 
-const same = (left: string[], right: string[]) => left.length === right.length && [...left].sort().every((id, index) => id === [...right].sort()[index]);
+/** Both are free of duplicates, so equal length and containment mean the same set. */
+function sameIds(left: string[], right: string[]): boolean {
+    const ids = new Set(right);
+    return left.length === right.length && left.every((id) => ids.has(id));
+}
 
 /**
  * Replaces the direct agent grants of one person in a single transaction. Administrator, requester
@@ -85,7 +89,7 @@ export async function replaceStaffGrants(userId: string, { grants, expected, cat
         if (!user) throw new StaffAccessError('User not found', 404);
         if (!isAgentRole(user.role)) throw new StaffAccessError('Only agents and administrators can be given tickets to handle');
         const previous = await directGrants(tx, userId);
-        if (!same(previous.departmentIds, expected.departmentIds) || !same(previous.categoryIds, expected.categoryIds)) {
+        if (!sameIds(previous.departmentIds, expected.departmentIds) || !sameIds(previous.categoryIds, expected.categoryIds)) {
             throw new StaffAccessError('Someone else changed this access. Review it again before saving.', 409);
         }
         const added = {

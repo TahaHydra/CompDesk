@@ -14,7 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { createCategorySchema, updateCategorySchema } from '@/lib/validations';
 import { replaceCategorySuggestions, SuggestedArticleError } from '@/lib/help-suggestions';
 import logger from '@/lib/logger';
-import { lockCategory } from '@/lib/tickets/category-routing';
+import { lockCategories } from '@/lib/tickets/category-routing';
 
 class CategoryMoveError extends Error {}
 
@@ -154,7 +154,7 @@ export async function PATCH(req: NextRequest) {
         const category = await prisma.$transaction(async (tx) => {
             if (changes.queueId && changes.queueId !== existing.queueId) {
                 // Tickets may have been filed here since the check above.
-                await lockCategory(tx, id);
+                await lockCategories(tx, [id]);
                 const uses = await tx.category.findUniqueOrThrow({ where: { id }, select: { _count: { select: { tickets: true, members: true, groups: true } } } });
                 if (uses._count.tickets > 0) throw new CategoryMoveError('A category with historical tickets cannot be moved to another department');
                 // Its agents would silently start working in the other department.

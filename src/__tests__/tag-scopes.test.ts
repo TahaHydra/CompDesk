@@ -19,6 +19,7 @@ const mockPrisma = {
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('@/lib/tickets/current-access', () => ({ holdAccounts: async (_tx: unknown, ids: string[]) => { const { user } = await mockAuth(); return new Map(ids.map((id) => [id, user.role])); } }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.mock('@/lib/permissions', () => ({

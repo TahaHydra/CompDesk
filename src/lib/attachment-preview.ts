@@ -3,6 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { privateAttachmentLocation } from '@/lib/attachment-storage';
 import { PREVIEW_IMAGE_FORMATS } from '@/lib/attachment-preview-kind';
+import logger from '@/lib/logger';
 
 // Previews are derived from the private original, which is never modified. Images are decoded,
 // resized and re-encoded as WebP without metadata, so what reaches the browser is a fresh image
@@ -110,13 +111,23 @@ export async function cachedImagePreview(attachment: PreviewSource, size: ImageP
         let preview: Buffer;
         try { preview = await renderImagePreview(await readFile(attachment.filePath), size, attachment.detectedMimetype); }
         catch (error) { rememberFailure(key); throw error; }
-        await mkdir(path.dirname(cached), { recursive: true, mode: 0o700 });
-        // Written under a temporary name first, so a concurrent reader never sees half a file.
-        const temporary = `${cached}.${process.pid}.${Date.now()}.tmp`;
-        await writeFile(temporary, preview, { mode: 0o600 });
-        await rename(temporary, cached).catch(() => rm(temporary, { force: true }));
+        await storePreview(cached, preview);
         return preview;
     });
+}
+
+/** A preview that cannot be kept, on a full disk for example, is still shown; it is only made again next time. */
+async function storePreview(cached: string, preview: Buffer): Promise<void> {
+    // Written under a temporary name first, so a concurrent reader never sees half a file.
+    const temporary = `${cached}.${process.pid}.${Date.now()}.tmp`;
+    try {
+        await mkdir(path.dirname(cached), { recursive: true, mode: 0o700 });
+        await writeFile(temporary, preview, { mode: 0o600 });
+        await rename(temporary, cached);
+    } catch (error) {
+        logger.warn('An attachment preview could not be kept', { error: error instanceof Error ? error.message : 'Unknown error' });
+        await rm(temporary, { force: true }).catch(() => undefined);
+    }
 }
 
 /** Removes the cached previews of an attachment that was removed. */

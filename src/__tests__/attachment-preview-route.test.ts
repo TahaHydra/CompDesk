@@ -13,7 +13,8 @@ const mockCanAccess = jest.fn();
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: { attachment: { findUnique: mockFindAttachment } } }));
 jest.mock('@/lib/permissions', () => ({ canAccessTicket: (...args: unknown[]) => mockCanAccess(...args) }));
-jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
+const mockWarn = jest.fn();
+jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn(), warn: (...args: unknown[]) => mockWarn(...args) } }));
 const mockRateLimit = jest.fn();
 jest.mock('@/lib/database-rate-limit', () => ({ consumeDatabaseRateLimit: (...args: unknown[]) => mockRateLimit(...args) }));
 
@@ -67,7 +68,7 @@ describe('attachment preview endpoint', () => {
         expect(mockRateLimit).not.toHaveBeenCalled();
 
         await rm(path.join(storage, TICKET, '.previews'), { recursive: true, force: true });
-        mockFindAttachment.mockResolvedValueOnce(attachment()).mockResolvedValueOnce({ deletedAt: new Date() });
+        mockFindAttachment.mockResolvedValueOnce(attachment()).mockResolvedValueOnce(attachment({ deletedAt: new Date() }));
         expect((await preview()).status).toBe(410);
         await expect(access(path.join(storage, TICKET, '.previews', `${IMAGE}-thumb.webp`))).rejects.toThrow();
     });
@@ -92,6 +93,30 @@ describe('attachment preview endpoint', () => {
         expect((await preview()).status).toBe(423);
         mockFindAttachment.mockResolvedValue(null);
         expect((await preview()).status).toBe(404);
+    });
+
+    it.each([
+        ['image/png', 'image.png', { deletedAt: new Date() }, true, 410],
+        ['image/png', 'image.png', { scanStatus: 'INFECTED' }, true, 423],
+        ['image/png', 'image.png', {}, false, 403],
+        ['text/plain', 'notes.txt', { deletedAt: new Date() }, true, 410],
+        ['text/csv', 'notes.txt', { scanStatus: 'INFECTED' }, true, 423],
+        ['text/csv', 'notes.txt', {}, false, 403],
+    ])('does not send a %s preview of %s once it changed to %j (access: %s)', async (detectedMimetype, file, change, allowed, status) => {
+        const before = attachment({ detectedMimetype, path: `private/${TICKET}/${file}` });
+        mockFindAttachment.mockResolvedValueOnce(before).mockResolvedValueOnce({ ...before, ...change });
+        mockCanAccess.mockResolvedValueOnce(true).mockResolvedValueOnce(allowed);
+        expect((await preview()).status).toBe(status);
+    });
+
+    it('still shows a preview that cannot be kept, and says so in the log', async () => {
+        const previews = path.join(storage, TICKET, '.previews');
+        await rm(previews, { recursive: true, force: true });
+        await writeFile(previews, 'a file where the folder should be');
+        try {
+            expect((await preview()).status).toBe(200);
+            expect(mockWarn).toHaveBeenCalledTimes(1);
+        } finally { await rm(previews, { force: true }); }
     });
 
     it('returns text as data and refuses types it does not preview', async () => {

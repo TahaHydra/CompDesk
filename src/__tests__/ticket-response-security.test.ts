@@ -14,6 +14,7 @@ const mockPrisma = {
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('@/lib/tickets/current-access', () => ({ holdAccounts: async (_tx: unknown, ids: string[]) => { const { user } = await mockAuth(); return new Map(ids.map((id) => [id, user.role])); } }));
 jest.mock('@/lib/permissions', () => ({
     ...jest.requireActual('@/lib/permissions'),
     canRequestAt: mockCanAccessQueue, canHandleTicketsAt: mockCanAccessQueue, canAccessTicket: mockCanAccessTicket,

@@ -157,8 +157,8 @@ export function navigableCategoryWhere(scope: StaffScope, queueId: string): Pris
     return { queueId, id: { in: scope.categories.map(({ id }) => id) } };
 }
 
-export async function getAdministeredQueueIds(userId: string): Promise<string[]> {
-    return queueIds(administeredQueueWhere(userId), prisma);
+export async function getAdministeredQueueIds(userId: string, db: Db = prisma): Promise<string[]> {
+    return queueIds(administeredQueueWhere(userId), db);
 }
 
 export async function canAdministerQueue(userId: string, role: Role, queueId: string): Promise<boolean> {
@@ -192,18 +192,19 @@ export function requestableQueueWhere(userId: string): Prisma.QueueWhereInput {
  * Whether this person may open a ticket at this location, and so read its form and suggestions.
  * Requesters are authorized for whole departments; staff only where they can also handle the ticket.
  */
-export async function canRequestAt(userId: string, role: Role, location: TicketLocation): Promise<boolean> {
-    if (role !== 'USER') return canHandleTicketsAt(userId, role, location);
-    return Boolean(await prisma.queue.findFirst({ where: { AND: [{ id: location.queueId }, requestableQueueWhere(userId)] }, select: { id: true } }));
+export async function canRequestAt(userId: string, role: Role, location: TicketLocation, db: Db = prisma): Promise<boolean> {
+    if (role !== 'USER') return canHandleTicketsAt(userId, role, location, db);
+    return Boolean(await db.queue.findFirst({ where: { AND: [{ id: location.queueId }, requestableQueueWhere(userId)] }, select: { id: true } }));
 }
 
 export async function canAccessTicket(
     userId: string,
     role: Role,
-    ticket: { requesterId: string } & TicketLocation
+    ticket: { requesterId: string } & TicketLocation,
+    db?: Db
 ): Promise<boolean> {
     if (role === 'USER') return ticket.requesterId === userId;
-    return canHandleTicketsAt(userId, role, ticket);
+    return canHandleTicketsAt(userId, role, ticket, db);
 }
 
 const STAFF_ROLES: Role[] = ['AGENT', 'ADMIN', 'SUPER_ADMIN'];

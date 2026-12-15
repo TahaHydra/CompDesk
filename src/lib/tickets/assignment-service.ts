@@ -4,6 +4,7 @@ import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { canAccessTicket, canHandleTicketsAt, isAgentRole, type TicketLocation } from '@/lib/permissions';
+import { holdAccounts } from '@/lib/tickets/current-access';
 import { getStatusMode } from '@/lib/ticket-statuses-server';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
 
@@ -50,6 +51,16 @@ async function validateCandidate(userId: string, location: TicketLocation) {
         throw new AssignmentServiceError('The assignee does not have access to the ticket department or category', 400);
     }
     return candidate;
+}
+
+/** Both checks again, in the transaction that saves the assignment: nobody is given a ticket they just lost access to. */
+export async function assertCanAssign(tx: Prisma.TransactionClient, actorId: string, addedUserIds: string[], location: TicketLocation) {
+    const roles = await holdAccounts(tx, [...new Set([actorId, ...addedUserIds])]);
+    const handles = async (id: string) => roles.has(id) && canHandleTicketsAt(id, roles.get(id)!, location, tx);
+    if (!(await handles(actorId))) throw new AssignmentServiceError('Forbidden', 403);
+    for (const id of addedUserIds) {
+        if (!(await handles(id))) throw new AssignmentServiceError('The assignee does not have access to the ticket department or category', 400);
+    }
 }
 
 async function assignmentIds(ticketId: string): Promise<string[]> {
@@ -134,6 +145,7 @@ export async function addAssignee(
     const assignedAt = new Date();
     const starts = await startsWork(ticket, [userId]);
     const assignment = await prisma.$transaction(async (tx) => {
+        await assertCanAssign(tx, actor.id, [userId], ticket);
         await claimMutationVersion(tx, ticketId, expectedVersion, ticket.firstAssignedAt ? undefined : assignedAt, starts);
         const created = await tx.ticketAssignee.create({ data: { ticketId, userId, assignedById: actor.id, source }, include: assignmentInclude });
         const resultingAssignmentIds = [...previousAssignmentIds, userId];
@@ -218,6 +230,7 @@ export async function replaceAssignmentSet(
 
     const starts = await startsWork(ticket, requestedAddedIds);
     const changed = await prisma.$transaction(async (tx) => {
+        await assertCanAssign(tx, actor.id, requestedAddedIds, ticket);
         await claimMutationVersion(tx, ticketId, expectedVersion, requestedAddedIds.length > 0 && !ticket.firstAssignedAt ? new Date() : undefined, starts);
         if (removedIds.length > 0) await tx.ticketAssignee.deleteMany({ where: { ticketId, userId: { in: removedIds } } });
         const created = requestedAddedIds.length > 0
