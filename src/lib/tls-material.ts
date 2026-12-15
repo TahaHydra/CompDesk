@@ -29,6 +29,15 @@ export function parseCertificatesToSave(value: string, label = 'Certificate'): c
     return parseCertificates(value, label);
 }
 
+/**
+ * The certificates of a saved value, for display. Values saved by earlier versions may also hold a
+ * private key: the application still reads those, but the key must never reach a browser. Only
+ * complete blocks of base64 count, so a key behind a truncated certificate is left out too.
+ */
+export function certificatesForDisplay(value: string | undefined): string {
+    return (normalizePem(value ?? '').match(/-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----/g) ?? []).join('\n');
+}
+
 export function parseCertificates(value: string, label = 'Certificate'): crypto.X509Certificate[] {
     const blocks = boundedPem(value, label).match(CERTIFICATE_BLOCK) ?? [];
     if (blocks.length === 0) throw new TlsMaterialError(`${label} must contain at least one PEM "BEGIN CERTIFICATE" block.`);

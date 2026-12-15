@@ -3,7 +3,7 @@ import { canEditManagedEnvironment, MANAGED_ENV_NAMES, OIDC_SETTING_FIELDS, read
 import { isOidcRuntimeConfigured, readOidcConfig, type OidcRuntimeConfig, type OidcSlot } from '@/lib/oidc-provider';
 import { encryptSettingSecret } from '@/lib/settings-secret';
 import { normalizeSettingValue, SettingsValidationError } from '@/lib/settings-validation';
-import { describeCertificate, normalizePem, parseCertificates, parseCertificatesToSave, parsePrivateKey } from '@/lib/tls-material';
+import { certificatesForDisplay, describeCertificate, normalizePem, parseCertificates, parseCertificatesToSave, parsePrivateKey } from '@/lib/tls-material';
 
 /**
  * SSO credential settings live in the managed runtime environment file (they configure Auth.js at
@@ -156,7 +156,7 @@ export async function ssoSettingsSummary(legacy: Record<string, string>): Promis
         azure_ad_client_secret: '',
         azure_ad_client_secret_configured: flag(managedValue(managedEnv, 'azure_ad_client_secret')),
         azure_ad_client_auth_method: managedValue(managedEnv, 'azure_ad_client_auth_method') === 'certificate' ? 'certificate' : 'client_secret',
-        azure_ad_client_certificate: managedValue(managedEnv, 'azure_ad_client_certificate'),
+        azure_ad_client_certificate: certificatesForDisplay(managedValue(managedEnv, 'azure_ad_client_certificate')),
         azure_ad_client_certificate_summary: managedValue(managedEnv, 'azure_ad_client_certificate') ? certificateSummary(managedValue(managedEnv, 'azure_ad_client_certificate')) : process.env.AZURE_AD_CLIENT_CERTIFICATE_FILE ? 'Provided by AZURE_AD_CLIENT_CERTIFICATE_FILE' : '',
         azure_ad_client_private_key: '',
         azure_ad_client_private_key_configured: flag(managedValue(managedEnv, 'azure_ad_client_private_key') || process.env.AZURE_AD_CLIENT_PRIVATE_KEY_FILE),
@@ -175,9 +175,9 @@ export async function ssoSettingsSummary(legacy: Record<string, string>): Promis
             [`${prefix}_client_secret_configured`]: flag(value('client_secret')),
             [`${prefix}_client_private_key`]: '',
             [`${prefix}_client_private_key_configured`]: flag(value('client_private_key') || process.env[`${slot}_CLIENT_PRIVATE_KEY_FILE`]),
-            [`${prefix}_client_certificate`]: value('client_certificate'),
+            [`${prefix}_client_certificate`]: certificatesForDisplay(value('client_certificate')),
             [`${prefix}_client_certificate_summary`]: certificateSummary(value('client_certificate')),
-            [`${prefix}_ca_certificate`]: value('ca_certificate'),
+            [`${prefix}_ca_certificate`]: certificatesForDisplay(value('ca_certificate')),
             [`${prefix}_ca_certificate_summary`]: value('ca_certificate') ? certificateSummary(value('ca_certificate')) : process.env[`${slot}_CA_FILE`] ? `Provided by ${slot}_CA_FILE` : '',
             [`${prefix}_runtime_configured`]: flag(isOidcRuntimeConfigured(slot)),
             [`${prefix}_restart_required`]: flag(restartPending(managedEnv, oidcKeys(prefix))),

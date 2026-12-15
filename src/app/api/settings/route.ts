@@ -16,7 +16,7 @@ import { normalizeSettingValue, SettingsValidationError, validateSmtpSecurityCom
 import { decryptSettingSecret, encryptSettingSecret, getEnvironmentSmtpPassword, hasIgnoredEnvironmentSmtpPlaceholder, hasSettingsEncryptionKey, isEncryptedSettingSecret, SettingsSecretError } from '@/lib/settings-secret';
 import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, normalizeEntraSetting, normalizeOidcSetting, OIDC_KEYS, prefixOf, ssoSettingsSummary, type SettingValue } from '@/lib/sso-settings';
 import { defaultSsoButtonText, isDefaultSsoButtonText, parseSsoProvider, SSO_OIDC_SLOT_KEY } from '@/lib/sso-presets';
-import { assertKeyMatchesCertificate, normalizePem, parseCertificates, parseCertificatesToSave, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
+import { assertKeyMatchesCertificate, certificatesForDisplay, normalizePem, parseCertificates, parseCertificatesToSave, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
 import { AuthenticationPolicyError } from '../../../../scripts/auth-policy.mjs';
 import { lockOrganizations, ORGANIZATIONS_IN_USE, OrganizationError, organizationsInUse } from '@/lib/organizations';
 import { MicrosoftCredentialError } from '../../../../scripts/microsoft-credential.mjs';
@@ -60,9 +60,9 @@ function mergeSettingSources(dbSettings: Record<string, string>, ssoSummary: Rec
         smtp_password_migration_required: dbSettings.smtp_password && !isEncryptedSettingSecret(dbSettings.smtp_password) ? 'true' : 'false',
         smtp_encryption_key_configured: hasSettingsEncryptionKey() ? 'true' : 'false',
         smtp_require_tls: dbSettings.smtp_require_tls ?? process.env.SMTP_REQUIRE_TLS ?? ((dbSettings.smtp_secure ?? process.env.SMTP_SECURE) === 'true' ? 'false' : 'true'),
-        smtp_ca_certificate: dbSettings.smtp_ca_certificate || '',
+        smtp_ca_certificate: certificatesForDisplay(dbSettings.smtp_ca_certificate),
         smtp_ca_summary: dbSettings.smtp_ca_certificate ? certificateSummary(dbSettings.smtp_ca_certificate) : process.env.SMTP_CA_FILE ? 'Provided by SMTP_CA_FILE' : '',
-        smtp_client_certificate: dbSettings.smtp_client_certificate || '',
+        smtp_client_certificate: certificatesForDisplay(dbSettings.smtp_client_certificate),
         smtp_client_certificate_summary: dbSettings.smtp_client_certificate ? certificateSummary(dbSettings.smtp_client_certificate) : process.env.SMTP_CLIENT_CERT_FILE ? 'Provided by SMTP_CLIENT_CERT_FILE' : '',
         smtp_client_key: '',
         smtp_client_key_configured: dbSettings.smtp_client_key ? 'true' : 'false',
