@@ -37,10 +37,25 @@ const tables = {
     knowbaseitemtranslations: 'knowbaseitems_id language name answer',
     knowbaseitemcategories: 'name completename',
     knowbaseitems_knowbaseitemcategories: 'knowbaseitems_id knowbaseitemcategories_id',
+    // Plugin tables. A sign-in provider's client secret is never read.
+    plugin_singlesignon_providers: 'type url_resource_owner_details is_deleted',
+    plugin_singlesignon_providers_users: 'plugin_singlesignon_providers_id users_id remote_id',
+    plugin_fields_containers: 'name label itemtypes is_active',
+    plugin_fields_fields: 'name label type plugin_fields_containers_id mandatory is_active',
 } as const;
 
-export type SourceTable = keyof typeof tables;
+// `plugin_fields_values` is not a GLPI table. It holds one row per ticket and imported field, read from the plugin's value tables.
+export type SourceTable = keyof typeof tables | 'plugin_fields_values';
 export type SourceData = Map<SourceTable, SourceRow[]>;
+export type SourceSchema = ReadonlyMap<string, ReadonlySet<string>>;
+export type FieldTable = { table: string; columns: { name: string; fieldId: number }[] };
+// Plugin tables are read only with their option and must then be complete.
+const pluginFlags = { entraObjectIds: '--entra-object-ids', ticketFields: '--ticket-fields' } as const;
+type PluginOption = keyof typeof pluginFlags;
+const plugins: Partial<Record<SourceTable, PluginOption>> = {
+    plugin_singlesignon_providers: 'entraObjectIds', plugin_singlesignon_providers_users: 'entraObjectIds',
+    plugin_fields_containers: 'ticketFields', plugin_fields_fields: 'ticketFields',
+};
 const required = new Set<SourceTable>(['users', 'useremails', 'entities', 'itilcategories', 'tickets', 'tickets_users',
     'itilfollowups', 'tickettasks', 'itilsolutions', 'logs', 'documents', 'documents_items']);
 const ticketsOnly = new Set<SourceTable>(['itilfollowups', 'itilsolutions', 'logs', 'itils_projects',
@@ -50,6 +65,7 @@ const progressLabels: Partial<Record<SourceTable, string>> = {
     users: 'users', entities: 'entities', groups: 'groups', tickets: 'tickets', itilfollowups: 'ticket follow-ups',
     tickettasks: 'ticket tasks', itilsolutions: 'ticket solutions', logs: 'ticket change history',
     documents_items: 'attachment links', knowbaseitems: 'knowledge base articles',
+    plugin_singlesignon_providers_users: 'sign-in links', plugin_fields_fields: 'custom fields',
 };
 const quote = (identifier: string) => '`' + identifier + '`';
 const pageSize = 1000;
@@ -87,15 +103,37 @@ export function validTimeZone(zone: string) {
 }
 
 const references = new Set<SourceTable>(['users', 'useremails', 'usertitles', 'entities', 'itilcategories', 'groups',
-    'groups_users', 'knowbaseitems', 'knowbaseitemtranslations', 'knowbaseitemcategories', 'knowbaseitems_knowbaseitemcategories']);
+    'groups_users', 'knowbaseitems', 'knowbaseitemtranslations', 'knowbaseitemcategories', 'knowbaseitems_knowbaseitemcategories',
+    ...Object.keys(plugins) as SourceTable[]]);
 const attachmentParents = [
     ['Ticket', 'tickets'], ['ITILFollowup', 'itilfollowups'], ['TicketTask', 'tickettasks'],
     ['ITILSolution', 'itilsolutions'], ['TicketValidation', 'ticketvalidations'],
 ] as const;
 
+// The Fields plugin names its value tables and columns after GLPI data. A name becomes an SQL
+// identifier only when it is plain and present in the schema.
+export function fieldSource({ table, columns }: FieldTable, schema: SourceSchema) {
+    const names = ['id', 'items_id', 'itemtype', ...columns.map(column => column.name)];
+    if (![table, ...names].every(name => /^[a-z0-9_]+$/.test(name)) || !names.every(name => schema.get(table)?.has(name))) {
+        throw new Error('A GLPI custom field table or column is not a plain name found in this database.');
+    }
+    return quote(table);
+}
+
+// Value rows whose ticket is gone from GLPI cannot be imported. The preview counts them per table.
+async function unmatchedFieldRows(connection: Connection, fields: FieldTable[], schema: SourceSchema) {
+    const counts: Record<string, number> = {};
+    for (const field of fields) {
+        const [row] = await select(connection, 'SELECT COUNT(*) AS total FROM ' + fieldSource(field, schema)
+            + " AS stored LEFT JOIN glpi_tickets AS ticket ON ticket.id = stored.items_id WHERE stored.itemtype = 'Ticket' AND ticket.id IS NULL");
+        counts[field.table] = Number(row.total);
+    }
+    return counts;
+}
+
 // Re-read the same consistent snapshot after confirmation. Only one ticket page and its history live in memory.
 async function* ticketPages(connection: Connection, queries: Map<SourceTable, string>,
-    adjust: (label: SourceTable, rows: SourceRow[]) => SourceRow[]) {
+    adjust: (label: SourceTable, rows: SourceRow[]) => SourceRow[], fields: FieldTable[], schema: SourceSchema) {
     let after = -1;
     for (;;) {
         const tickets = adjust('tickets', await select(connection, queries.get('tickets') + ' WHERE id > ? ORDER BY id LIMIT 100', [after]));
@@ -110,6 +148,15 @@ async function* ticketPages(connection: Connection, queries: Map<SourceTable, st
                 : ticketsOnly.has(label) ? "itemtype = 'Ticket' AND items_id BETWEEN ? AND ?" : 'tickets_id BETWEEN ? AND ?';
             page.set(label, adjust(label, await select(connection, query + ' WHERE ' + condition + ' ORDER BY id', both ? [...range, ...range] : range)));
         }
+        const values: SourceRow[] = [];
+        for (const field of fields) {
+            const stored = await select(connection, 'SELECT id, items_id, ' + field.columns.map(column => quote(column.name)).join(', ')
+                + ' FROM ' + fieldSource(field, schema) + " WHERE itemtype = 'Ticket' AND items_id BETWEEN ? AND ? ORDER BY id", range);
+            for (const row of stored) for (const { name, fieldId } of field.columns) {
+                values.push({ id: row.id, items_id: row.items_id, plugin_fields_fields_id: fieldId, value: row[name] });
+            }
+        }
+        if (fields.length) page.set('plugin_fields_values', values);
 
         const links: SourceRow[] = [];
         async function byIds(table: 'documents_items' | 'documents', filter: string, ids: number[]) {
@@ -137,7 +184,7 @@ async function* ticketPages(connection: Connection, queries: Map<SourceTable, st
 }
 
 export async function readGlpi(options: ConnectionOptions, progress: (message: string) => void, sourceTimezone?: string,
-    hierarchy?: { enabled: boolean; binding?: string }) {
+    hierarchy?: { enabled: boolean; binding?: string }, withPlugins: Partial<Record<PluginOption, boolean>> = {}) {
     const connection = await createConnection({ ...options, multipleStatements: false, timezone: 'Z',
         charset: 'utf8mb4', connectTimeout: 10_000 });
     try {
@@ -184,9 +231,12 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
         const warnings: string[] = [];
         if (!identity) warnings.push('GLPI has no installation identifier. Retries must use the exact same database snapshot.');
         for (const [label, projection] of Object.entries(tables) as [SourceTable, string][]) {
+            const plugin = plugins[label];
+            if (plugin && !withPlugins[plugin]) continue;
             const table = `glpi_${label}`;
             const actual = available.get(table);
             if (!actual?.has('id')) {
+                if (plugin) throw new Error(`${pluginFlags[plugin]} requires ${table}. Check that the plugin is installed in this GLPI snapshot and the SELECT grants.`);
                 if (required.has(label)) throw new Error(`Required table ${table} is unavailable. Check the GLPI schema and SELECT grants.`);
                 warnings.push(`Optional table ${table} is unavailable.`);
                 continue;
@@ -203,7 +253,7 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
                 warnings.push('Skipped ticket links with an incomplete schema.');
                 continue;
             }
-            if (missing.some(column => requiredForPrivacy.includes(column))) {
+            if (missing.length && (plugin || missing.some(column => requiredForPrivacy.includes(column)))) {
                 throw new Error(`Cannot safely map ${table}. Missing ${missing.join(', ')}.`);
             }
             if (missing.length) warnings.push(`${table} lacks ${missing.join(', ')}. Missing values use the documented defaults.`);
@@ -214,14 +264,16 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
             queries.set(label, query);
             // Older installations without a UUID used a full ordered hash. Stream it in its original order.
             if (identity && !references.has(label)) continue;
-            if (!identity) fingerprint.update(label + '\n');
+            // Plugin tables stay out of that hash, so a label keeps its binding with or without their options.
+            const hashed = !identity && !plugin;
+            if (hashed) fingerprint.update(label + '\n');
             const filter = ticketsOnly.has(label) ? "AND itemtype = 'Ticket'"
                 : label === 'documents_items' ? `AND itemtype IN (${documentTypes})` : '';
             const rows: SourceRow[] = [];
             let after = -1;
             for (;;) {
                 const batch = await select(connection, query + ' WHERE id > ? ' + filter + ' ORDER BY id LIMIT ' + pageSize, [after]);
-                if (!identity) for (const row of batch) {
+                if (hashed) for (const row of batch) {
                     const serialized = readParents && !bindParents ? JSON.stringify(row, selected.slice(0, -1)) : JSON.stringify(row);
                     fingerprint.update(serialized + '\n');
                 }
@@ -234,7 +286,8 @@ export async function readGlpi(options: ConnectionOptions, progress: (message: s
         }
         const localTimeColumns = [...localColumns].flatMap(([label, fields]) => fields.map(field => `glpi_${label}.${field}`));
         return { version, data, warnings, fingerprint: (bindParents ? 'hierarchy:' : '') + fingerprint.digest('hex'), localTimeColumns,
-            pages: () => ticketPages(connection, queries, adjust), close: () => connection.end() };
+            schema: available, unmatchedFieldRows: (fields: FieldTable[]) => unmatchedFieldRows(connection, fields, available),
+            pages: (fields: FieldTable[] = []) => ticketPages(connection, queries, adjust, fields, available), close: () => connection.end() };
     } catch (error) {
         await connection.end();
         throw error;

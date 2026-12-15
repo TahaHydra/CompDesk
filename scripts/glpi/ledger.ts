@@ -1,16 +1,16 @@
 import { migrationId, type Migration, type MigrationTicket } from './mapping';
 
 // Each label records what it created, so a rerun can tell a record deleted in CompDesk from a new one.
-export const referenceKinds = ['user', 'group', 'department', 'category', 'help-collection', 'help-article'] as const;
+export const referenceKinds = ['user', 'group', 'department', 'category', 'help-collection', 'help-article', 'ticket-form'] as const;
 export type ReferenceKind = typeof referenceKinds[number];
 export type LedgerKind = ReferenceKind | 'ticket';
 export const ledgerTables: Record<LedgerKind, string> = {
     user: 'users', group: 'groups', department: 'queues', category: 'categories',
-    'help-collection': 'help_collections', 'help-article': 'help_articles', ticket: 'tickets',
+    'help-collection': 'help_collections', 'help-article': 'help_articles', 'ticket-form': 'ticket_form_templates', ticket: 'tickets',
 };
 export const reportNames: Record<LedgerKind, string> = {
     user: 'users', group: 'groups', department: 'departments', category: 'categories',
-    'help-collection': 'helpCollections', 'help-article': 'knowledgeArticles', ticket: 'tickets',
+    'help-collection': 'helpCollections', 'help-article': 'knowledgeArticles', 'ticket-form': 'ticketForms', ticket: 'tickets',
 };
 export type DeletedReferences = Record<ReferenceKind, ReadonlySet<string>>;
 
@@ -19,6 +19,7 @@ export function referenceIds(plan: Migration): Record<ReferenceKind, string[]> {
         user: plan.users.map(user => user.id!), group: plan.groups.map(group => group.id),
         department: plan.queues.map(queue => queue.id!), category: plan.categories.map(category => category.id!),
         'help-collection': plan.collections.map(collection => collection.id!), 'help-article': plan.articles.map(article => article.id),
+        'ticket-form': plan.ticketForm ? [plan.ticketForm.id] : [],
     };
 }
 
@@ -28,6 +29,7 @@ export function deletedIds(ids: string[], recorded: ReadonlySet<string>, existin
 
 export const noDeletions = (): Record<ReferenceKind, Set<string>> => ({
     user: new Set(), group: new Set(), department: new Set(), category: new Set(), 'help-collection': new Set(), 'help-article': new Set(),
+    'ticket-form': new Set(),
 });
 
 // Tickets need the history account as a fallback author, so a missing one is always recreated.

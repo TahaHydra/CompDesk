@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deletedIds, deletedUsers, noDeletions, referenceIds, referencesToWrite, skippedReferences, ticketToWrite } from './ledger';
-import { buildMigration, migrationId } from './mapping';
-import { wallClockToUtc } from './source';
+import { buildMigration, migrationId, planTicketFields } from './mapping';
+import { fieldSource, wallClockToUtc } from './source';
 import type { SourceRow, SourceTable } from './source';
 
 const created = new Date('2024-06-07T10:00:00Z');
@@ -87,6 +87,33 @@ test('the history account and records missing from the ledger are never treated 
     const { deleted } = rerun([id('user', 'history')]);
     assert.equal(deleted.user.size, 0);
     assert.deepEqual([...deletedIds(['a', 'b'], new Set(['a']), new Set())], ['a']);
+});
+
+test('the imported ticket form is recorded like other records and stays deleted unless restored', () => {
+    const data = fixture();
+    data.set('plugin_fields_containers', [{ id: 2, name: 'office', itemtypes: '["Ticket"]', is_active: 1 }]);
+    data.set('plugin_fields_fields', [{ id: 2, name: 'roomfield', label: 'Room', type: 'text', plugin_fields_containers_id: 2, is_active: 1 }]);
+    const schema = new Map([['glpi_plugin_fields_ticketoffices', new Set(['id', 'items_id', 'itemtype', 'roomfield'])]]);
+    const plan = buildMigration(data, 'office', new Map(), { ticketFields: planTicketFields(data, 'office', schema) });
+    const ids = referenceIds(plan)['ticket-form'];
+    assert.deepEqual(ids, [id('ticket-form', 'fields')]);
+    assert.deepEqual(referenceIds(buildMigration(fixture(), 'office', new Map()))['ticket-form'], []);
+    const deleted = { ...noDeletions(), 'ticket-form': deletedIds(ids, new Set(ids), new Set()) };
+    assert.ok(skippedReferences(deleted, false)['ticket-form'].has(ids[0]));
+    assert.equal(skippedReferences(deleted, true)['ticket-form'].size, 0);
+    // A form that still exists, or one no earlier run recorded, is not a deletion.
+    assert.equal(deletedIds(ids, new Set(ids), new Set(ids)).size, 0);
+    assert.equal(deletedIds(ids, new Set(), new Set()).size, 0);
+});
+
+test('only plain custom field names found in the schema become SQL identifiers', () => {
+    const schema = new Map([['glpi_plugin_fields_ticketoffices', new Set(['id', 'items_id', 'itemtype', 'roomfield', 'Room`field'])]]);
+    const source = (table: string, name: string) => fieldSource({ table, columns: [{ name, fieldId: 2 }] }, schema);
+    assert.equal(source('glpi_plugin_fields_ticketoffices', 'roomfield'), '`glpi_plugin_fields_ticketoffices`');
+    assert.throws(() => source('glpi_plugin_fields_ticketoffices', 'Room`field'), /plain name/);
+    assert.throws(() => source('glpi_plugin_fields_ticketoffices', 'floorfield'), /plain name/);
+    assert.throws(() => source('glpi_plugin_fields_ticketlabs', 'roomfield'), /plain name/);
+    assert.throws(() => source('glpi_users` --', 'id'), /plain name/);
 });
 
 test('reads GLPI DATETIME values in the source server time zone', () => {
