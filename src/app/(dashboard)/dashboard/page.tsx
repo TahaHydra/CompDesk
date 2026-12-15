@@ -10,6 +10,7 @@ import {
     CheckCircle2,
     Clock,
     Flame,
+    Hourglass,
     Link as LinkIcon,
     Plus,
     Ticket,
@@ -20,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/layout/page-header';
 import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
@@ -39,7 +41,8 @@ interface RecentTicket {
 }
 
 interface DashboardData {
-    stats: { total: number; open: number; pending: number; resolved: number; urgent: number; escalated: number };
+    /** `open` counts new tickets and tickets in progress together. */
+    stats: { total: number; new: number; open: number; pending: number; resolved: number; urgent: number; escalated: number };
     recentTickets: RecentTicket[];
     customLinks: DashboardLink[];
     ticketView: 'my' | 'queue' | 'all';
@@ -48,30 +51,37 @@ interface DashboardData {
 export default function DashboardPage() {
     const branding = useBranding();
     const { t, language } = useLanguage();
+    const { mode } = useStatusMode();
     const { data, isLoading, error, refetch } = useQuery<DashboardData>({
         queryKey: ['dashboard-stats'],
         queryFn: async () => {
             const response = await fetch('/api/dashboard/stats');
             const payload = await response.json();
             if (!response.ok) throw new Error(payload.error || 'Failed to fetch dashboard');
-            if (!payload.stats || !['total', 'open', 'pending', 'resolved', 'urgent', 'escalated'].every((key) => typeof payload.stats[key] === 'number') || !Array.isArray(payload.recentTickets) || !Array.isArray(payload.customLinks)) throw new Error('The server returned an invalid dashboard');
+            if (!payload.stats || !['total', 'new', 'open', 'pending', 'resolved', 'urgent', 'escalated'].every((key) => typeof payload.stats[key] === 'number') || !Array.isArray(payload.recentTickets) || !Array.isArray(payload.customLinks)) throw new Error('The server returned an invalid dashboard');
             return payload;
         },
     });
 
     if (error && !data) return <div role="alert" className="rounded-lg border p-6">{error instanceof Error ? t(error.message) : t('Request failed')}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div>;
 
-    const stats = data?.stats ?? { total: 0, open: 0, pending: 0, resolved: 0, urgent: 0, escalated: 0 };
+    const stats = data?.stats ?? { total: 0, new: 0, open: 0, pending: 0, resolved: 0, urgent: 0, escalated: 0 };
     const recentTickets = data?.recentTickets ?? [];
     const customLinks = data?.customLinks ?? [];
     const ticketView = data?.ticketView ?? 'my';
     const ticketHref = (filters = '') => `/tickets?view=${ticketView}${filters}`;
+    const standard = mode === 'standard';
     const statCards = [
         { label: t('Total Tickets'), value: stats.total, icon: Ticket, className: 'text-primary', href: ticketHref() },
-        { label: t('Open'), value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW,OPEN') },
+        ...(standard ? [
+            { label: t('New tickets'), value: stats.new, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW') },
+            { label: t('In progress'), value: stats.open - stats.new, icon: Hourglass, className: 'text-violet-700 dark:text-violet-300', href: ticketHref('&status=OPEN') },
+        ] : [
+            { label: t('Open'), value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW,OPEN') },
+        ]),
         { label: t('Pending'), value: stats.pending, icon: Clock, className: 'text-amber-700 dark:text-amber-300', href: ticketHref('&status=pending') },
         { label: t('Resolved'), value: stats.resolved, icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-300', href: ticketHref('&status=RESOLVED,CLOSED') },
-        { label: t('Urgent'), value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', href: ticketHref('&priority=URGENT&status=NEW,OPEN,PENDING_USER,PENDING_AGENT') },
+        ...(standard ? [] : [{ label: t('Urgent'), value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', href: ticketHref('&priority=URGENT&status=NEW,OPEN,PENDING_USER,PENDING_AGENT') }]),
     ];
     const dateFormatter = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', { dateStyle: 'short' });
 

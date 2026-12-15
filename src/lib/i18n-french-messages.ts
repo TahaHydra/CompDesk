@@ -1347,6 +1347,8 @@ export const frenchGeneratedMessages: Record<string, string> = {
     'Statuses could not be saved': 'Les statuts n’ont pas pu être enregistrés',
     'Choose one of the available status sets': 'Choisissez l’un des ensembles de statuts proposés',
     'Reopen': 'Rouvrir',
+    'New tickets': 'Nouveaux',
+    'In progress': 'En cours',
     'New or in progress': 'Nouveau ou en cours',
     'New and in progress': 'Nouveaux et en cours',
 };

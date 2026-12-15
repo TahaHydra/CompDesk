@@ -422,6 +422,13 @@ test('an upgraded installation keeps its statuses until a Super Admin switches t
         await staff.getByRole('button', { name: 'Rouvrir' }).click();
         await expect.poll(status).toBe('OPEN');
 
+        // The dashboard counts new tickets and tickets in progress apart; their cards open the matching list.
+        await staff.goto('/dashboard');
+        const [fresh, started] = await Promise.all((['NEW', 'OPEN'] as const).map((value) => prisma.ticket.count({ where: { status: value } })));
+        await expect(staff.getByRole('link', { name: `Nouveaux ${fresh}` })).toHaveAttribute('href', '/tickets?view=all&status=NEW');
+        await expect(staff.getByRole('link', { name: `En cours ${started}` })).toHaveAttribute('href', '/tickets?view=all&status=OPEN');
+        await expect(staff.getByRole('link', { name: /^Urgents? \d/ })).toHaveCount(0);
+
         await staff.goto('/tickets?view=all&status=PENDING_AGENT');
         await expect(staff.getByRole('combobox', { name: /^Statut/ })).toHaveText('En attente');
     } finally {
