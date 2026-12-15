@@ -84,6 +84,12 @@ CompDesk refuses a certificate that has expired, is not valid yet or does not ma
   - Changing the active provider's issuer starts a new identity namespace; the Settings API warns how many links will stop matching.
 - **Refused identities:** a provider that states `email_verified=false`, or an identity without an email claim.
 - **Linking existing accounts:** a user signs in with their password, then uses **Profile → Link my … account**.
+- **First Microsoft sign-in by object ID (Microsoft Entra ID only):** an account that already stores the person's Entra object ID, for example after a [GLPI import](GLPI_MIGRATION.md), is linked on its first Microsoft sign-in without a password.
+  - The `oid` claim of the verified ID token must equal the stored object ID, and the token's `tid` must equal the configured tenant, which must be a tenant ID (GUID). Email, name, and UPN are never compared, and a different email claim does not change the stored address.
+  - The account must be active. A deactivated account is refused and gets no link.
+  - Microsoft Entra ID must be the active provider with SSO enabled. A migration target never links this way.
+  - An account that already has a Microsoft link never gets a second one this way. After a change of tenant or application ID, existing users relink from **Profile** as before.
+  - The link is audited as `auth.account_linked` with `method: entra_object_id`.
 - **Request checks:** sign-in uses PKCE, `state`, and `nonce`.
 - **Lockout protection is enforced everywhere:** Settings, branding, first-run setup, and every sign-in.
   - Local login can be disabled only while SSO is enabled, the selected provider is loaded, and at least one active Super Admin has linked it.

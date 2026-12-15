@@ -11,6 +11,7 @@ import { getEffectiveLoginPolicy, isLoginMethodEnabled, resolveSsoSignInRole, st
 import { createOidcProvider, createProviderFetch, getRuntimeOidcConfig, type OidcSlot } from '@/lib/oidc-provider';
 import { readEntraConfig } from '@/lib/entra-config';
 import { createEntraProvider } from '@/lib/entra-provider';
+import { decideEntraObjectIdLink, entraObjectIdForms, parseEntraGuid } from '@/lib/entra-object-link';
 import logger from '@/lib/logger';
 import { scheduleEntraStartupDiagnostic } from '@/lib/entra-diagnostic';
 import { normalizeEmail } from '@/lib/email-identity';
@@ -202,8 +203,9 @@ export const authConfig: NextAuthConfig = {
                     void auditLog({ action: 'auth.login_failed', entity: 'auth', metadata: { email: normalizedEmail, reason: provider === 'microsoft-entra-id' ? 'microsoft_login_disabled' : 'sso_login_disabled', method: 'sso', provider } });
                     return false;
                 }
+                const accountKey = { provider_providerAccountId: { provider: storedAccountProvider(account.provider), providerAccountId: account.providerAccountId } };
                 const linked = await prisma.account.findUnique({
-                    where: { provider_providerAccountId: { provider: storedAccountProvider(account.provider), providerAccountId: account.providerAccountId } },
+                    where: accountKey,
                     select: { user: { select: { id: true, isActive: true } } },
                 });
                 // A migration target never creates accounts: it verifies an existing link, or links
@@ -218,6 +220,41 @@ export const authConfig: NextAuthConfig = {
                         void auditLog({ action: 'auth.login_failed', entity: 'auth', metadata: { email: normalizedEmail, reason: 'sso_login_disabled', method: 'sso', provider } });
                         return false;
                     }
+                }
+                // A Microsoft identity without a stored binding may belong to a user known by Entra
+                // object ID (for example imported from GLPI). E-mail is never consulted for this.
+                const objectId = linked || provider !== 'microsoft-entra-id' ? null : parseEntraGuid(profile?.oid);
+                const candidates = objectId ? await prisma.user.findMany({
+                    // Exact matches, so the unique index is used: lowercase (Entra and the importer), uppercase,
+                    // and the claim exactly as sent.
+                    where: { entraObjectId: { in: entraObjectIdForms(objectId, profile?.oid) } },
+                    select: { id: true, isActive: true, entraObjectId: true, accounts: { where: { provider }, select: { providerAccountId: true } } },
+                    take: 2,
+                }) : [];
+                const decision = decideEntraObjectIdLink({
+                    provider, role, claims: profile, tenantId: process.env.AZURE_AD_TENANT_ID, providerAccountId: account.providerAccountId,
+                    candidates, sessionUserId: candidates.length ? (await auth())?.user?.id : undefined,
+                });
+                if (decision.action === 'refuse') {
+                    void auditLog({ userId: decision.userId, action: 'auth.login_failed', entity: 'auth', metadata: { email: normalizedEmail, reason: decision.reason, method: 'sso', provider } });
+                    // Where linking from an authenticated session is the remedy, land where Auth.js
+                    // sends its own OAuthAccountNotLinked refusal.
+                    return decision.reason === 'entra_identity_already_linked' || decision.reason === 'entra_object_id_owned_by_another_user' ? '/auth/signin?error=OAuthAccountNotLinked' : false;
+                }
+                if (decision.action === 'link') {
+                    // Auth.js looks the account up again after this callback, so the sign-in completes
+                    // as this user. The tokens are stored as when Auth.js links: the login policy
+                    // reads the id_token to recognise a binding of the running tenant and application.
+                    const { access_token, id_token, refresh_token, expires_at, scope, token_type } = account;
+                    try {
+                        await prisma.account.create({ data: { userId: decision.userId, type: account.type, provider, providerAccountId: account.providerAccountId, access_token, id_token, refresh_token, expires_at, scope, token_type } });
+                        void auditLog({ userId: decision.userId, action: 'auth.account_linked', entity: 'auth', metadata: { provider, method: 'entra_object_id' } });
+                    } catch (error) {
+                        // Two first sign-ins can race: the unique (provider, providerAccountId) index lets one win.
+                        const winner = await prisma.account.findUnique({ where: accountKey, select: { userId: true } });
+                        if (winner?.userId !== decision.userId) throw error;
+                    }
+                    return true;
                 }
                 const existingUser = linked?.user ?? await prisma.user.findUnique({ where: { normalizedEmail }, select: { id: true, isActive: true } });
                 if (existingUser) {

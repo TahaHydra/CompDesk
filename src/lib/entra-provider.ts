@@ -33,7 +33,8 @@ export function createEntraProvider(config: EntraRuntimeConfig) {
             },
         },
         // Signed Microsoft email claims are mutable, not proof of local-account
-        // ownership. Existing accounts link only from an authenticated session.
+        // ownership. Existing accounts link from an authenticated session, or by
+        // their stored Entra object ID on a first sign-in (see entra-object-link.ts).
         allowDangerousEmailAccountLinking: false,
         profile(profile) {
             return {
