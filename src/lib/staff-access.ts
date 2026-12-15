@@ -20,9 +20,12 @@ const grantsSchema = z.object({
 export const staffAccessSchema = z.object({
     grants: grantsSchema,
     expected: grantsSchema,
-    /** Department of each chosen category as the editor showed it. Optional for older clients. */
+    /** Department of each chosen category as the editor showed it. Older clients omit it; otherwise it must be complete. */
     categoryDepartments: z.record(z.guid(), z.guid()).optional(),
-}).strict();
+}).strict().refine(
+    ({ grants, categoryDepartments }) => !categoryDepartments || grants.categoryIds.every((id) => Object.hasOwn(categoryDepartments, id)),
+    { message: 'Name the department of every chosen category', path: ['categoryDepartments'] },
+);
 export type StaffGrants = z.infer<typeof grantsSchema>;
 
 async function directGrants(db: Prisma.TransactionClient, userId: string): Promise<StaffGrants> {
@@ -99,7 +102,7 @@ export async function replaceStaffGrants(userId: string, { grants, expected, cat
             await tx.category.findMany({ where: { id: { in: grants.categoryIds } }, select: { id: true, queueId: true, isActive: true, archivedAt: true, queue: { select: { isActive: true } } } }),
         ];
         // The category moved after the editor was opened: the person would land in another department.
-        if (categoryDepartments && categories.some((category) => category.id in categoryDepartments && categoryDepartments[category.id] !== category.queueId)) {
+        if (categoryDepartments && categories.some((category) => categoryDepartments[category.id] !== category.queueId)) {
             throw new StaffAccessError('A category moved to another department in the meantime. Review the access again before saving.', 409);
         }
         const usable = new Set(categories.filter((category) => category.isActive && !category.archivedAt && category.queue.isActive).map(({ id }) => id));

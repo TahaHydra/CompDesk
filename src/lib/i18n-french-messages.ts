@@ -217,6 +217,7 @@ export const frenchMessages: Record<string, string> = {
     'Choose at least one category.': 'Choisissez au moins une catégorie.',
     'The whole department is already open to this person, so this choice has no effect for now.': 'Cette personne a déjà accès à tout le département ; ce choix n’a donc pas d’effet pour le moment.',
     'Save access': 'Enregistrer l’accès',
+    'Name the department of every chosen category': 'Indiquez le département de chaque catégorie choisie',
     'Close': 'Fermer',
     'Notification': 'Notification',
     'Reset': 'Réinitialiser',

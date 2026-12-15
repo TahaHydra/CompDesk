@@ -55,6 +55,14 @@ export const ORGANIZATIONS_IN_USE = 'Remove every department and administrator f
 const administratorsOf = async (tx: Prisma.TransactionClient, queueId: string) =>
     (await tx.user.findMany({ where: departmentAdministratorsWhere(queueId), select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }));
 
+export async function createOrganization(data: z.infer<typeof createOrganizationSchema>) {
+    return prisma.$transaction(async (tx) => {
+        await lockOrganizations(tx);
+        if (!await getFeatureFlag('feature_organizations_enabled', tx)) throw new OrganizationError(ORGANIZATIONS_DISABLED, 409);
+        return tx.organization.create({ data, select: organizationSelect });
+    });
+}
+
 /**
  * Applies the change, then compares who can open each moved department's tickets before and after.
  * Without the matching review token everything is rolled back and the review is returned, because

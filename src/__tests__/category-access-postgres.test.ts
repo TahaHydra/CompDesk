@@ -30,6 +30,7 @@ import { GET as directory, PATCH as patchUser } from '@/app/api/users/route';
 import { GET as searchUsers } from '@/app/api/users/search/route';
 import { performanceReport } from '@/lib/agent-performance';
 import { canAccessTicket, canAdministerQueue, loadStaffScope, newTicketAudienceWhere, staffAtWhere, ticketScopeSql } from '@/lib/permissions';
+import { lockOrganizations } from '@/lib/organizations';
 import { departmentStatistics, statisticsOverview } from '@/lib/statistics-server';
 import { ensureSystemDefaultTemplate } from '@/lib/ticket-form/service';
 import { buildTicketVisibilityWhere, broadestTicketView } from '@/lib/ticket-search';
@@ -82,6 +83,13 @@ async function newTicket(key: string, [department, filed]: [string, string | nul
     } });
     ticket[key] = created.id;
     return created;
+}
+
+/** Starts a request while another transaction holds its change open, then lets that change commit. */
+async function during<T>(change: (tx: Prisma.TransactionClient) => Promise<unknown>, start: () => Promise<T>) {
+    let pending: Promise<T>;
+    await db.$transaction(async (tx) => { await change(tx); pending = start(); await new Promise((resolve) => setTimeout(resolve, 400)); }, { timeout: 10_000 });
+    return pending!;
 }
 
 suite('tickets follow department, category and organization grants', () => {
@@ -351,7 +359,15 @@ suite('tickets follow department, category and organization grants', () => {
             grants: { ...none, categoryIds: [category.m365] }, expected: before.grants, categoryDepartments: { [category.m365]: queue.hrA },
         } }), params(id));
         expect(stale.status).toBe(409);
+        // Sent at all, the mapping has to name every chosen category.
+        const partial = (categoryDepartments: object) => putStaffAccess(request('/x', { method: 'PUT', body: {
+            grants: { ...none, categoryIds: [category.auth, category.m365] }, expected: before.grants, categoryDepartments,
+        } }), params(id));
+        for (const mapping of [{}, { [category.auth]: queue.itA }]) expect((await partial(mapping)).status).toBe(400);
         expect((await read()).grants).toEqual(before.grants);
+        expect((await partial({ [category.auth]: queue.itA, [category.m365]: queue.itA })).status).toBe(200);
+        expect((await save(before.grants, { ...none, categoryIds: [category.auth, category.m365] })).status).toBe(200);
+        await db.auditLog.deleteMany({ where: { action: 'user.access_changed', entityId: id } });
 
         const held = await newTicket('held', ['itA', 'auth']);
         await db.ticketAssignee.create({ data: { ticketId: held.id, userId: id, assignedById: id } });
@@ -391,14 +407,7 @@ suite('tickets follow department, category and organization grants', () => {
         expect(await (await move(spare.id, queue.hrA)).json()).toEqual({ error: 'Remove the agents of this category before moving it to another department' });
         await db.categoryMember.deleteMany({ where: { categoryId: spare.id } });
 
-        const pause = () => new Promise((resolve) => setTimeout(resolve, 400));
         const misplaced = async () => (await db.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS count FROM tickets t JOIN categories c ON c.id = t.category_id WHERE c.queue_id <> t.queue_id`)[0].count;
-        /** Starts a request while another transaction holds its change open, then lets that change commit. */
-        const during = async <T>(change: (tx: Prisma.TransactionClient) => Promise<unknown>, start: () => Promise<T>) => {
-            let pending: Promise<T>;
-            await db.$transaction(async (tx) => { await change(tx); pending = start(); await pause(); }, { timeout: 10_000 });
-            return pending!;
-        };
         const moveAway = async (tx: Prisma.TransactionClient) => { await lockCategory(tx, spare.id); await tx.category.update({ where: { id: spare.id }, data: { queueId: queue.hrA } }); };
         const file = () => createTicket(request('/api/tickets', { body: { title: 'Race', description: 'Body', priority: 'NORMAL', queueId: queue.itA, categoryId: spare.id } }));
         expect((await during(moveAway, file)).status).toBe(409);
@@ -466,6 +475,17 @@ suite('tickets follow department, category and organization grants', () => {
         } finally {
             await db.appSetting.update({ where: { key: 'feature_organizations_enabled' }, data: { value: 'true' } });
         }
+    });
+
+    it('creates no organization while the feature is being turned off', async () => {
+        as('superAdmin');
+        const feature = { key: 'feature_organizations_enabled' };
+        await db.appSetting.upsert({ where: feature, update: { value: 'true' }, create: { ...feature, value: 'true' } });
+        const create = () => createOrganization(request('/x', { body: { name: 'Too late' } }));
+        const turnOff = async (tx: Prisma.TransactionClient) => { await lockOrganizations(tx); await tx.appSetting.update({ where: feature, data: { value: 'false' } }); };
+        expect((await during(turnOff, create)).status).toBe(409);
+        expect(await db.organization.count({ where: { name: 'Too late' } })).toBe(0);
+        await db.appSetting.update({ where: feature, data: { value: 'true' } });
     });
 
     it('rejects grants the database does not know', async () => {
