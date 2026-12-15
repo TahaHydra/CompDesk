@@ -234,6 +234,8 @@ export default function RichTextEditor({
             Placeholder.configure({ placeholder }),
             Extension.create({
                 name: 'submitShortcut',
+                // Ahead of the built-in line break, which also listens to Ctrl+Enter.
+                priority: 1000,
                 addKeyboardShortcuts: () => ({ 'Mod-Enter': () => { callbacks.current.onSubmit?.(); return true; } }),
             }),
         ],

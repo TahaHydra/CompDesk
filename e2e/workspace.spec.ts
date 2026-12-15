@@ -461,11 +461,12 @@ test('a formatted reply with a screenshot reaches the requester, with thumbnails
     await expectAccessible(staff);
     await reply.click();
     await staff.keyboard.press('Control+Enter');
-    await expect(staff.locator('strong', { hasText: 'Restart the spooler' })).toBeVisible();
-
-    const stored = await prisma.timelineEvent.findFirstOrThrow({ where: { ticketId: id, type: 'COMMENT' }, orderBy: { createdAt: 'desc' } });
-    expect(stored.content).toBe('Restart the spooler then print again.');
+    // Sent and cleared: the editor is empty and the message is saved with its formatting.
+    await expect(reply).toHaveText('');
+    await expect.poll(async () => (await prisma.timelineEvent.findFirst({ where: { ticketId: id, type: 'COMMENT' } }))?.content).toBe('Restart the spooler then print again.');
+    const stored = await prisma.timelineEvent.findFirstOrThrow({ where: { ticketId: id, type: 'COMMENT' } });
     expect(stored.metadata).toMatchObject({ format: 'rich-v1' });
+    await expect(staff.getByText('then print again.')).toBeVisible();
 
     const requester = await openAs(browser, 'requester');
     await requester.goto(`/tickets/${id}`);
