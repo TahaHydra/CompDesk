@@ -1,6 +1,8 @@
 /** French for administration screens, ticket forms and messages returned by the server. The key is the English text. */
 export const frenchMessages: Record<string, string> = {
     // Formatting editor and attachment previews.
+    'Ticket reference': 'Référence du ticket',
+    '2524, TCK-2026-000001 or UUID': '2524, TCK-2026-000001 ou UUID',
     'Arrow keys also work': 'Les flèches du clavier fonctionnent aussi',
     'The message contains markup that cannot be kept. Remove it and try again.': 'Le message contient du balisage qui ne peut pas être conservé. Retirez-le puis réessayez.',
     'Previews are busy. Try again in a moment.': 'Les aperçus sont occupés. Réessayez dans un instant.',

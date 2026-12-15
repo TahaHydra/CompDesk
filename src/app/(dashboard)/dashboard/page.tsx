@@ -20,7 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/layout/page-header';
 import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
-import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
+import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
 import type { DashboardLink } from '@/lib/dashboard-links';
@@ -136,7 +136,7 @@ export default function DashboardPage() {
                                             <td className="hidden px-4 py-3 text-muted-foreground md:table-cell"><PersonName person={ticket.requester} ticketId={ticket.id} /></td>
                                             <td className="hidden px-4 py-3 lg:table-cell"><AssigneeSummary assignees={(ticket.assignments ?? []).map((assignment) => assignment.user)} ticketId={ticket.id} /></td>
                                             <td className="px-4 py-3"><StatusBadge value={ticket.status} /></td>
-                                            <td className="hidden px-4 py-3 sm:table-cell"><div className="flex flex-wrap gap-1"><PriorityBadge value={ticket.priority} /><SeverityBadge value={ticket.severity} /></div></td>
+                                            <td className="hidden px-4 py-3 sm:table-cell"><PriorityBadge value={ticket.priority} /></td>
                                             <td className="hidden whitespace-nowrap px-4 py-3 text-xs text-muted-foreground lg:table-cell">{dateFormatter.format(new Date(ticket.createdAt))}</td>
                                         </tr>
                                     ))}

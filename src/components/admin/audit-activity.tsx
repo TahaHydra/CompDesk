@@ -107,7 +107,7 @@ export function AuditActivity() {
                 updateFilters({ search: search.trim() });
             }}>
                 <Label htmlFor="audit-search" className="sr-only">{t('Search')}</Label>
-                <Input id="audit-search" className="w-full sm:max-w-sm" value={search} maxLength={200}
+                <Input type="search" id="audit-search" className="w-full sm:max-w-sm" value={search} maxLength={200}
                     placeholder={t('Name, email, action, or IP address')}
                     onChange={(event) => setSearch(event.target.value)} />
                 <Button type="submit" size="sm" variant="outline">{t('Search')}</Button>

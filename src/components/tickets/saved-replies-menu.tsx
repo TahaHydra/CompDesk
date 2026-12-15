@@ -157,6 +157,7 @@ export function SavedRepliesMenu({ draft, onInsert, disabled = false }: {
                                 value={search}
                                 onChange={(event) => { setSearch(event.target.value); setActive(0); }}
                                 onKeyDown={onListKey}
+                                type="search"
                                 placeholder={t('Search saved replies…')}
                                 aria-label={t('Search saved replies…')}
                                 className="h-8 pl-8"

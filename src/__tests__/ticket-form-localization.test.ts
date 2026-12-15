@@ -60,3 +60,8 @@ it('validation errors keep their English API text and carry a translatable templ
     });
     expect(translate('fr', error.issues.title.message, { ...error.issues.title.values, field: 'Titre' })).toBe('Le champ Titre doit contenir au moins 3 caractères');
 });
+
+test('severity is offered in the built-in form but switched off until an administrator turns it on', () => {
+    const fields = Object.fromEntries(SYSTEM_DEFAULT_FIELD_INPUTS.map((field) => [field.fieldKey, field.isActive]));
+    expect(fields).toEqual({ title: true, description: true, priority: true, severity: false, attachments: true, tags: true });
+});

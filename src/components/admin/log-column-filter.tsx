@@ -158,7 +158,7 @@ function LogChoiceFields({ label, value, allLabel, options = [], source, allowCu
     return (
         <div className="space-y-1.5">
             <Label htmlFor={id}>{t('Search {column} options', { column: label })}</Label>
-            <Input id={id} value={search} maxLength={200} onChange={(event) => { setSearch(event.target.value); setSelection(null); }} />
+            <Input type="search" id={id} value={search} maxLength={200} onChange={(event) => { setSearch(event.target.value); setSelection(null); }} />
             {selected !== null && <input type="hidden" name="value" value={selected} />}
             <fieldset className="min-w-0 max-h-44 overflow-y-auto rounded-md border p-1">
                 <legend className="sr-only">{label}</legend>

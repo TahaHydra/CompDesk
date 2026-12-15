@@ -76,7 +76,7 @@ export function MultiSelect({ id, options, groups, selected, onChange, placehold
                 <div className="overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-sm">
                     <div className="relative border-b p-2">
                         <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={searchPlaceholder ?? t('Search…')} aria-label={searchPlaceholder ?? t('Search…')} className="h-8 pl-8" />
+                        <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={searchPlaceholder ?? t('Search…')} aria-label={searchPlaceholder ?? t('Search…')} className="h-8 pl-8" />
                     </div>
                     <div id={listId} role="listbox" aria-multiselectable="true" aria-label={placeholder} className="max-h-[min(16rem,45vh)] overflow-y-auto overscroll-contain p-1">
                         {sections.length === 0 ? <p className="px-3 py-6 text-center text-xs text-muted-foreground">{search ? t('No matches') : emptyText ?? t('Nothing to choose from')}</p> : sections.map(({ group, options: sectionOptions }) => (

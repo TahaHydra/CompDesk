@@ -73,6 +73,7 @@ export default function HelpCenterPage() {
                     <Input
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
+                        type="search"
                         placeholder={t('Search the help center...')}
                         className="h-12 bg-background pl-12 text-base shadow-sm"
                         aria-label={t('Search the help center...')}

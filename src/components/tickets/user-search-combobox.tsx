@@ -72,7 +72,7 @@ export function UserSearchCombobox({ value, onValueChange, kind, queueId, catego
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild><Button variant="outline" role="combobox" aria-expanded={open} aria-label={placeholder ?? label} disabled={disabled} className="h-9 w-full justify-between font-normal"><span className="truncate">{label}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
             <PopoverContent align="start" className="w-[min(420px,calc(100vw-2rem))] p-2">
-                <div className="relative mb-2"><Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input autoFocus value={input} onChange={(event) => setInput(event.target.value)} placeholder={t('Search name or email…')} className="pl-8" /></div>
+                <div className="relative mb-2"><Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input type="search" autoFocus value={input} onChange={(event) => setInput(event.target.value)} placeholder={t('Search name or email…')} className="pl-8" /></div>
                 <div role="listbox" className="max-h-64 overflow-y-auto">
                     {allowAny ? <Option active={value === 'all'} onClick={() => choose('all')} title={anyLabel} detail={t('Do not filter')} /> : null}
                     {allowUnassigned ? <Option active={value === 'unassigned'} onClick={() => choose('unassigned')} title={t('Unassigned')} detail={t('Tickets without an assignee')} /> : null}

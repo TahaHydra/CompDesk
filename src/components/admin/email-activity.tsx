@@ -99,7 +99,7 @@ export function EmailActivity() {
                     updateFilters({ search: search[view].trim() });
                 }}>
                     <Label htmlFor="email-log-search" className="sr-only">{t('Search')}</Label>
-                    <Input id="email-log-search" className="w-full sm:max-w-sm" value={search[view]} maxLength={200}
+                    <Input type="search" id="email-log-search" className="w-full sm:max-w-sm" value={search[view]} maxLength={200}
                         placeholder={t('Ticket, event, status, provider, or reason')}
                         onChange={(event) => setSearch((current) => ({ ...current, [view]: event.target.value }))} />
                     <Button type="submit" size="sm" variant="outline">{t('Search')}</Button>

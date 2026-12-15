@@ -100,7 +100,9 @@ export async function GET(req: NextRequest) {
         const ticketId = searchParams.get('ticketId')?.trim();
         if (ticketId) conditions.push({ id: ticketId });
         const ticketKey = searchParams.get('ticketKey')?.trim();
-        if (ticketKey) conditions.push({ key: { equals: ticketKey, mode: 'insensitive' } });
+        // Part of a reference finds it: "2524" finds GLPI-ACME-2524. Like every filter here, it only
+        // narrows the tickets this person may already see.
+        if (ticketKey) conditions.push({ key: { contains: ticketKey.slice(0, 100), mode: 'insensitive' } });
 
         const tagIds = parseIds(searchParams.get('tagIds'), 20);
         if (tagIds.length > 0) conditions.push(ticketBuiltInVisibilityWhere('tags', role), buildTicketTagFilter(tagIds, 'any'));

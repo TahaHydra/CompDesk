@@ -76,7 +76,7 @@ export function SavedRepliesManager() {
                 {replies.length > 5 ? (
                     <div className="relative">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search saved replies…')} aria-label={t('Search saved replies…')} className="h-9 pl-8" />
+                        <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search saved replies…')} aria-label={t('Search saved replies…')} className="h-9 pl-8" />
                     </div>
                 ) : null}
                 {isLoading ? <p className="py-6 text-center text-sm text-muted-foreground">{t('Loading...')}</p> : null}

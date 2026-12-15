@@ -162,6 +162,10 @@ suite('tickets follow department, category and organization grants', () => {
         const page = await (await listTickets(request('/api/tickets?view=all&limit=50'))).json();
         expect(labels(page.tickets.map((row: { id: string }) => row.id))).toEqual(expected);
         expect(page.pagination.total).toBe(expected.length);
+        // Part of a reference finds it, in any case, and never outside what this person may open.
+        const byReference = async (part: string) => (await (await listTickets(request(`/api/tickets?view=all&limit=50&ticketKey=${part}`))).json()).pagination.total;
+        expect(await byReference('t-')).toBe(expected.length);
+        expect(await byReference('ARDWAR')).toBe(expected.includes('hardware') ? 1 : 0);
         expect((await (await dashboard()).json()).stats.total).toBe(expected.length);
         expect((await statisticsOverview(id, role, 30, null))?.active.OPEN).toBe(expected.length);
         const departments = (await departmentStatistics(id, role))!.departments;

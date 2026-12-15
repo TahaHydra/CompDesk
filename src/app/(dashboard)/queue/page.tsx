@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { Inbox, Search, AlertTriangle, SlidersHorizontal, X } from 'lucide-react';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PersonName } from '@/components/people/person-name';
-import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
+import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { formatDate } from '@/lib/dates';
@@ -170,7 +170,7 @@ export default function QueueInboxPage() {
 
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                            <Input placeholder={t("Search...")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="w-52 pl-9 h-9" />
+                            <Input type="search" placeholder={t("Search...")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="w-52 pl-9 h-9" />
                         </div>
 
                         <Select value={status} onValueChange={(v) => { setStatus(v); setPage(1); }}>
@@ -270,7 +270,7 @@ export default function QueueInboxPage() {
                                                 <StatusBadge value={ticket.status} />
                                             </td>
                                             <td className="px-4 py-3 hidden sm:table-cell">
-                                                <div className="flex flex-wrap gap-1"><PriorityBadge value={ticket.priority} /><SeverityBadge value={ticket.severity} /></div>
+                                                <PriorityBadge value={ticket.priority} />
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap hidden xl:table-cell">
                                                 {formatDate(ticket.createdAt, language)}

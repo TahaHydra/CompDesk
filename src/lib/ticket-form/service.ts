@@ -47,7 +47,8 @@ export const SYSTEM_DEFAULT_FIELD_INPUTS: Array<z.infer<typeof templateFieldInpu
         id: '00000000-0000-0000-0001-000000000004', fieldKey: 'severity', ...BUILT_IN_FIELD_TEXT.SEVERITY, type: FormFieldType.DROPDOWN,
         builtIn: BuiltInTicketField.SEVERITY, required: false, defaultValue: null,
         options: ['S1', 'S2', 'S3', 'S4'], validationRules: null, conditionalRules: null,
-        visibleTo: [Role.AGENT, Role.ADMIN, Role.SUPER_ADMIN], editableBy: [Role.AGENT, Role.ADMIN, Role.SUPER_ADMIN], sortOrder: 40, width: 6, isActive: true,
+        // Priority is enough for most teams: severity is offered but switched off until an administrator turns it on.
+        visibleTo: [Role.AGENT, Role.ADMIN, Role.SUPER_ADMIN], editableBy: [Role.AGENT, Role.ADMIN, Role.SUPER_ADMIN], sortOrder: 40, width: 6, isActive: false,
     },
     {
         id: '00000000-0000-0000-0001-000000000005', fieldKey: 'attachments', ...BUILT_IN_FIELD_TEXT.ATTACHMENTS, type: FormFieldType.FILE,
