@@ -166,13 +166,10 @@ it('rejects replay when the current API client has lost access to the stored dep
     })).rejects.toMatchObject({ status: 403 });
 });
 
-test('dashboard omits hidden historical form defaults and values for requesters', async () => {
- const response = await dashboardStats();
- expect(response.status).toBe(200);
- const data = await response.json();
- expect(JSON.stringify(data.recentTickets)).not.toContain('private-default');
- expect(JSON.stringify(data.recentTickets)).not.toContain('private-value');
- expect(JSON.stringify(data.recentTickets)).toContain('visible');
+test('the dashboard answers counts and links only; its tickets come from the projected list', async () => {
+    const response = await dashboardStats();
+    expect(response.status).toBe(200);
+    expect(Object.keys(await response.json()).sort()).toEqual(['customLinks', 'stats']);
 });
 
 test('dashboard urgent count applies the same role visibility as priority filters', async () => {

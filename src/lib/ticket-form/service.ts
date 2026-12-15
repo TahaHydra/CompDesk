@@ -8,6 +8,7 @@ import {
     type TicketFormTemplateField,
 } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { canShowInDetails } from '@/lib/ticket-form/answers';
 import type {
     FieldConditionalRules,
     FieldValidationRules,
@@ -102,6 +103,7 @@ export function serializeTemplateField(field: TicketFormTemplateField): TicketFo
         sortOrder: field.sortOrder,
         width: field.width,
         isActive: field.isActive,
+        showInDetails: field.showInDetails,
     };
 }
 
@@ -145,6 +147,7 @@ function fieldCreateData(field: z.infer<typeof templateFieldInputSchema>) {
         sortOrder: field.sortOrder,
         width: field.width,
         isActive: field.isActive,
+        showInDetails: Boolean(field.showInDetails) && canShowInDetails(field),
     };
 }
 
@@ -292,6 +295,7 @@ export async function cloneTicketFormTemplate(input: {
                     sortOrder: field.sortOrder,
                     width: field.width,
                     isActive: field.isActive,
+                    showInDetails: field.showInDetails,
                 })),
             },
         },

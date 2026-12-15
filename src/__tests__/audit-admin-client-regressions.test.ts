@@ -4,8 +4,9 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { pureModules } from './helpers/pure-modules';
 import * as i18n from '@/lib/i18n';
+import { NO_FILTERS } from '@/lib/ticket-list';
 
-function harness(file: string, values: any[] = [], initialUrl = '', deferTimers = false) {
+function harness(file: string, values: any[] = [], initialUrl = '', deferTimers = false, overrides: Record<string, any> = {}) {
     const state: any[] = [], refs: any[] = [], dependencies: any[][] = [];
     let cursor = 0, refCursor = 0, effectCursor = 0, queryCursor = 0, mutationCursor = 0;
     let effects: Array<() => void> = [];
@@ -19,7 +20,7 @@ function harness(file: string, values: any[] = [], initialUrl = '', deferTimers 
         useState: (initial: any) => { const i = cursor++; if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial; return [state[i], (value: any) => { state[i] = typeof value === 'function' ? value(state[i]) : value; }]; },
         useRef: (initial: any) => { const i = refCursor++; return refs[i] ?? (refs[i] = { current: initial }); },
         useEffect: (effect: () => void | (() => void), deps: any[]) => { const i = effectCursor++; if (!dependencies[i] || deps.some((value, index) => value !== dependencies[i][index])) { dependencies[i] = deps; effects.push(() => { const cleanup = cleanups[i]; if (cleanup) cleanup(); cleanups[i] = effect(); }); } },
-        useMemo: (factory: () => unknown) => factory(), useDeferredValue: (value: any) => value,
+        useMemo: (factory: () => unknown) => factory(), useCallback: (callback: unknown) => callback, useId: () => 'id', useDeferredValue: (value: any) => value,
     };
     const router = { replace, push: jest.fn(), refresh: jest.fn() };
     const imports: Record<string, any> = {
@@ -33,7 +34,10 @@ function harness(file: string, values: any[] = [], initialUrl = '', deferTimers 
         '@/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
         ...pureModules,
         '@/lib/i18n': i18n,
+        '@/components/providers/use-remembered-state': { useRememberedState: (_name: string, initial: unknown) => react.useState(initial) },
+        '@/components/admin/admin-table': { AdminTable: 'AdminTable', AdminSearch: 'AdminSearch', AdminNameCell: 'AdminNameCell', matchesSearch: () => true },
         '@/lib/help-center': { HELP_ICON_KEYS: [], helpContentLanguages: () => ['en'], localizedHelpTitle: () => 'Help' },
+        ...overrides,
     };
     const compiledModule = { exports: {} as any };
     const code = ts.transpileModule(fs.readFileSync(path.join(process.cwd(), file), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
@@ -42,31 +46,16 @@ function harness(file: string, values: any[] = [], initialUrl = '', deferTimers 
     const settle = () => { for (let i = 0; i < 4; i++) { render(); const pending = effects; effects = []; pending.forEach((effect) => effect()); } return render(); };
     return { render, settle, flushEffects: () => { const pending = effects; effects = []; pending.forEach((effect) => effect()); }, flushTimers: () => { const pending = [...timers.values()]; timers.clear(); pending.forEach((callback) => callback()); }, params, queries, mutations, queryErrors, replace, invalidateQueries, fetchMock };
 }
+/** The cells an administration table draws. */
+function cells(tree: any) {
+    const table = find(tree, (node) => node.type === 'AdminTable');
+    return table ? table.props.rows.map((row: any) => table.props.columns.map((column: any) => column.render(row))) : tree;
+}
 function find(tree: any, predicate: (node: any) => boolean): any {
     if (!tree || typeof tree !== 'object') return;
     if (predicate(tree)) return tree;
     for (const child of Array.isArray(tree) ? tree : tree.props?.children ?? []) { const found = find(child, predicate); if (found) return found; }
 }
-
-test.each(['tickets', 'queue'])('%s preserves page deep links and follows incoming filter navigation', (page) => {
-    const h = harness(`src/app/(dashboard)/${page}/page.tsx`, page === 'tickets' ? [[], [], [], { tickets: [], pagination: { page: 3, pages: 5, total: 50 } }] : [[{ id: 'department-1' }], { tickets: [] }], 'page=3&status=OPEN');
-    h.settle();
-    expect(h.replace.mock.calls.every(([url]) => new URL(url, 'http://localhost').searchParams.get('page') === '3')).toBe(true);
-    h.params.set('status', 'CLOSED'); h.params.set('page', '2'); h.settle();
-    const query = h.queries.find((q) => q.queryKey[0] === (page === 'tickets' ? 'tickets' : 'queue-tickets'));
-    expect(JSON.stringify(query.queryKey)).toContain('CLOSED');
-    expect(JSON.stringify(query.queryKey)).not.toContain('OPEN');
-    h.replace.mockClear();
-    const nextUrl = page === 'tickets' ? 'view=my&status=CLOSED&page=2' : 'status=CLOSED&page=2';
-    h.params.forEach((_, key) => h.params.delete(key));
-    for (const [key, value] of new URLSearchParams(nextUrl)) h.params.set(key, value);
-    h.settle(); h.replace.mockClear(); h.settle();
-    expect(h.replace).not.toHaveBeenCalled();
-    const tree = h.render();
-    find(tree, (node) => node.type === 'Select' && node.props.value === 'CLOSED').props.onValueChange('NEW');
-    h.settle();
-    expect(new URL(h.replace.mock.calls.at(-1)![0], 'http://localhost').searchParams.get('page')).toBeNull();
-});
 
 test('the user list sums up agent access and leaves administration and covered categories out of it', () => {
     const category = (id: string, queueId: string) => ({ category: { id, name: id, queueId } });
@@ -102,7 +91,7 @@ test.each([
     }));
     const data = page === 'users' ? [{ total: 2, users: records }, []]
         : [records, [], []];
-    const tree = harness(`src/app/(dashboard)/admin/${page}/page.tsx`, data).render();
+    const tree = cells(harness(`src/app/(dashboard)/admin/${page}/page.tsx`, data).render());
     for (const [variant, label] of [['active', activeText], ['inactive', inactiveText]]) {
         const badge = find(tree, (node) => node.type === 'Badge' && node.props.variant === variant);
         expect(badge?.props.children).toContain(label);
@@ -134,11 +123,25 @@ test.each([['src/app/(dashboard)/help/page.tsx', undefined], ['src/app/(dashboar
     expect(h.queries.every((q) => q.queryKey.includes('fr'))).toBe(true);
 });
 
+function dashboardList() {
+    const filters = { ...NO_FILTERS }, reset = jest.fn();
+    const value = { filters, reset, role: 'SUPER_ADMIN', view: 'all', filterCount: 0 };
+    return { filters, reset, value, imports: { '@/components/tickets/use-ticket-list': { useTicketList: () => value } } };
+}
+
 test('dashboard card drilldowns include NEW and exclude completed urgent tickets', () => {
-    const h = harness('src/app/(dashboard)/dashboard/page.tsx', [{ stats: { total: 2, open: 1, pending: 0, resolved: 1, urgent: 1 }, recentTickets: [], customLinks: [], ticketView: 'all' }]);
-    const tree = h.render();
-    expect(find(tree, (node) => node.props?.href?.includes('status=NEW,OPEN'))).toBeDefined();
-    expect(find(tree, (node) => node.props?.href?.includes('priority=URGENT') && node.props.href.includes('status=NEW,OPEN,PENDING_USER,PENDING_AGENT'))).toBeDefined();
+    const list = dashboardList();
+    const h = harness('src/app/(dashboard)/dashboard/page.tsx', [{ stats: { total: 2, new: 1, open: 1, pending: 0, resolved: 1, urgent: 1 }, customLinks: [] }], '', false, list.imports);
+    const press = (label: string) => find(h.render(), (node) => node.type === 'button' && JSON.stringify(node.props.children).includes(`"${label}"`)).props.onClick();
+    press('Open');
+    expect(list.reset).toHaveBeenLastCalledWith({ statuses: ['NEW', 'OPEN'], priorities: [] });
+    press('Urgent');
+    expect(list.reset).toHaveBeenLastCalledWith({ statuses: ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'], priorities: ['URGENT'] });
+    // Pressing the card that is already shown goes back to every ticket.
+    Object.assign(list.filters, { statuses: ['NEW', 'OPEN'] });
+    list.value.filterCount = 1;
+    press('Open');
+    expect(list.reset).toHaveBeenLastCalledWith({});
 });
 
 
@@ -149,10 +152,10 @@ test.each(['src/app/(dashboard)/admin/users/page.tsx', 'src/app/(dashboard)/admi
 });
 
 test('dashboard failed read shows an actionable error instead of zero-count cards', () => {
-    const h = harness('src/app/(dashboard)/dashboard/page.tsx'); h.queryErrors[0] = new Error('Offline');
+    const h = harness('src/app/(dashboard)/dashboard/page.tsx', [], '', false, dashboardList().imports); h.queryErrors[0] = new Error('Offline');
     const tree = h.render(); expect(find(tree, (node) => node.props?.role === 'alert')).toBeDefined();
     expect(find(tree, (node) => node.type === 'Button' && node.props.children.includes('Try again'))).toBeDefined();
-    expect(find(tree, (node) => node.props?.href?.includes('status=NEW,OPEN'))).toBeUndefined();
+    expect(find(tree, (node) => node.type === 'button')).toBeUndefined();
 });
 
 test('help detail keeps cached content alongside a refresh error', () => {
@@ -171,11 +174,11 @@ test('saving language invalidates localized list and article caches', async () =
 });
 
 
-test.each(['tickets','queue'])('%s rejects malformed ticket list responses', async (page) => {
-    const h = harness('src/app/(dashboard)/'+page+'/page.tsx', page === 'tickets' ? [[], [], [], { tickets: [] }] : [[{ id: 'department' }], { tickets: [] }]);
-    h.render(); h.fetchMock.mockResolvedValue({ ok: true, json: async () => ({ tickets: {} }) });
-    const query = h.queries.find((q) => q.queryKey[0] === (page === 'tickets' ? 'tickets' : 'queue-tickets'));
-    await expect(query.queryFn()).rejects.toThrow();
+test('ticket lists reject malformed responses', async () => {
+    const h = harness('src/components/tickets/use-ticket-list.ts');
+    h.render('useTicketList', { path: '/tickets', defaultOrder: { column: 'createdAt', direction: 'desc' }, defaultView: () => 'my' });
+    h.fetchMock.mockResolvedValue({ ok: true, json: async () => ({ tickets: {} }) });
+    await expect(h.queries[0].queryFn()).rejects.toThrow();
 });
 
 
@@ -185,7 +188,7 @@ test.each(['departments', 'categories'])('%s edits clear an existing saved descr
     const h = harness(isCategory ? 'src/components/admin/category-editor.tsx' : 'src/app/(dashboard)/admin/departments/page.tsx', isCategory ? [[]] : [[record], [], []]);
     const render = () => isCategory ? h.render('CategoryEditor', { ...categoryEditor, category: record }) : h.render();
     let tree = render();
-    if (!isCategory) find(tree, (node) => node.type === 'Button' && node.props.children.includes('Edit')).props.onClick();
+    if (!isCategory) find(cells(tree), (node) => node.type === 'AdminNameCell').props.onEdit();
     tree = render();
     find(tree, (node) => node.type === 'Textarea' && node.props.value === 'Previously saved').props.onChange({ target: { value: '' } });
     render(); await h.mutations[0].mutationFn();
@@ -204,25 +207,22 @@ test('a deleted help article hides its old cached body after the server returns 
 });
 
 
-test.each(['tickets', 'queue'])('%s preserves newer search drafts on local URL acknowledgments and applies external navigation', (page) => {
-    const values = page === 'tickets' ? [[], [], [], { tickets: [], pagination: { page: 1, pages: 1, total: 0 } }] : [[{ id: 'department' }], { tickets: [], pagination: { page: 1, pages: 1, total: 0 } }];
-    const h = harness('src/app/(dashboard)/'+page+'/page.tsx', values, '', true);
-    const input = (tree: any) => find(tree, (node) => node.type === 'Input' && (page === 'tickets' ? node.props['aria-label'] === 'Search tickets' : node.props.placeholder === 'Search...'));
-    let tree = h.settle();
-    input(tree).props.onChange({ target: { value: 'pending search' } });
-    tree = h.render(); h.flushEffects();
-    // Change another filter while the ticket search debounce is still pending.
-    find(tree, (node) => node.type === 'Select' && node.props.value === 'all').props.onValueChange('OPEN');
-    tree = h.render(); h.flushEffects();
-    const earlierOwnUrl = h.replace.mock.calls.at(-1)![0];
-    input(tree).props.onChange({ target: { value: 'pending search longer' } });
-    h.render(); h.flushEffects();
-    const navigate = (url: string) => { for (const [key] of [...h.params]) h.params.delete(key); for (const [key, value] of new URL(url, 'http://localhost').searchParams) h.params.set(key, value); return h.settle(); };
-    tree = navigate(earlierOwnUrl);
-    expect(input(tree).props.value).toBe('pending search longer');
-    tree = navigate('/'+page+'?status=CLOSED&search=from-history&page=3');
-    expect(input(tree).props.value).toBe('from-history');
-    const query = h.queries.find((q) => q.queryKey[0] === (page === 'tickets' ? 'tickets' : 'queue-tickets'));
-    expect(JSON.stringify(query.queryKey)).toContain('CLOSED');
-    expect(JSON.stringify(query.queryKey)).toContain('from-history');
+test('a filter keeps what is being typed when the list answers an earlier version, and follows a link', () => {
+    const h = harness('src/components/tickets/ticket-filters.tsx', [], '', true);
+    const onChange = jest.fn();
+    let value = '';
+    const render = () => { h.render('FilterInput', { value, onChange }); h.flushEffects(); return h.render('FilterInput', { value, onChange }); };
+    const type = (text: string) => { find(render(), (node) => node.type === 'Input').props.onChange({ target: { value: text } }); render(); };
+    type('printer');
+    h.flushTimers();
+    expect(onChange).toHaveBeenLastCalledWith('printer');
+    // Typing goes on before the list has taken the first text.
+    type('printer is');
+    value = 'printer';
+    expect(find(render(), (node) => node.type === 'Input').props.value).toBe('printer is');
+    h.flushTimers();
+    expect(onChange).toHaveBeenLastCalledWith('printer is');
+    value = 'from a link';
+    render();
+    expect(find(render(), (node) => node.type === 'Input').props.value).toBe('from a link');
 });

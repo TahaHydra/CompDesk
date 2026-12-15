@@ -191,7 +191,6 @@ describe('Phase 4 migration and workflow contracts', () => {
         expect(escalation).toContain("assignmentBehavior: 'additive'");
         expect(escalation).not.toContain('assigneeId:');
         expect(source('src/app/api/v1/tickets/route.ts')).toContain('assignments:');
-        expect(source('src/app/api/dashboard/stats/route.ts')).toContain('assignments:');
     });
 
     it('provides additive claim, unclaim, searchable management, and non-duplicating UI operations', () => {

@@ -3,12 +3,15 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AdminNameCell, AdminSearch, AdminTable, matchesSearch, type AdminColumn } from '@/components/admin/admin-table';
 import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MULTI_SELECT_OPEN_ATTRIBUTE, MultiSelect } from '@/components/ui/multi-select';
@@ -53,6 +56,8 @@ export default function OrganizationsPage() {
     const queryClient = useQueryClient();
     const [draft, setDraft] = useState<Draft | null>(null);
     const [review, setReview] = useState<Review | null>(null);
+    const [deleting, setDeleting] = useState<Organization | null>(null);
+    const [search, setSearch] = useRememberedState<string>('organizations', '');
     const organizations = useQuery({ queryKey: ['organizations'], queryFn: () => list<Organization>('/api/organizations') });
     const departments = useQuery({ queryKey: ['queues', 'admin'], queryFn: () => list<Department>('/api/queues?includeInactive=true') });
     const people = useQuery({ queryKey: ['users', 'organization-administrators'], queryFn: () => list<Person>('/api/users') });
@@ -87,6 +92,7 @@ export default function OrganizationsPage() {
         mutationFn: (id: string) => send('DELETE', undefined, `?id=${id}`),
         onSuccess: async () => { await refresh(); toast({ title: t('Organization deleted') }); },
         onError: (failure: Error) => toast({ title: t('Organization could not be deleted'), description: t(failure.message), variant: 'destructive' }),
+        onSettled: () => setDeleting(null),
     });
 
     const edit = (organization: Organization) => setDraft({
@@ -95,6 +101,17 @@ export default function OrganizationsPage() {
     });
     const administrators = (people.data ?? []).filter((person) => (person.role === 'ADMIN' && person.isActive) || draft?.administratorIds.includes(person.id));
     const names = (items: string[]) => items.length ? items.join(', ') : t('Nobody');
+    const departmentNames = (organization: Organization) => organization.departments.map(({ name }) => name).join(', ');
+    const administratorNames = (organization: Organization) => [...organization.members.map(({ user }) => user.name), ...organization.groups.map(({ group }) => t('Group {name}', { name: group.name }))];
+    const listed = (organizations.data ?? []).filter((organization) => matchesSearch(search, organization.name, organization.description, departmentNames(organization), ...administratorNames(organization)));
+    const columns: AdminColumn<Organization>[] = [
+        {
+            id: 'name', label: t('Organization'), order: (organization) => organization.name,
+            render: (organization) => <AdminNameCell name={organization.name} description={organization.description} editLabel={t('Edit')} onEdit={() => edit(organization)} />,
+        },
+        { id: 'departments', label: t('Departments'), order: (organization) => organization.departments.length, render: (organization) => departmentNames(organization) || <span className="text-muted-foreground">{t('None')}</span> },
+        { id: 'administrators', label: t('Administrators'), order: (organization) => administratorNames(organization).length, render: (organization) => names(administratorNames(organization)) },
+    ];
 
     return (
         <div className="space-y-5">
@@ -105,32 +122,31 @@ export default function OrganizationsPage() {
             {organizations.isLoading ? <p role="status">{t('Loading...')}</p> : null}
             {organizations.data?.length === 0 ? <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('No organizations yet. Departments work the same with or without one.')}</div> : null}
             {organizations.data?.length ? (
-                <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-sm">
-                    {organizations.data.map((organization) => {
-                        const empty = !organization.departments.length && !organization.members.length && !organization.groups.length;
-                        return (
-                            <li key={organization.id} className="flex items-start gap-3 p-4">
-                                <div className="min-w-0 flex-1 space-y-1 text-sm">
-                                    <h2 className="font-semibold">{organization.name}</h2>
-                                    {organization.description ? <p className="text-muted-foreground">{organization.description}</p> : null}
-                                    <p><span className="text-muted-foreground">{t('Departments')}:</span> {organization.departments.length ? organization.departments.map(({ name }) => name).join(', ') : t('None')}</p>
-                                    <p><span className="text-muted-foreground">{t('Administrators')}:</span> {names([...organization.members.map(({ user }) => user.name), ...organization.groups.map(({ group }) => t('Group {name}', { name: group.name }))])}</p>
-                                </div>
-                                <Button size="icon" variant="ghost" aria-label={t('Edit {name}', { name: organization.name })} onClick={() => edit(organization)}><Pencil className="h-4 w-4" /></Button>
-                                {empty ? (
-                                    <ConfirmDestructiveAction
-                                        title={t('Delete organization?')}
-                                        description={<>{t('The empty organization')} <strong>{organization.name}</strong> {t('will be permanently deleted.')}</>}
-                                        pending={remove.isPending}
-                                        onConfirm={() => remove.mutate(organization.id)}
-                                        trigger={<Button size="icon" variant="ghost" className="text-destructive hover:text-destructive" aria-label={t('Delete {name}', { name: organization.name })}><Trash2 className="h-4 w-4" /></Button>}
-                                    />
+                <>
+                    <AdminSearch label={t('Search organizations…')} value={search} onChange={setSearch} />
+                    {listed.length ? (
+                        <AdminTable name="organizations" rows={listed} columns={columns} actions={(organization) => (
+                            <>
+                                <DropdownMenuItem onSelect={() => edit(organization)}><Pencil className="mr-2 h-4 w-4" />{t('Edit')}</DropdownMenuItem>
+                                {!organization.departments.length && !organization.members.length && !organization.groups.length ? (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleting(organization)}><Trash2 className="mr-2 h-4 w-4" />{t('Delete')}</DropdownMenuItem>
+                                    </>
                                 ) : null}
-                            </li>
-                        );
-                    })}
-                </ul>
+                            </>
+                        )} />
+                    ) : <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('No organizations match this search.')}</div>}
+                </>
             ) : null}
+            <ConfirmDestructiveAction
+                open={Boolean(deleting)}
+                onOpenChange={(open) => { if (!open) setDeleting(null); }}
+                title={t('Delete organization?')}
+                description={<>{t('The empty organization')} <strong>{deleting?.name}</strong> {t('will be permanently deleted.')}</>}
+                pending={remove.isPending}
+                onConfirm={() => { if (deleting) remove.mutate(deleting.id); }}
+            />
 
             <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open) setDraft(null); }}>
                 {draft ? (

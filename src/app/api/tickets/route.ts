@@ -1,5 +1,6 @@
 import { resolutionSlaBreached } from '@/lib/sla-deadline';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { Prisma, Priority, TicketStatus } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -21,14 +22,24 @@ import { TemplateResolutionError } from '@/lib/ticket-form/service';
 import { TicketFormValidationError } from '@/lib/ticket-form/validation';
 import logger from '@/lib/logger';
 import { isTagAvailable } from '@/lib/tag-scope';
+import { parseTicketFilters, type TicketOrder } from '@/lib/ticket-list';
+import { databaseOrder, isTextOrder, pageInTextOrder } from '@/lib/ticket-order';
 
 const VALID_STATUSES = new Set(Object.values(TicketStatus));
 const VALID_PRIORITIES = new Set(Object.values(Priority));
+const DEFAULT_ORDER: TicketOrder = { column: 'createdAt', direction: 'desc' };
 
 function parseStatuses(value: string | null): TicketStatus[] {
     if (!value) return [];
     if (value.toLowerCase() === 'pending') return [TicketStatus.PENDING_USER, TicketStatus.PENDING_AGENT];
     return [...new Set(value.split(',').filter((item): item is TicketStatus => VALID_STATUSES.has(item as TicketStatus)))];
+}
+
+/** An exact moment, undefined when absent, or null when it is not a date. */
+function parseMoment(value: string | null): Date | undefined | null {
+    if (!value) return undefined;
+    const parsed = z.iso.datetime().safeParse(value);
+    return parsed.success ? new Date(parsed.data) : null;
 }
 
 function parseIds(value: string | null, maximum: number): string[] {
@@ -82,11 +93,19 @@ export async function GET(req: NextRequest) {
         if (statuses.length === 1) conditions.push({ status: statuses[0] });
         if (statuses.length > 1) conditions.push({ status: { in: statuses } });
 
-        const priorityParam = searchParams.get('priority');
-        if (priorityParam && VALID_PRIORITIES.has(priorityParam as Priority)) {
+        const priorities = parseIds(searchParams.get('priority'), VALID_PRIORITIES.size).filter((item): item is Priority => VALID_PRIORITIES.has(item as Priority));
+        if (priorities.length) {
             conditions.push(ticketBuiltInVisibilityWhere('priority', role));
-            conditions.push({ priority: priorityParam as Priority });
+            conditions.push({ priority: priorities.length === 1 ? priorities[0] : { in: priorities } });
         }
+
+        const title = searchParams.get('title')?.trim().slice(0, 200);
+        if (title) conditions.push(ticketBuiltInVisibilityWhere('title', role), { title: { contains: title, mode: 'insensitive' } });
+
+        const createdFrom = parseMoment(searchParams.get('createdFrom'));
+        const createdBefore = parseMoment(searchParams.get('createdBefore'));
+        if (createdFrom === null || createdBefore === null) return NextResponse.json({ error: 'Invalid date filter' }, { status: 400 });
+        if (createdFrom || createdBefore) conditions.push({ createdAt: { gte: createdFrom, lt: createdBefore } });
 
         const requesterId = searchParams.get('requesterId');
         if (requesterId && requesterId !== 'all') conditions.push({ requesterId });
@@ -109,9 +128,13 @@ export async function GET(req: NextRequest) {
         if (search) conditions.push(buildTicketTextSearch(search, role));
 
         const where: Prisma.TicketWhereInput = { AND: conditions };
-        const [tickets, total] = await Promise.all([
+        const order = parseTicketFilters(searchParams).order ?? DEFAULT_ORDER;
+        const slice = { skip: (page - 1) * limit, take: limit };
+        const pageIds = isTextOrder(order) ? await pageInTextOrder(where, order, role, slice) : null;
+        const [found, total] = await Promise.all([
             prisma.ticket.findMany({
-                where,
+                // The page was chosen from the same conditions; they stay so that a change in between cannot widen it.
+                where: pageIds ? { AND: [where, { id: { in: pageIds } }] } : where,
                 include: {
                     queue: { select: { id: true, name: true } },
                     category: { select: { id: true, name: true } },
@@ -123,12 +146,11 @@ export async function GET(req: NextRequest) {
                     tags: { include: { tag: { include: { scopes: { select: { queueId: true, categoryId: true } } } } } },
                     _count: { select: { timeline: true } },
                 },
-                orderBy: { createdAt: 'desc' },
-                skip: (page - 1) * limit,
-                take: limit,
+                ...(pageIds ? {} : { orderBy: databaseOrder(order), ...slice }),
             }),
             prisma.ticket.count({ where }),
         ]);
+        const tickets = pageIds ? pageIds.flatMap((id) => found.find((ticket) => ticket.id === id) ?? []) : found;
 
         const queueIds = [...new Set(tickets.map((ticket) => ticket.queueId))];
         const slaPolicies = queueIds.length > 0

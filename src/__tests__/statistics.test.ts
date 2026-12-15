@@ -3,6 +3,7 @@ const mockPrisma = {
     queue: { findMany: jest.fn() },
     category: { findMany: jest.fn() },
     ticket: { groupBy: jest.fn() },
+    appSetting: { findUnique: jest.fn() },
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
     $transaction: jest.fn((queries) => Promise.all(queries)),
@@ -35,6 +36,7 @@ describe('statistics access', () => {
         jest.clearAllMocks();
         signIn('USER');
         mockPrisma.category.findMany.mockResolvedValue([]);
+        mockPrisma.appSetting.findUnique.mockResolvedValue({ value: 'true' });
         grants({});
         mockPrisma.ticket.groupBy.mockResolvedValue([]);
         mockPrisma.$queryRaw.mockResolvedValue([]);
@@ -46,6 +48,16 @@ describe('statistics access', () => {
         signIn('UNKNOWN');
         expect((await request()).status).toBe(403);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('refuses requesters until a Super Admin shows them statistics, and never asks for staff', async () => {
+        for (const setting of [null, { value: 'false' }]) {
+            mockPrisma.appSetting.findUnique.mockResolvedValue(setting);
+            expect((await request('days=7')).status).toBe(403);
+        }
+        expect(mockPrisma.ticket.groupBy).not.toHaveBeenCalled();
+        signIn('AGENT');
+        expect((await request('days=7')).status).toBe(200);
     });
 
     it.each(['AGENT', 'USER'])('blocks comparison exports for %s before querying the report', async (role) => {

@@ -365,6 +365,231 @@ test('the eye on a ticket shows who else is there without moving the buttons', a
     await expect(page.getByRole('dialog')).toContainText('Anna Agent');
 });
 
+/** Lets the administrator handle the tickets of IT Support while `action` runs. */
+async function withItAdministrator(action: () => Promise<void>) {
+    const { id: userId } = await prisma.user.findUniqueOrThrow({ where: { email: people.admin.email } });
+    const { id } = await prisma.queueMember.create({ data: { queueId: queues.it, userId, role: 'admin' } });
+    try { await action(); } finally { await prisma.queueMember.delete({ where: { id } }); }
+}
+
+/** What sticks out of the page or out of its own card, which makes a phone scroll sideways. */
+async function stickingOut(page: Page): Promise<string[]> {
+    return await page.evaluate(() => {
+        const main = document.querySelector('main')!;
+        const scrollsInside = (element: Element) => {
+            for (let parent = element.parentElement; parent && parent !== main; parent = parent.parentElement) if (getComputedStyle(parent).overflowX !== 'visible') return true;
+            return false;
+        };
+        const edge = main.getBoundingClientRect().left + main.clientWidth;
+        const found = [...main.querySelectorAll('*')].filter((element) => {
+            const box = element.getBoundingClientRect();
+            if (!box.width || scrollsInside(element)) return false;
+            const card = element.parentElement?.closest('.rounded-xl');
+            return box.right > edge + 1 || box.left < 0 || Boolean(card && box.right > card.getBoundingClientRect().right + 1);
+        }).map((element) => `${element.tagName.toLowerCase()} "${(element.textContent ?? '').trim().slice(0, 40)}"`);
+        return main.scrollWidth > main.clientWidth ? [`the page is ${main.scrollWidth - main.clientWidth}px too wide`, ...found] : found;
+    });
+}
+
+test('a ticket fits a phone, whatever it contains', async ({ browser }) => {
+    const id = await fileTicket(browser, 'Écran', 'Hardware', 'URGENT', 'superAdmin');
+    const word = 'Impossibledouvrirlapplicationdecomptabilitedepuislamiseajour';
+    const link = `https://intranet.example.com/${'documents/'.repeat(12)}procedure.pdf`;
+    const superAdmin = await prisma.user.findFirstOrThrow({ where: { role: 'SUPER_ADMIN' } });
+    const ticket = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    const snapshot = ticket.formSchemaSnapshot as { fields: Array<Record<string, unknown>> };
+    const field = { ...snapshot.fields[0], id: 'long-answer', fieldKey: 'long_answer', label: `Question ${word}`, type: 'TEXT', builtIn: null, visibleTo: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] };
+    await prisma.ticket.update({ where: { id }, data: {
+        title: `Panne ${word}`, description: `Voir ${link}`, escalationLevel: 1,
+        formSchemaSnapshot: { ...snapshot, fields: [...snapshot.fields, field] } as object, submittedFormValues: { long_answer: link },
+        assignments: { create: { userId: superAdmin.id, assignedById: superAdmin.id } },
+        timeline: { create: [{ type: 'COMMENT', userId: superAdmin.id, content: link }, { type: 'INTERNAL_NOTE', userId: superAdmin.id, content: word }] },
+        attachments: { create: { filename: `${word}.pdf`, mimetype: 'application/pdf', detectedMimetype: 'application/pdf', size: 2048, path: 'missing', sha256: 'x', uploaderId: superAdmin.id } },
+    } });
+    for (const width of [390, 320]) {
+        for (const [person, language] of [['superAdmin', 'fr'], ['superAdmin', 'en']] as const) {
+            const phone = await openAs(browser, person, language, { width, height: 800 });
+            await phone.goto(`/tickets/${id}`);
+            await expect(phone.getByRole('button', { name: language === 'fr' ? 'Réponses enregistrées' : 'Saved replies' })).toBeVisible();
+            await phone.getByRole('button', { name: language === 'fr' ? /^Historique/ : /^Timeline|^History/ }).click();
+            expect(await stickingOut(phone), `${language}, ${width}px`).toEqual([]);
+            await phone.close();
+        }
+    }
+});
+
+test('a form field can be shown in the details of tickets, existing ones included', async ({ browser }) => {
+    const template = await prisma.ticketFormTemplate.create({ data: { name: 'Cabinet request', fields: { create: [
+        { fieldKey: 'title', label: 'Title', type: 'TEXT', builtIn: 'TITLE', required: true, sortOrder: 10 },
+        { fieldKey: 'cabinet', label: 'Cabinet', type: 'TEXT', sortOrder: 20 },
+        { fieldKey: 'reason', label: 'Reason', type: 'TEXTAREA', sortOrder: 30 },
+    ] } } });
+    const category = await prisma.category.create({ data: { name: 'Cabinets', queueId: queues.it, templateId: template.id } });
+    const requester = await openAs(browser, 'requester');
+    const response = await requester.request.post('/api/tickets', { data: { queueId: queues.it, categoryId: category.id, values: { title: 'Door stuck', cabinet: 'Cabinet B12', reason: 'It does not open.' } }, headers: { Origin: origin } });
+    expect(response.status(), await response.text()).toBe(201);
+    const { id } = await response.json();
+    const staff = await openAs(browser, 'superAdmin');
+    const card = (page: Page, title: string) => page.locator('main .rounded-xl').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+
+    await staff.goto(`/tickets/${id}`);
+    // The form gives its name to the answers; its version is only shown on hover.
+    await expect(card(staff, 'Cabinet request')).toContainText('Cabinet B12');
+    await expect(card(staff, 'Details')).not.toContainText('Cabinet B12');
+    await expect(staff.locator('main')).not.toContainText(/Cabinet request v1|version 1/i);
+    await expect(card(staff, 'Details').getByTitle('Cabinet request · Version 1')).toHaveText('Cabinet request');
+
+    await staff.goto('/admin/templates');
+    await staff.getByRole('button', { name: 'Edit: Cabinet request' }).click();
+    await staff.getByRole('button', { name: 'Edit Reason' }).click();
+    await expect(staff.getByRole('switch', { name: 'Show in ticket details' })).toHaveCount(0);
+    await staff.getByRole('button', { name: 'Cancel' }).last().click();
+    await staff.getByRole('button', { name: 'Edit Cabinet' }).click();
+    await staff.getByRole('switch', { name: 'Show in ticket details' }).click();
+    await staff.getByRole('button', { name: 'Apply changes' }).click();
+    await staff.getByRole('button', { name: 'Save template' }).click();
+    await expect.poll(() => prisma.ticketFormTemplateField.count({ where: { templateId: template.id, showInDetails: true } })).toBe(1);
+
+    for (const page of [staff, requester]) {
+        await page.goto(`/tickets/${id}`);
+        await expect(card(page, 'Details')).toContainText('Cabinet B12');
+        await expect(card(page, 'Cabinet request')).not.toContainText('Cabinet B12');
+        await expect(card(page, 'Cabinet request')).toContainText('It does not open.');
+    }
+    // Other tests count the categories of this department.
+    await prisma.ticket.delete({ where: { id } });
+    await prisma.category.delete({ where: { id: category.id } });
+});
+
+test('leaving a ticket by any way is reported at once to the others', async ({ browser }) => {
+    // The others ask every five seconds, and this waits for them six times.
+    test.setTimeout(60_000);
+    const id = await fileTicket(browser, 'Watched ticket', 'Software', 'NORMAL', 'superAdmin');
+    const staff = await openAs(browser, 'superAdmin');
+    await staff.goto(`/tickets/${id}`);
+    const nobody = staff.getByRole('button', { name: 'Nobody else is viewing this ticket' });
+    const watched = staff.getByRole('button', { name: 'Viewing now: Adam Admin' });
+    await expect(nobody).toBeVisible();
+
+    const colleague = await openAs(browser, 'admin');
+    // The sidebar loads a new document, which never runs the page's own cleanup.
+    const ways: Array<() => Promise<unknown>> = [
+        () => colleague.getByRole('complementary').getByRole('link', { name: 'Dashboard' }).click(),
+        () => colleague.getByRole('link', { name: 'Back to tickets' }).click(),
+        () => colleague.close(),
+    ];
+    await withItAdministrator(async () => {
+        for (const leave of ways) {
+            await colleague.goto(`/tickets/${id}`);
+            await expect(watched).toBeVisible({ timeout: 8_000 });
+            await leave();
+            await expect(nobody).toBeVisible({ timeout: 8_000 });
+        }
+    });
+});
+
+test('signing out leaves the ticket too', async ({ browser }) => {
+    const id = await fileTicket(browser, 'Signed out', 'Software', 'NORMAL', 'superAdmin');
+    const context = await browser.newContext({ baseURL: origin });
+    const page = await context.newPage();
+    await prisma.user.update({ where: { email: people.admin.email }, data: { preferredLanguage: 'en', languageChosenAt: new Date() } });
+    await signIn(page, people.admin.email);
+    const present = () => prisma.ticketPresence.count({ where: { ticketId: id } });
+    await withItAdministrator(async () => {
+        await page.goto(`/tickets/${id}`);
+        await expect.poll(present).toBe(1);
+        await page.getByRole('button', { name: /Adam Admin/ }).first().click();
+        await page.getByRole('menuitem', { name: 'Sign out' }).click();
+        await expect(page).toHaveURL(/signin/);
+        await expect.poll(present).toBe(0);
+    });
+});
+
+test('a list keeps its filters and order when a ticket is opened, on every way back', async ({ browser }) => {
+    const id = await fileTicket(browser, 'Zebra printer', 'Network', 'URGENT', 'superAdmin');
+    await fileTicket(browser, 'Alpha printer', 'Network', 'URGENT', 'superAdmin');
+    await fileTicket(browser, 'Calm printer', 'Network', 'LOW', 'superAdmin');
+    const page = await openAs(browser, 'superAdmin');
+    const titles = () => page.locator('tbody a').allInnerTexts();
+    await page.goto('/queue');
+    await page.getByRole('button', { name: 'Filter by Priority' }).click();
+    await page.getByRole('checkbox', { name: 'Urgent' }).check();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Filter by Title' }).click();
+    await page.getByRole('searchbox', { name: 'Title contains' }).fill('printer');
+    await expect(page).toHaveURL(/title=printer/);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Filter by Title/ }).click();
+    await page.getByRole('button', { name: 'Sort descending' }).click();
+    await expect.poll(titles).toEqual(['Zebra printer', 'Alpha printer']);
+    await expect(page.getByRole('columnheader', { name: /Title/ })).toHaveAttribute('aria-sort', 'descending');
+    const { search } = new URL(page.url());
+    // Day, hour and minute.
+    await expect(page.locator('tbody tr').first()).toContainText(/\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}/);
+    await expectAccessible(page);
+
+    const open = async () => { await page.getByRole('link', { name: 'Zebra printer' }).click(); await expect(page).toHaveURL(new RegExp(id)); };
+    const expectList = async () => {
+        await expect(page).toHaveURL(`${origin}/queue${search}`);
+        await expect.poll(titles).toEqual(['Zebra printer', 'Alpha printer']);
+    };
+    await open();
+    await page.getByRole('link', { name: 'Back to tickets' }).click();
+    await expectList();
+    await open();
+    await page.goBack();
+    await expectList();
+    await open();
+    await page.getByRole('complementary').getByRole('link', { name: 'Department Inbox' }).click();
+    await expectList();
+
+    await page.getByRole('button', { name: 'Reset filters' }).first().click();
+    await expect(page).not.toHaveURL(/priority=/);
+    await page.reload();
+    await expect(page.locator('main')).toContainText('Calm printer');
+
+    // On a phone a ticket is a card, and one window holds every filter.
+    const phone = await openAs(browser, 'superAdmin', 'en', { width: 390, height: 800 });
+    await phone.goto('/tickets?view=all&search=printer');
+    await expect(phone.getByRole('columnheader')).toHaveCount(0);
+    await phone.getByRole('button', { name: /^Filters/ }).click();
+    await phone.getByRole('checkbox', { name: 'Low' }).check();
+    await expectAccessible(phone);
+    await phone.getByRole('button', { name: 'Show 1 ticket' }).click();
+    await expect(phone.getByRole('link', { name: 'Calm printer' })).toBeVisible();
+    await expect(phone.getByRole('link', { name: 'Zebra printer' })).toHaveCount(0);
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('requesters have no statistics, and the project links can be hidden from them', async ({ browser }) => {
+    const page = await openAs(browser, 'requester');
+    const navigation = page.getByRole('complementary');
+    await page.goto('/dashboard');
+    await expect(navigation.getByRole('link', { name: 'Help Center' })).toBeVisible();
+    await expect(navigation.getByRole('link', { name: 'Statistics' })).toHaveCount(0);
+    await page.goto('/statistics');
+    await expect(page).toHaveURL(/\/profile$/);
+    expect((await page.request.get('/api/statistics?days=30')).status()).toBe(403);
+    await expect(navigation.getByRole('link', { name: 'Built by xHydra' })).toBeVisible();
+
+    const staff = await openAs(browser, 'superAdmin');
+    await staff.goto('/admin/settings?tab=branding');
+    await staff.getByRole('combobox', { name: 'xHydra and GitHub links' }).click();
+    await staff.getByRole('option', { name: 'Hidden from requesters' }).click();
+    await expectAccessible(staff);
+    await staff.getByRole('button', { name: 'Save branding' }).click();
+    await expect.poll(async () => (await (await staff.request.get('/api/branding/admin')).json()).projectLinks).toBe('staff');
+    await page.goto('/dashboard');
+    await expect(navigation.getByRole('link', { name: 'Help Center' })).toBeVisible();
+    await expect(navigation.getByRole('link', { name: /xHydra|GitHub/ })).toHaveCount(0);
+    await staff.reload();
+    await expect(staff.getByRole('complementary').getByRole('link', { name: 'Built by xHydra' })).toBeVisible();
+    const visitor = await (await browser.newContext({ baseURL: origin })).newPage();
+    await visitor.goto('/auth/signin');
+    await expect(visitor.locator('#email')).toBeVisible();
+    await expect(visitor.getByRole('link', { name: 'xHydra' })).toHaveCount(0);
+});
+
 test('an upgraded installation keeps its statuses until a Super Admin switches to the five standard ones', async ({ browser }) => {
     // This database never chose its statuses, like one upgraded from an earlier version.
     const staff = await openAs(browser, 'superAdmin', 'fr');
@@ -422,15 +647,25 @@ test('an upgraded installation keeps its statuses until a Super Admin switches t
         await staff.getByRole('button', { name: 'Rouvrir' }).click();
         await expect.poll(status).toBe('OPEN');
 
-        // The dashboard counts new tickets and tickets in progress apart; their cards open the matching list.
+        // The dashboard counts new tickets and tickets in progress apart; their cards filter the table below them.
         await staff.goto('/dashboard');
         const [fresh, started] = await Promise.all((['NEW', 'OPEN'] as const).map((value) => prisma.ticket.count({ where: { status: value } })));
-        await expect(staff.getByRole('link', { name: `Nouveaux ${fresh}` })).toHaveAttribute('href', '/tickets?view=all&status=NEW');
-        await expect(staff.getByRole('link', { name: `En cours ${started}` })).toHaveAttribute('href', '/tickets?view=all&status=OPEN');
-        await expect(staff.getByRole('link', { name: /^Urgents? \d/ })).toHaveCount(0);
+        await expect(staff.getByRole('button', { name: `Nouveaux ${fresh}` })).toBeVisible();
+        const card = staff.getByRole('button', { name: `En cours ${started}` });
+        await card.click();
+        await expect(staff).toHaveURL(/\/dashboard\?status=OPEN$/);
+        await expect(card).toHaveAttribute('aria-pressed', 'true');
+        await expect(staff.getByRole('table')).toContainText('Keyboard');
+        await expect(staff.getByRole('table')).not.toContainText('Nouveau');
+        await expect(staff.getByRole('link', { name: 'Tout afficher' })).toHaveAttribute('href', '/tickets?view=all&status=OPEN');
+        await card.click();
+        await expect(staff).toHaveURL(/\/dashboard$/);
+        await expect(staff.getByRole('button', { name: /^Urgents? \d/ })).toHaveCount(0);
 
         await staff.goto('/tickets?view=all&status=PENDING_AGENT');
-        await expect(staff.getByRole('combobox', { name: /^Statut/ })).toHaveText('En attente');
+        await staff.getByRole('button', { name: /^Filtrer par Statut/ }).click();
+        await expect(staff.getByRole('checkbox', { name: 'En attente' })).toBeChecked();
+        await expect(staff.getByRole('checkbox', { checked: true })).toHaveCount(1);
     } finally {
         await prisma.appSetting.deleteMany({ where: { key: 'ticket_statuses' } });
     }
@@ -464,7 +699,7 @@ test('organizations appear only once enabled, and departments move after a revie
     expect(await prisma.queue.count({ where: { organizationId: { not: null } } })).toBe(0);
     await expectAccessible(page);
     await review.getByRole('button', { name: 'Move departments' }).click();
-    await expect(page.getByRole('listitem').filter({ hasText: 'North branch' })).toContainText('Departments: Human Resources');
+    await expect(page.getByRole('row').filter({ hasText: 'North branch' })).toContainText('Human Resources');
     await expectAccessible(page);
 
     const admin = await openAs(browser, 'admin');
@@ -523,10 +758,13 @@ test('ticket filters and role options read in French', async ({ browser }) => {
     await fileTicket(browser, 'Imprimante en panne', 'Hardware', 'HIGH', 'superAdmin');
     const page = await openAs(browser, 'superAdmin', 'fr');
     await page.goto('/tickets?view=all');
-    await page.getByRole('combobox', { name: /^Priorité/ }).click();
-    await expect(page.getByRole('option')).toHaveText(['Toutes les priorités', 'Faible', 'Normale', 'Haute', 'Urgente']);
-    await page.getByRole('option', { name: 'Haute' }).click();
-    await expect(page.getByRole('combobox', { name: /^Priorité/ })).toHaveText('Haute');
+    await page.getByRole('button', { name: 'Filtrer par Priorité' }).click();
+    const menu = page.getByRole('dialog', { name: 'Filtrer par Priorité' });
+    await expect(menu.locator('label')).toHaveText(['Urgente', 'Haute', 'Normale', 'Faible']);
+    await menu.getByRole('checkbox', { name: 'Haute' }).check();
+    await expect(page).toHaveURL(/priority=HIGH/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Filtrer par Priorité (filtre appliqué)' })).toBeVisible();
     await expect(page.locator('main')).toContainText('Imprimante en panne');
     await expect(page.locator('main')).not.toContainText(/\b(HIGH|NORMAL|URGENT|S[1-4]|PENDING_USER|SUPER_ADMIN)\b/);
     await page.goto('/admin/users');

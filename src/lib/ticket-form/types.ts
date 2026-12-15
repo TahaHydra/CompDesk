@@ -35,6 +35,8 @@ export interface TicketFormFieldDefinition {
     sortOrder: number;
     width: number;
     isActive: boolean;
+    /** Read from the current form, never from the copy kept with a ticket, so changing it applies to existing tickets. */
+    showInDetails?: boolean;
 }
 
 export interface TicketFormTemplateDefinition {

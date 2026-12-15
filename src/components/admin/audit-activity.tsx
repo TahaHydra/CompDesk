@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import type { LogSortDirection } from '@/lib/log-filters';
 import { logAriaSort, LogDateColumnFilter, LogSelectColumnFilter, LogTextColumnFilter } from './log-column-filter';
 
@@ -46,8 +47,8 @@ function actionGroup(action: string) {
 export function AuditActivity() {
     const { language, t } = useLanguage();
     const [page, setPage] = useState(1);
-    const [search, setSearch] = useState('');
-    const [filters, setFilters] = useState(emptyFilters);
+    const [search, setSearch] = useRememberedState<string>('logs-search', '');
+    const [filters, setFilters] = useRememberedState('logs', emptyFilters);
     const [sort, setSort] = useState<{ column: SortColumn; direction: LogSortDirection }>();
     const date = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', {
         dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',

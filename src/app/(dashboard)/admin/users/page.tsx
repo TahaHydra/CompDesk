@@ -31,6 +31,7 @@ import { DepartmentOptions } from '@/components/department-options';
 import { RequestAccessMenu } from '@/components/admin/request-access-menu';
 import { StaffAccessDialog } from '@/components/admin/staff-access-dialog';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { activationLabel } from '@/lib/i18n';
 import { formatRole } from '@/lib/ticket-display';
 
@@ -41,10 +42,10 @@ export default function AdminUsersPage() {
     const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN';
     const roleOptions = isSuperAdmin ? ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] : ['USER', 'AGENT', 'ADMIN'];
     const queryClient = useQueryClient();
-    const [searchQuery, setSearchQuery] = useState('');
+    const [searchQuery, setSearchQuery] = useRememberedState<string>('users-search', '');
     const [paging, setPaging] = useState({ page: 1, limit: 25, q: '' });
-    const [status, setStatus] = useState<'all' | 'active' | 'inactive'>('all');
-    const [department, setDepartment] = useState('all');
+    const [status, setStatus] = useRememberedState<'all' | 'active' | 'inactive'>('users-status', 'all');
+    const [department, setDepartment] = useRememberedState<string>('users-department', 'all');
     const [selected, setSelected] = useState<string[]>([]);
     const [bulkConfirm, setBulkConfirm] = useState<{ isActive: boolean; mode: 'ids' | 'filter'; count: number } | null>(null);
     // A selection only applies to the rows currently shown.

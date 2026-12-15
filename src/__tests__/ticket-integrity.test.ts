@@ -60,10 +60,10 @@ describe('ticket presence and retained history contracts', () => {
         const getHandler = route.slice(0, route.indexOf('// PATCH /api/tickets/[id]'));
         const presence = source('src/app/api/tickets/[id]/presence/route.ts');
         expect(getHandler).not.toContain('prisma.ticket.update');
-        expect(getHandler).toContain('ticketPresence.findMany');
+        expect(getHandler).toContain('activeViewers(id)');
+        expect(source('src/lib/ticket-presence.ts')).not.toMatch(/\.(create|update|upsert|delete)/);
         expect(presence).toContain('ticketPresence.upsert');
         expect(presence).toContain('exclusive: false');
-        expect(source('src/app/(dashboard)/tickets/[id]/page.tsx')).toContain("window.setInterval(heartbeat, 45_000)");
     });
 
     it('separates first assignment from first public response', () => {

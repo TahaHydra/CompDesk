@@ -46,6 +46,7 @@ export const templateFieldInputSchema = z.object({
     sortOrder: z.number().int().min(0).max(100000),
     width: z.number().int().min(1).max(12).default(12),
     isActive: z.boolean().default(true),
+    showInDetails: z.boolean().optional(),
 }).superRefine((field, ctx) => {
     const selectionField = field.type === FormFieldType.DROPDOWN || field.type === FormFieldType.MULTISELECT;
     if (selectionField && field.builtIn !== BuiltInTicketField.TAGS && field.options.length === 0) {

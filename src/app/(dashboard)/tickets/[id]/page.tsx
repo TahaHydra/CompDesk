@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 
-import { use, useCallback, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -23,7 +23,6 @@ import {
     Hand, Pencil, X, Check, ChevronDown,
     RotateCcw,
 } from 'lucide-react';
-import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { ticketHistoryText } from '@/lib/ticket-history';
@@ -34,11 +33,15 @@ import { TicketReminders } from '@/components/tickets/ticket-reminders';
 import { TagChip } from '@/components/tags/tag-chip';
 import { TagPicker, type TagPickerOption } from '@/components/tags/tag-picker';
 import { describeTagScope, isTagAvailable, type NamedTagScope } from '@/lib/tag-scope';
+import { BackToListLink, useLastTicketList } from '@/components/tickets/back-to-list';
 import { TicketViewers } from '@/components/tickets/ticket-viewers';
+import { useTicketPresence } from '@/components/tickets/use-ticket-presence';
 import { UserSearchCombobox } from '@/components/tickets/user-search-combobox';
 import { SavedRepliesMenu } from '@/components/tickets/saved-replies-menu';
 import { PersonName, roleLabel } from '@/components/people/person-name';
 import { useLanguage } from '@/components/providers/language-provider';
+import { ticketAnswers } from '@/lib/ticket-form/answers';
+import { localizedTemplateText } from '@/lib/ticket-form/built-in-text';
 import { parseTicketContent } from '@/lib/ticket-content';
 import { RichTextEditor, type RichTextEditorHandle } from '@/components/rich-text/lazy-rich-text-editor';
 import { RichContent, type InlineImage } from '@/components/rich-text/rich-content';
@@ -85,20 +88,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
 
     const isAgent = session?.user?.role === 'AGENT' || session?.user?.role === 'ADMIN' || session?.user?.role === 'SUPER_ADMIN';
 
-    useEffect(() => {
-        if (!isAgent) return;
-        let active = true;
-        const heartbeat = () => {
-            if (active) void fetch(`/api/tickets/${id}/presence`, { method: 'POST' });
-        };
-        heartbeat();
-        const interval = window.setInterval(heartbeat, 45_000);
-        return () => {
-            active = false;
-            window.clearInterval(interval);
-            void fetch(`/api/tickets/${id}/presence`, { method: 'DELETE', keepalive: true });
-        };
-    }, [id, isAgent]);
+    const viewers = useTicketPresence(id, isAgent);
+    const listHref = useLastTicketList();
     const { data: ticket, isLoading, isError, error, refetch } = useQuery({
         queryKey: ['ticket', id],
         queryFn: async () => {
@@ -158,7 +149,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             return res.json();
         },
         onSuccess: () => {
-            for (const queryKey of [['ticket', id], ['tickets'], ['queue-tickets'], ['dashboard-stats']]) void queryClient.invalidateQueries({ queryKey });
+            for (const queryKey of [['ticket', id], ['tickets'], ['dashboard-stats']]) void queryClient.invalidateQueries({ queryKey });
             toast({ title: t('Ticket updated') });
         },
         onError: (e: Error) => {
@@ -187,8 +178,6 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             setAssignmentCandidateId('');
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
-            queryClient.invalidateQueries({ queryKey: ['queue-tickets'] });
-            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             toast({ title: t(payload.alreadyAssigned ? 'Already assigned' : operation === 'remove' || operation === 'unclaim' ? 'Assignee removed' : 'Assignee added') });
         },
@@ -278,7 +267,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         },
         onSuccess: () => {
             toast({ title: t('Ticket withdrawn') });
-            router.push('/tickets');
+            router.push(listHref);
         },
         onError: (e: Error) => {
             toast({ title: t('Error'), description: t(e.message), variant: 'destructive' });
@@ -382,13 +371,17 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             <div className="flex flex-col items-center justify-center py-20 text-center">
                 <XCircle className="h-12 w-12 text-destructive mb-4" />
                 <h2 className="text-xl font-bold">{t(isError && (error as Error & { status?: number })?.status !== 404 ? 'Ticket could not be loaded' : 'Ticket not found')}</h2>{isError ? <Button variant="outline" onClick={() => void refetch()}>{t('Retry')}</Button> : null}
-                <Button asChild variant="outline" className="mt-4"><Link href="/tickets">{t("Back to tickets")}</Link></Button>
+                <Button asChild variant="outline" className="mt-4"><BackToListLink>{t("Back to tickets")}</BackToListLink></Button>
             </div>
         );
     }
 
     const activeAttachments = visibleAttachments.filter((attachment) => !attachment.deletedAt && attachment.path);
     const isRequester = ticket.requesterId === session?.user?.id;
+    const form = ticket.historicalForm;
+    const formAnswers = ticketAnswers(form, language, t);
+    const formName = form ? localizedTemplateText({ name: form.templateName, isSystemDefault: form.isSystemDefault }, t).name : '';
+    const formVersion = form ? t('Version {version}', { version: form.version }) : undefined;
     const assignments = ticket.assignments ?? [];
     type TicketTagView = { id: string; name: string; color: string; allDepartments?: boolean; scopes?: NamedTagScope[] };
     const ticketTags: TicketTagView[] = (ticket.tags ?? []).map((entry: { tag: TicketTagView }) => entry.tag);
@@ -533,11 +526,12 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     };
 
     return (
-        <div className="space-y-6">
+        // Titles, messages and answers can hold links and references without a space; they wrap instead of widening a phone.
+        <div className="space-y-6 break-words">
             {/* Header */}
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex min-w-0 items-start gap-2 sm:gap-3">
-<Button asChild variant="ghost" size="icon" className="shrink-0"><Link href="/tickets" aria-label={t("Back to tickets")}><ArrowLeft className="h-4 w-4" /></Link></Button>
+                    <Button asChild variant="ghost" size="icon" className="shrink-0"><BackToListLink aria-label={t("Back to tickets")}><ArrowLeft className="h-4 w-4" /></BackToListLink></Button>
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-sm text-muted-foreground">{ticket.key}</span>
@@ -556,7 +550,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-2 pl-11 sm:pl-0">
-                    {isAgent ? <TicketViewers viewers={ticket.presenceInfo?.viewers} currentUserId={session?.user?.id} /> : null}
+                    {isAgent ? <TicketViewers viewers={viewers ?? ticket.presenceInfo?.viewers} currentUserId={session?.user?.id} /> : null}
                     {isAgent && ticket.status !== 'WITHDRAWN' && !assignedToCurrentUser ? (
                         <Button onClick={() => runAssignment('claim')} className="gap-2 bg-emerald-600 shadow-lg hover:bg-emerald-700" disabled={assignmentMutation.isPending}>
                             <Hand className="h-4 w-4" /> {t("Claim Ticket")}
@@ -606,28 +600,18 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     </Card>
 
                     {/* Immutable historical form submission */}
-                    {ticket.historicalForm && ticket.historicalForm.fields.some((field: { builtIn: string | null }) => !field.builtIn) ? (
+                    {formAnswers.answers.length ? (
                         <Card className="border-0 shadow-sm">
                             <CardHeader className="pb-3">
-                                <CardTitle className="text-base">{t('Submitted answers')}</CardTitle>
-                                <p className="text-xs text-muted-foreground">{ticket.historicalForm.templateName} {t("· version")} {ticket.historicalForm.version}</p>
+                                <CardTitle className="text-base leading-snug" title={formVersion}>{formName}</CardTitle>
                             </CardHeader>
                             <CardContent className="space-y-3">
-                                {ticket.historicalForm.fields
-                                    .filter((field: { builtIn: string | null }) => !field.builtIn)
-                                    .map((field: { id: string; fieldKey: string; label: string }) => {
-                                        const value = ticket.historicalForm.values[field.fieldKey];
-                                        if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) return null;
-                                        const display = typeof value === 'boolean' ? (value ? t('Yes') : t('No')) : Array.isArray(value)
-                                            ? value.map((item) => typeof item === 'object' && item && 'filename' in item ? String(item.filename) : String(item)).join(', ')
-                                            : String(value);
-                                        return (
-                                            <div key={field.id} className="flex flex-col text-sm">
-                                                <span className="text-xs text-muted-foreground">{field.label}</span>
-                                                <span className="mt-0.5 whitespace-pre-wrap font-medium">{display}</span>
-                                            </div>
-                                        );
-                                    })}
+                                {formAnswers.answers.map((answer) => (
+                                    <div key={answer.id} className="flex flex-col text-sm">
+                                        <span className="text-xs text-muted-foreground">{answer.label}</span>
+                                        <span className="mt-0.5 whitespace-pre-wrap font-medium">{answer.text}</span>
+                                    </div>
+                                ))}
                             </CardContent>
                         </Card>
                     ) : null}
@@ -665,7 +649,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             <Separator className="my-4" />
                             <div className="space-y-3">
                                 {isAgent && ticket.status !== 'WITHDRAWN' && (
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <Button
                                             variant={isInternal ? 'default' : 'outline'}
                                             size="sm"
@@ -726,11 +710,11 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         <CardContent className="space-y-3">
                             <div className="flex justify-between gap-4 text-sm">
                                 <span className="shrink-0 text-muted-foreground">{t("Department")}</span>
-                                <span className="text-right font-medium">{ticket.queue?.name}</span>
+                                <span className="min-w-0 text-right font-medium">{ticket.queue?.name}</span>
                             </div>
                             <div className="flex justify-between gap-4 text-sm">
                                 <span className="shrink-0 text-muted-foreground">{t("Category")}</span>
-                                <span className="text-right font-medium">{ticket.category?.name ?? '—'}</span>
+                                <span className="min-w-0 text-right font-medium">{ticket.category?.name ?? '—'}</span>
                             </div>
                             {ticket.tagPermissions?.visible ? (
                                 <div className="flex justify-between gap-4 text-sm">
@@ -752,10 +736,16 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                     <span key={assignment.userId}>{index > 0 ? ', ' : null}<PersonName person={assignment.user} ticketId={ticket.id} hint={ticket.peopleHints?.[assignment.userId]} /></span>
                                 )) : t('Unassigned')}</span>
                             </div>
+                            {formAnswers.details.map((answer) => (
+                                <div key={answer.id} className="flex justify-between gap-4 text-sm">
+                                    <span className="line-clamp-2 max-w-[50%] shrink-0 text-muted-foreground" title={answer.label}>{answer.label}</span>
+                                    <span className="line-clamp-2 min-w-0 text-right font-medium" title={answer.text}>{answer.text}</span>
+                                </div>
+                            ))}
                             {ticket.historicalForm ? (
                                 <div className="flex justify-between gap-4 text-sm">
                                     <span className="text-muted-foreground">{t("Ticket form")}</span>
-                                    <span className="text-right font-medium">{ticket.historicalForm.templateName} v{ticket.historicalForm.version}</span>
+                                    <span className="line-clamp-2 min-w-0 text-right font-medium" title={`${formName} · ${formVersion}`}>{formName}</span>
                                 </div>
                             ) : null}
                             <Separator />

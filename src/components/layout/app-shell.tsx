@@ -111,11 +111,14 @@ export default function AppShell({
     initialSession,
     version,
     organizationsEnabled = false,
+    statisticsEnabled = true,
 }: {
     children: React.ReactNode;
     initialSession: Session;
     version: string;
     organizationsEnabled?: boolean;
+    /** Off for requesters unless a Super Admin shows them the page. */
+    statisticsEnabled?: boolean;
 }) {
     const { data: clientSession, status } = useSession();
     const branding = useBranding();
@@ -138,6 +141,7 @@ export default function AppShell({
     const accountMenuButton = useRef<HTMLButtonElement>(null);
 
     const userRole = session.user.role;
+    const showProjectLinks = branding.projectLinks === 'staff' ? userRole !== 'USER' : branding.projectLinks !== 'nobody';
     const isAdminUser = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
     const initials = session?.user?.name?.split(' ').map(n => n[0]).join('').toUpperCase() ?? '?';
 
@@ -262,7 +266,7 @@ export default function AppShell({
                 <ScrollArea className="flex-1 px-3 py-4">
                     <nav className="space-y-1">
                         {navItems
-                            .filter((item) => item.roles?.includes(userRole))
+                            .filter((item) => item.roles?.includes(userRole) && (statisticsEnabled || item.href !== '/statistics'))
                             .map((item) => (
                                 <NavLink key={item.href} item={{ ...item, label: t(item.label) }} active={isActive(item.href)} />
                             ))}
@@ -286,10 +290,10 @@ export default function AppShell({
                     )}
                 </ScrollArea>
 
-                {/* Attribution footer */}
-                <div className={cn('shrink-0 border-t px-3 py-3', collapsed ? 'flex flex-col items-center gap-2' : 'space-y-1')}>
+                {/* Updates and project links */}
+                <div className={cn('shrink-0 border-t px-3 py-3 empty:hidden', collapsed ? 'flex flex-col items-center gap-2' : 'space-y-1')}>
                     <UpdateFooterControl sidebarCollapsed={collapsed} />
-                    <div className={cn('flex items-center text-[11px] font-medium text-muted-foreground', collapsed ? 'flex-col gap-2' : 'gap-1.5')}>
+                    {showProjectLinks ? <div className={cn('flex items-center text-[11px] font-medium text-muted-foreground', collapsed ? 'flex-col gap-2' : 'gap-1.5')}>
                         <a
                             href="https://xhydra.fr"
                             target="_blank"
@@ -312,7 +316,7 @@ export default function AppShell({
                             <Github className="h-3 w-3 shrink-0" aria-hidden="true" />
                             {!collapsed && <span>GitHub</span>}
                         </a>
-                    </div>
+                    </div> : null}
                 </div>
 
                 {/* Collapse button — desktop only */}
@@ -450,9 +454,12 @@ export default function AppShell({
                                         <Shield className="mr-2 h-4 w-4" /> {t('Profile')}
                                     </Link>
                                 </DropdownMenuItem>
-                                <DropdownMenuItem className="cursor-pointer" onSelect={() => { openAboutAfterMenu.current = true; }}>
-                                    <Info className="mr-2 h-4 w-4" /> {t('About')}
-                                </DropdownMenuItem>
+                                {/* Staff keep the window: it also shows the version, the updates and the license. */}
+                                {showProjectLinks || userRole !== 'USER' ? (
+                                    <DropdownMenuItem className="cursor-pointer" onSelect={() => { openAboutAfterMenu.current = true; }}>
+                                        <Info className="mr-2 h-4 w-4" /> {t('About')}
+                                    </DropdownMenuItem>
+                                ) : null}
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                     onSelect={(event) => {

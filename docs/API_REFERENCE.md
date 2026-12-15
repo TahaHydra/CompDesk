@@ -272,7 +272,7 @@ Admin only. Returns a template and usage. `previewRole=USER|AGENT|ADMIN|SUPER_AD
 
 ### `PATCH /api/ticket-form-templates/[id]`
 
-Admin only. Replaces the editable definition and increments `version`. Each field contains a stable key, label, type, built-in identifier when applicable, placeholder/help text, required/default/options/validation/condition rules, role visibility/editability, order, width, and active state.
+Admin only. Replaces the editable definition and increments `version`. Each field contains a stable key, label, type, built-in identifier when applicable, placeholder/help text, required/default/options/validation/condition rules, role visibility/editability, order, width, active state, and the optional `showInDetails`.
 
 Supported types: `TEXT`, `TEXTAREA`, `DROPDOWN`, `MULTISELECT`, `CHECKBOX`, `DATE`, `FILE`.
 
@@ -298,7 +298,7 @@ The route verifies that the category belongs to the department and returns only 
 
 ### `GET /api/tickets`
 
-Lists tickets with role scoping and filters including `view`, `status`, `priority`, `queueId`, `search`, `assigneeId`, `sortBy`, `sortOrder`, `page`, and `limit`.
+Lists tickets with role scoping. Filters: `view`, `search`, `title`, `ticketKey`, `ticketId`, `status` and `priority` (comma-separated values), `queueId`, `categoryId`, `requesterId`, `assigneeId` (or `unassigned`), `tagIds`, and `createdFrom` / `createdBefore` (ISO 8601 in UTC, such as `2026-12-14T00:00:00Z`). Order with `sort` (`key`, `title`, `department`, `requester`, `assignee`, `status`, `priority`, `createdAt`, `updatedAt`) and `direction` (`asc` or `desc`); the default is the newest first. Tickets whose title or priority is hidden from the caller's role come last when ordered by that field. Page with `page` and `limit` (at most 50).
 
 ### `POST /api/tickets`
 

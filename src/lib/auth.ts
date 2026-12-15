@@ -324,6 +324,10 @@ export const authConfig: NextAuthConfig = {
             if (objectId) await prisma.user.update({ where: { id: user.id }, data: { entraObjectId: objectId } });
             void auditLog({ userId: user.id, action: 'auth.login', entity: 'auth', metadata: { method: 'sso', provider: account.provider } });
         },
+        async signOut(message) {
+            const userId = 'token' in message ? message.token?.id : null;
+            if (typeof userId === 'string') await prisma.ticketPresence.deleteMany({ where: { userId } });
+        },
         async linkAccount({ user, account }) {
             if (!SSO_PROVIDER_IDS.has(account.provider)) return;
             void auditLog({ userId: user.id, action: 'auth.account_linked', entity: 'auth', metadata: { provider: account.provider, issuer: account.provider === 'microsoft-entra-id' ? undefined : account.providerAccountId.split(' ')[0] } });

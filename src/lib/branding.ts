@@ -51,6 +51,7 @@ export const DEFAULT_BRANDING: BrandingConfig = {
     showLocalLogin: true,
     showMicrosoftLogin: true,
     showNavigationLogo: true,
+    projectLinks: 'everyone',
     microsoftButtonText: 'Sign in with Microsoft',
 };
 

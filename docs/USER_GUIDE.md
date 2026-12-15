@@ -12,9 +12,17 @@ Demo credentials are hidden by default. For a clean development database, `npm r
 
 New accounts start in the language selected during installation unless they already have a supported preference. Open **My Profile** (**Mon profil**), choose **English** or **Français**, and save. Only your account changes, and it keeps your choice if a Super Admin later changes the workspace language in **Admin → Settings → Language**. Your choice follows you to other devices and applies to the whole interface, including administration, dates, error messages and the emails CompDesk sends you. The built-in ticket form and its fields (Title, Description, Priority, Severity, Attachments and Tags) are translated too. Anything your organization wrote stays as written: department, category and tag names, custom fields, custom forms and messages. If an administrator renames a built-in field, everyone sees that name.
 
+## Ticket lists
+
+Select a heading in the dashboard, **Tickets** or **Department Inbox** table to order the list or filter it by that column. Several statuses or priorities can be chosen together. **Filters** opens every filter in one window, including tags; on a phone, where tickets are shown as cards, it is also where you choose the order. **Reset filters** clears them all.
+
+Filters and order stay while the browser tab is open, also after opening a ticket and coming back. They are part of the address, so a filtered list can be bookmarked or sent to a colleague, who only sees the tickets they may open.
+
+On the dashboard, select a number such as **In progress** to show those tickets in the table below. Select it again to show every ticket.
+
 ## Statistics
 
-Open **Statistics** in the sidebar. Requesters see only their own requests. Staff see the same departments as in **Department Inbox**, including access through groups. Super Admins see every department.
+Open **Statistics** in the sidebar. Requesters do not see this page unless a Super Admin turns on **Settings → Features → Statistics for requesters**, and then see only their own requests. Staff see the same departments as in **Department Inbox**, including access through groups. Super Admins see every department.
 
 **Overview** shows the last 7, 30, 90 or 365 days in UTC, including today. Choose **Calendar year** to review a specific year. For example, choose 2024 to see January through December 2024, including leap day. The current year runs through today. Annual charts show monthly totals. Hover, tap or focus a pair of bars for exact dates and counts. Staff can narrow the results to one department.
 
@@ -206,6 +214,7 @@ Administrators can see and work with the shared template library regardless of d
 - configure conditional visibility and role visibility/editability;
 - reorder fields with keyboard-accessible arrow controls;
 - choose 1–12 column widths;
+- show a short custom field in the **Details** panel of tickets with **Show in ticket details**. It takes two lines at most; a longer answer also stays complete with the other answers. The choice applies to existing tickets too. Multiline text and files always stay with the answers;
 - interactively preview as User, Agent, Admin, or Super Admin;
 - inspect all department/category assignments and historical usage;
 - archive/restore unused or assigned custom templates.

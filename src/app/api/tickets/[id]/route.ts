@@ -10,6 +10,7 @@ import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
+import { activeViewers, PRESENCE_SECONDS } from '@/lib/ticket-presence';
 import { canAccessTicket, canDeleteTicket, canHandleTicketsAt, staffAtWhere } from '@/lib/permissions';
 import { fieldsVisibleToRoleFromSnapshot, parseTicketFormSchemaSnapshot } from '@/lib/ticket-form/validation';
 import { authenticatedAttachmentUrl } from '@/lib/attachment-storage';
@@ -55,6 +56,7 @@ export async function GET(
                     orderBy: { createdAt: 'asc' },
                 },
                 attachments: true,
+                resolvedTemplate: { select: { isSystemDefault: true, fields: { where: { showInDetails: true }, select: { fieldKey: true } } } },
             },
         });
 
@@ -108,6 +110,7 @@ export async function GET(
         ticket.timeline = ticket.timeline.map((event) => projectTicketTimelineEvent(ticket, event, session.user.role));
         const snapshot = parseTicketFormSchemaSnapshot(ticket.formSchemaSnapshot);
         const historicalFields = fieldsVisibleToRoleFromSnapshot(ticket.formSchemaSnapshot, session.user.role);
+        const detailFields = new Set(ticket.resolvedTemplate?.fields.map((field) => field.fieldKey));
         const storedValues = ticket.submittedFormValues && typeof ticket.submittedFormValues === 'object' && !Array.isArray(ticket.submittedFormValues)
             ? ticket.submittedFormValues as Record<string, unknown>
             : {};
@@ -161,22 +164,12 @@ export async function GET(
         // Read-only, non-exclusive viewer presence. Heartbeats use the dedicated
         // presence endpoint and never mutate ticket business timestamps. Never used for authorization.
         const activePresence = isAgentOrAbove(session.user.role)
-            ? await prisma.ticketPresence.findMany({
-                where: {
-                    ticketId: id,
-                    lastSeenAt: { gte: new Date(Date.now() - 90_000) },
-                },
-                select: {
-                    lastSeenAt: true,
-                    user: { select: { id: true, name: true, image: true } },
-                },
-                orderBy: { lastSeenAt: 'desc' },
-            })
+            ? await activeViewers(id)
             : [];
         const presenceInfo = {
-            viewers: activePresence.map((entry) => ({ ...entry.user, lastSeenAt: entry.lastSeenAt })),
+            viewers: activePresence,
             exclusive: false,
-            expiresAfterSeconds: 90,
+            expiresAfterSeconds: PRESENCE_SECONDS,
         };
 
         const projectedTicket = projectTicketBuiltIns(ticket, session.user.role);
@@ -227,6 +220,7 @@ export async function GET(
             })),
             formSchemaSnapshot: undefined,
             submittedFormValues: undefined,
+            resolvedTemplate: undefined,
         };
         // Contact details follow the organisation's people privacy policy (Admin → Settings → Privacy).
         const safeTicket = redactTicketPeople(unredactedTicket, privacy);
@@ -251,7 +245,9 @@ export async function GET(
                 templateId: snapshot.templateId,
                 templateName: snapshot.templateName,
                 version: snapshot.version,
-                fields: historicalFields,
+                isSystemDefault: Boolean(ticket.resolvedTemplate?.isSystemDefault),
+                // Where an answer is shown is a choice of the form as it is today.
+                fields: historicalFields.map((field) => ({ ...field, showInDetails: detailFields.has(field.fieldKey) })),
                 values: historicalValues,
             } : null,
         }));

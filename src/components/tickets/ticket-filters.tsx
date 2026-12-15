@@ -1,0 +1,282 @@
+'use client';
+
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { SlidersHorizontal, X } from 'lucide-react';
+import { DepartmentOptions } from '@/components/department-options';
+import { useLanguage } from '@/components/providers/language-provider';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
+import { TagChip } from '@/components/tags/tag-chip';
+import { TagPicker, type TagPickerOption } from '@/components/tags/tag-picker';
+import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
+import type { TicketList } from '@/components/tickets/use-ticket-list';
+import { UserSearchCombobox } from '@/components/tickets/user-search-combobox';
+import { Button } from '@/components/ui/button';
+import { orderLabel } from '@/components/ui/column-menu';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { describeTagScope, isTagAvailable, type NamedTagScope } from '@/lib/tag-scope';
+import type { SortDirection, TicketFilters, TicketSort } from '@/lib/ticket-list';
+import { PRIORITIES } from '@/lib/ticket-levels';
+import { STATUS_CHOICES } from '@/lib/ticket-statuses';
+
+export const COLUMN_LABELS: Record<TicketSort, string> = {
+    key: 'ID', title: 'Title', department: 'Department', requester: 'Requester', assignee: 'Assignee',
+    status: 'Status', priority: 'Priority', createdAt: 'Created', updatedAt: 'Updated',
+};
+export const isDateColumn = (column: TicketSort) => column === 'createdAt' || column === 'updatedAt';
+
+interface Option { id: string; name: string }
+interface FilterTag extends Option { color?: string; allDepartments?: boolean; scopes?: NamedTagScope[] }
+interface FieldProps { list: TicketList }
+
+async function loadOptions<T>(url: string, failure: string): Promise<T[]> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(failure);
+    const payload = await response.json();
+    if (!Array.isArray(payload)) throw new Error('The server returned an invalid list');
+    return payload;
+}
+
+/** A text filter. The list follows a moment after typing stops, or at once on Enter or when leaving the field. */
+export function FilterInput({ value, onChange, ...props }: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChange'> & { value: string; onChange: (value: string) => void }) {
+    const [draft, setDraft] = useState(value);
+    const applied = useRef(value);
+    const latest = useRef(onChange);
+    useEffect(() => { latest.current = onChange; }, [onChange]);
+    const apply = (text: string) => {
+        if (text.trim() === applied.current) return;
+        applied.current = text.trim();
+        latest.current(applied.current);
+    };
+    // Follows a reset or a link, but never overwrites what is being typed.
+    useEffect(() => {
+        if (value === applied.current) return;
+        applied.current = value;
+        setDraft(value);
+    }, [value]);
+    useEffect(() => {
+        const timer = window.setTimeout(() => apply(draft), 250);
+        return () => window.clearTimeout(timer);
+    }, [draft]);
+    return (
+        <Input type="search" maxLength={100} {...props} value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => apply(draft)}
+            onKeyDown={(event) => { if (event.key === 'Enter') apply(draft); }} />
+    );
+}
+
+function Choices({ label, options, selected, onChange }: {
+    label: string;
+    /** One choice may stand for several stored values. */
+    options: Array<{ values: readonly string[]; badge: ReactNode }>;
+    selected: string[];
+    onChange: (values: string[]) => void;
+}) {
+    return (
+        <fieldset className="grid gap-0.5">
+            <legend className="sr-only">{label}</legend>
+            {options.map(({ values, badge }) => {
+                const checked = values.some((value) => selected.includes(value));
+                return (
+                    <label key={values[0]} className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-2 hover:bg-muted">
+                        <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" checked={checked}
+                            onChange={() => onChange(checked ? selected.filter((value) => !values.includes(value)) : [...selected, ...values])} />
+                        {badge}
+                    </label>
+                );
+            })}
+        </fieldset>
+    );
+}
+
+function StatusField({ list }: FieldProps) {
+    const { t } = useLanguage();
+    const { mode } = useStatusMode();
+    const options = STATUS_CHOICES[mode].map((status) => ({
+        values: mode === 'standard' && status === 'PENDING_USER' ? ['PENDING_USER', 'PENDING_AGENT'] : [status],
+        badge: <StatusBadge value={status} />,
+    }));
+    return <Choices label={t('Status')} options={options} selected={list.filters.statuses} onChange={(statuses) => list.change({ statuses })} />;
+}
+
+function PriorityField({ list }: FieldProps) {
+    const { t } = useLanguage();
+    const options = [...PRIORITIES].reverse().map((value) => ({ values: [value], badge: <PriorityBadge value={value} /> }));
+    return <Choices label={t('Priority')} options={options} selected={list.filters.priorities} onChange={(priorities) => list.change({ priorities })} />;
+}
+
+function ReferenceField({ list }: FieldProps) {
+    const { t } = useLanguage();
+    return <FilterInput aria-label={t('Ticket reference')} placeholder={t('2524, TCK-2026-000001 or UUID')} value={list.filters.reference} onChange={(reference) => list.change({ reference })} />;
+}
+
+function TitleField({ list }: FieldProps) {
+    const { t } = useLanguage();
+    return <FilterInput aria-label={t('Title contains')} placeholder={t('Title contains')} value={list.filters.title} onChange={(title) => list.change({ title })} />;
+}
+
+function DepartmentField({ list }: FieldProps) {
+    const { t } = useLanguage();
+    const { queueId, categoryId } = list.filters;
+    const departments = useQuery<Option[]>({ queryKey: ['queues', 'accessible'], queryFn: () => loadOptions('/api/queues?accessible=true', 'Failed to load departments') });
+    const categories = useQuery<Option[]>({ queryKey: ['categories', 'ticket-filters', queueId], enabled: queueId !== 'all', queryFn: () => loadOptions(`/api/categories?queueId=${encodeURIComponent(queueId)}`, 'Failed to load categories') });
+    // A link may name a department that can no longer be chosen.
+    const unlisted = queueId !== 'all' && departments.data && !departments.data.some((department) => department.id === queueId);
+    const error = departments.error ?? categories.error;
+    return (
+        <div className="space-y-2">
+            <Select value={queueId} onValueChange={(value) => list.change({ queueId: value, categoryId: 'all' })}>
+                <SelectTrigger aria-label={t('Department')}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">{t('All departments')}</SelectItem>
+                    {unlisted ? <SelectItem disabled value={queueId}>{list.tickets.find((ticket) => ticket.queue?.id === queueId)?.queue?.name ?? t('Unavailable department')}</SelectItem> : null}
+                    <DepartmentOptions departments={departments.data ?? []} />
+                </SelectContent>
+            </Select>
+            {queueId !== 'all' ? (
+                <Select value={categoryId} onValueChange={(value) => list.change({ categoryId: value })}>
+                    <SelectTrigger aria-label={t('Category')}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">{t('All categories')}</SelectItem>
+                        {(categories.data ?? []).map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}
+                    </SelectContent>
+                </Select>
+            ) : null}
+            {error ? <p role="alert" className="text-xs text-destructive">{t(error.message)}</p> : null}
+        </div>
+    );
+}
+
+function RequesterField({ list }: FieldProps) {
+    const { queueId, requesterId } = list.filters;
+    const shown = list.tickets.find((ticket) => ticket.requester?.id === requesterId)?.requester;
+    return <UserSearchCombobox kind="requester" queueId={queueId === 'all' ? undefined : queueId} value={requesterId} selectedUser={shown} allowAny onValueChange={(value) => list.change({ requesterId: value })} />;
+}
+
+function AssigneeField({ list }: FieldProps) {
+    const { queueId, assigneeId } = list.filters;
+    const shown = list.tickets.flatMap((ticket) => ticket.assignees ?? []).find((person) => person.id === assigneeId);
+    return <UserSearchCombobox kind="assignee" queueId={queueId === 'all' ? undefined : queueId} value={assigneeId} selectedUser={shown} allowAny allowUnassigned onValueChange={(value) => list.change({ assigneeId: value })} />;
+}
+
+function DateField({ list }: FieldProps) {
+    const { t } = useLanguage();
+    const id = useId();
+    const { from, to } = list.filters;
+    return (
+        <div className="grid grid-cols-2 gap-2">
+            <div className="min-w-0 space-y-1"><Label htmlFor={`${id}-from`} className="text-xs text-muted-foreground">{t('From day')}</Label><Input id={`${id}-from`} type="date" value={from} max={to || undefined} className="px-2" onChange={(event) => list.change({ from: event.target.value })} /></div>
+            <div className="min-w-0 space-y-1"><Label htmlFor={`${id}-to`} className="text-xs text-muted-foreground">{t('To day')}</Label><Input id={`${id}-to`} type="date" value={to} min={from || undefined} className="px-2" onChange={(event) => list.change({ to: event.target.value })} /></div>
+        </div>
+    );
+}
+
+function TagField({ list }: FieldProps) {
+    const { t } = useLanguage();
+    const { queueId, categoryId, tagIds } = list.filters;
+    const { data = [] } = useQuery<FilterTag[]>({ queryKey: ['tags', 'ticket-filters'], queryFn: () => loadOptions('/api/tags', 'Failed to load tags') });
+    // Staff receive where each tag applies, so the choice follows the chosen department and category.
+    const fitting = queueId === 'all' ? data : data.filter((tag) => !tag.scopes || tag.allDepartments || (categoryId === 'all'
+        ? tag.scopes.some((scope) => scope.queueId === queueId)
+        : isTagAvailable({ allDepartments: false, scopes: tag.scopes }, queueId, categoryId)));
+    // Selected tags outside the current department stay listed so they can be seen and removed.
+    const selected = tagIds.flatMap((id) => data.find((tag) => tag.id === id) ?? []);
+    const options: TagPickerOption[] = [...fitting, ...selected.filter((tag) => !fitting.includes(tag))]
+        .map((tag) => ({ id: tag.id, name: tag.name, color: tag.color, hint: tag.scopes ? t(describeTagScope({ allDepartments: Boolean(tag.allDepartments), scopes: tag.scopes })) : undefined }));
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <TagPicker options={options} selected={tagIds} onChange={(next) => list.change({ tagIds: next })} label={t('Tags')} emptyText={t(queueId === 'all' ? 'No tags yet' : 'No tags are available in this department')} />
+            {selected.map((tag) => <TagChip key={tag.id} tag={tag} removeLabel={t('Remove tag {name}', { name: tag.name })} onRemove={() => list.change({ tagIds: tagIds.filter((id) => id !== tag.id) })} />)}
+        </div>
+    );
+}
+
+interface ColumnFilter {
+    /** Requesters only see their own tickets, so filters about people and departments are for staff. */
+    staffOnly?: boolean;
+    active: (filters: TicketFilters) => boolean;
+    cleared: Partial<TicketFilters>;
+    Field: (props: FieldProps) => ReactNode;
+}
+
+/** The filter behind each column heading. The same fields make up the Filters window. */
+const COLUMN_FILTERS: Partial<Record<TicketSort, ColumnFilter>> = {
+    status: { active: (filters) => filters.statuses.length > 0, cleared: { statuses: [] }, Field: StatusField },
+    priority: { active: (filters) => filters.priorities.length > 0, cleared: { priorities: [] }, Field: PriorityField },
+    key: { active: (filters) => Boolean(filters.reference), cleared: { reference: '' }, Field: ReferenceField },
+    title: { active: (filters) => Boolean(filters.title), cleared: { title: '' }, Field: TitleField },
+    department: { staffOnly: true, active: (filters) => filters.queueId !== 'all' || filters.categoryId !== 'all', cleared: { queueId: 'all', categoryId: 'all' }, Field: DepartmentField },
+    requester: { staffOnly: true, active: (filters) => filters.requesterId !== 'all', cleared: { requesterId: 'all' }, Field: RequesterField },
+    assignee: { staffOnly: true, active: (filters) => filters.assigneeId !== 'all', cleared: { assigneeId: 'all' }, Field: AssigneeField },
+    createdAt: { active: (filters) => Boolean(filters.from || filters.to), cleared: { from: '', to: '' }, Field: DateField },
+};
+
+export function columnFilter(column: TicketSort, role: string | undefined) {
+    const filter = COLUMN_FILTERS[column];
+    return filter && (!filter.staffOnly || role !== 'USER') ? filter : undefined;
+}
+
+/** Every filter and the order in one window. On a phone, where a ticket is a card without headings, it is the only place for them. */
+export function TicketFiltersButton({ list, columns }: FieldProps & { columns: readonly TicketSort[] }) {
+    const { t } = useLanguage();
+    const id = useId();
+    const [open, setOpen] = useState(false);
+    const { filterCount, order } = list;
+    const reset = () => list.reset({ view: list.filters.view });
+    const fields = (Object.keys(COLUMN_FILTERS) as TicketSort[]).flatMap((column) => {
+        const filter = columnFilter(column, list.role);
+        return filter ? [{ column, Field: filter.Field }] : [];
+    });
+    return (
+        <div className="flex items-center gap-1">
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogTrigger asChild>
+                    <Button variant="outline" className="h-9 gap-2">
+                        <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{t('Filters')}
+                        {filterCount ? <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-5 text-primary-foreground">{filterCount}</span> : null}
+                    </Button>
+                </DialogTrigger>
+                <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>{t('Filters and order')}</DialogTitle>
+                        <DialogDescription>{t('The list follows each change, and stays filtered when you open a ticket and come back.')}</DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-5 sm:grid-cols-2">
+                        <div className="min-w-0 space-y-1.5 sm:col-span-2">
+                            <Label htmlFor={`${id}-order`}>{t('Order by')}</Label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <Select value={order.column} onValueChange={(value) => { const column = value as TicketSort; list.change({ order: { column, direction: isDateColumn(column) ? 'desc' : 'asc' } }); }}>
+                                    <SelectTrigger id={`${id}-order`}><SelectValue /></SelectTrigger>
+                                    <SelectContent>{columns.map((column) => <SelectItem key={column} value={column}>{t(COLUMN_LABELS[column])}</SelectItem>)}</SelectContent>
+                                </Select>
+                                <Select value={order.direction} onValueChange={(value) => list.change({ order: { ...order, direction: value as SortDirection } })}>
+                                    <SelectTrigger aria-label={t('Order direction')}><SelectValue /></SelectTrigger>
+                                    <SelectContent>{(['asc', 'desc'] as const).map((direction) => <SelectItem key={direction} value={direction}>{t(orderLabel(direction, isDateColumn(order.column)))}</SelectItem>)}</SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                        {fields.map(({ column, Field }) => (
+                            <div key={column} className="min-w-0 space-y-1.5">
+                                <p className="text-sm font-medium">{t(COLUMN_LABELS[column])}</p>
+                                <Field list={list} />
+                            </div>
+                        ))}
+                        <div className="min-w-0 space-y-1.5 sm:col-span-2">
+                            <p className="text-sm font-medium">{t('Tags (matches any selected tag)')}</p>
+                            <TagField list={list} />
+                        </div>
+                    </div>
+                    <DialogFooter className="gap-2">
+                        {filterCount ? <Button variant="ghost" onClick={reset}>{t('Reset filters')}</Button> : null}
+                        <Button onClick={() => setOpen(false)}>{t(list.pagination.total === 1 ? 'Show {count} ticket' : 'Show {count} tickets', { count: list.pagination.total })}</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            {filterCount ? <Button variant="ghost" size="sm" className="h-9 gap-1 px-2" onClick={reset}><X className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{t('Reset filters')}</span></Button> : null}
+        </div>
+    );
+}

@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { EmailActivityItem, EmailActivityPage } from '@/app/api/email-activity/route';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -33,10 +34,10 @@ type Sort = { column: SortColumn; direction: LogSortDirection };
 
 export function EmailActivity() {
     const { language, t } = useLanguage();
-    const [view, setView] = useState<View>('history');
+    const [view, setView] = useRememberedState<View>('emails-view', 'history');
     const [page, setPage] = useState(1);
-    const [filters, setFilters] = useState({ history: emptyFilters, queue: emptyFilters });
-    const [search, setSearch] = useState({ history: '', queue: '' });
+    const [filters, setFilters] = useRememberedState('emails', { history: emptyFilters, queue: emptyFilters });
+    const [search, setSearch] = useRememberedState('emails-search', { history: '', queue: '' });
     const [sorting, setSorting] = useState<Partial<Record<View, Sort>>>({});
     const appliedFilters = filters[view];
     const sort = sorting[view];

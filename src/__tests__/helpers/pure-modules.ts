@@ -1,10 +1,12 @@
 import * as categoryTypes from '@/components/admin/category-types';
+import * as answers from '@/lib/ticket-form/answers';
 import * as builtInText from '@/lib/ticket-form/built-in-text';
 import * as dates from '@/lib/dates';
 import * as departmentGroups from '@/lib/department-groups';
 import * as ticketDisplay from '@/lib/ticket-display';
 import * as ticketHistory from '@/lib/ticket-history';
 import * as ticketLevels from '@/lib/ticket-levels';
+import * as ticketList from '@/lib/ticket-list';
 import * as ticketStatuses from '@/lib/ticket-statuses';
 import * as richText from '@/lib/rich-text';
 import * as previewKinds from '@/lib/attachment-preview-kind';
@@ -15,9 +17,13 @@ export const pureModules: Record<string, unknown> = {
     '@/lib/dates': dates,
     '@/lib/department-groups': departmentGroups,
     '@/lib/ticket-display': ticketDisplay,
+    '@/lib/ticket-form/answers': answers,
     '@/lib/ticket-form/built-in-text': builtInText,
     '@/lib/ticket-history': ticketHistory,
     '@/lib/ticket-levels': ticketLevels,
+    '@/lib/ticket-list': ticketList,
+    '@/components/tickets/use-ticket-presence': { useTicketPresence: () => undefined },
+    '@/components/tickets/back-to-list': { useLastTicketList: () => '/tickets', BackToListLink: 'BackToListLink' },
     '@/lib/ticket-statuses': ticketStatuses,
     '@/components/providers/status-mode-provider': { useStatusMode: () => ({ mode: 'classic', setMode: () => undefined }) },
     '@/lib/rich-text': richText,

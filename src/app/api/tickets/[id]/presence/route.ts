@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canAccessTicket, isAgentRole } from '@/lib/permissions';
+import { activeViewers } from '@/lib/ticket-presence';
 
 async function authorize(ticketId: string) {
     const session = await auth();
@@ -20,6 +21,7 @@ async function authorize(ticketId: string) {
     return { session, ticket };
 }
 
+/** Says this person has the ticket open, and answers with everyone who does. Open pages call it every few seconds. */
 export async function POST(_: Request, { params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
     const authorization = await authorize(id);
@@ -35,7 +37,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
             update: { lastSeenAt: now },
         }),
     ]);
-    return NextResponse.json({ active: true, lastSeenAt: now, exclusive: false });
+    return NextResponse.json({ active: true, lastSeenAt: now, exclusive: false, viewers: await activeViewers(id) });
 }
 
 export async function DELETE(_: Request, { params }: { params: Promise<{ id: string }> }) {

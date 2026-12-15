@@ -187,7 +187,7 @@ function SignInForm() {
                     </p>
                 ) : null}
 
-                <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground/80">
+                {branding.projectLinks === 'everyone' ? <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground/80">
                     {t('An open-source project by')}
                     <a
                         href="https://xhydra.fr"
@@ -199,7 +199,7 @@ function SignInForm() {
                         <Image src="/brand/xhydra-mark-white.png" alt="" aria-hidden="true" width={12} height={12} className="hidden dark:block" />
                         xHydra
                     </a>
-                </p>
+                </p> : null}
             </CardContent>
         </Card>
     );

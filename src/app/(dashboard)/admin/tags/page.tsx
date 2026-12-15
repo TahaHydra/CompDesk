@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { Lock, Pencil, Plus, Tag, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { DEFAULT_TAG_COLOR, TagChip } from '@/components/tags/tag-chip';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -38,7 +39,7 @@ export default function AdminTagsPage() {
     const queryClient = useQueryClient();
     const { data: session } = useSession();
     const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN';
-    const [filterQueueId, setFilterQueueId] = useState('all');
+    const [filterQueueId, setFilterQueueId] = useRememberedState<string>('tags', 'all');
     const [draft, setDraft] = useState<Draft | null>(null);
 
     const tagsQuery = useQuery<ManagedTag[]>({ queryKey: ['tags', 'manage'], queryFn: async () => json(await fetch('/api/tags?manage=true'), 'Failed to load tags') });

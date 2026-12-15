@@ -125,7 +125,7 @@ export function SavedRepliesMenu({ draft, onInsert, disabled = false }: {
     return (
         <Popover open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
             <PopoverTrigger asChild>
-                <Button type="button" variant="outline" size="sm" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} className="ml-auto gap-1.5 font-normal">
+                <Button type="button" variant="outline" size="sm" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} className="gap-1.5 font-normal sm:ml-auto">
                     <Bookmark className="h-3.5 w-3.5" />
                     {t('Saved replies')}
                     <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />

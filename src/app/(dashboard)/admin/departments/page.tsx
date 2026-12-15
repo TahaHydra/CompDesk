@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderKanban, Pencil, Plus, Trash2, UserCog } from 'lucide-react';
+import Link from 'next/link';
+import { FolderKanban, Pencil, Plus, Tags, Ticket, Trash2 } from 'lucide-react';
+import { AdminNameCell, AdminSearch, AdminTable, matchesSearch, type AdminColumn } from '@/components/admin/admin-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -17,10 +19,12 @@ import { PageHeader } from '@/components/layout/page-header';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { groupByOrganization } from '@/lib/department-groups';
 import { activationLabel } from '@/lib/i18n';
+import { localizedTemplateText } from '@/lib/ticket-form/built-in-text';
 
-interface Template { id: string; name: string; isSystemDefault: boolean; archivedAt: string | null }
+interface Template { id: string; name: string; description?: string | null; isSystemDefault: boolean; archivedAt: string | null }
 interface Administrator { id: string; name: string; email: string; role: string; isActive: boolean }
 interface DepartmentMember { id: string; role: string; user: Administrator }
 interface Department {
@@ -35,6 +39,13 @@ interface Department {
     organization: { id: string; name: string } | null;
     members: DepartmentMember[];
     _count: { tickets: number; categories: number };
+}
+
+const categoriesHref = (department: Department) => `/admin/categories?queueId=${department.id}`;
+const ticketsHref = (department: Department) => `/tickets?view=all&queueId=${department.id}`;
+
+function CountLink({ count, href }: { count: number; href: string }) {
+    return count ? <Link href={href} className="tabular-nums underline-offset-4 hover:underline">{count}</Link> : <span className="tabular-nums text-muted-foreground">0</span>;
 }
 
 export default function AdminDepartmentsPage() {
@@ -52,6 +63,7 @@ export default function AdminDepartmentsPage() {
     const [autoAssign, setAutoAssign] = useState(false);
     const [defaultTemplateId, setDefaultTemplateId] = useState('system');
     const [administratorIds, setAdministratorIds] = useState<string[]>([]);
+    const [deleting, setDeleting] = useState<Department | null>(null);
 
     const departmentsQuery = useQuery<Department[]>({
         queryKey: ['queues', 'admin'],
@@ -150,15 +162,39 @@ export default function AdminDepartmentsPage() {
             toast({ title: t("Department deleted") });
         },
         onError: (error: Error) => toast({ title: t("Department could not be deleted"), description: t(error.message), variant: 'destructive' }),
+        onSettled: () => setDeleting(null),
     });
 
     const toggleAdministrator = (userId: string, checked: boolean) => {
         setAdministratorIds((current) => checked ? [...new Set([...current, userId])] : current.filter((id) => id !== userId));
     };
-    const [organizationId, setOrganizationId] = useState('all');
+    const [view, setView] = useRememberedState('departments', { search: '', organizationId: 'all' });
+    const { organizationId } = view;
     const organizations = groupByOrganization(departmentsQuery.data ?? []).filter((group) => group.name);
     const filter = organizations.some((group) => group.id === organizationId) || (organizationId === 'none' && organizations.length) ? organizationId : 'all';
-    const departments = (departmentsQuery.data ?? []).filter((department) => filter === 'all' || (department.organization?.id ?? 'none') === filter);
+    const departments = (departmentsQuery.data ?? []).filter((department) => (filter === 'all' || (department.organization?.id ?? 'none') === filter)
+        && matchesSearch(view.search, department.name, department.description, department.organization?.name, ...department.members.map(({ user }) => user.name)));
+    const editLabel = isSuperAdmin ? t("Edit") : t("Assign template");
+    const formName = (department: Department) => department.defaultTemplate?.name ?? (systemTemplate ? localizedTemplateText(systemTemplate, t).name : t("System default"));
+    const administrators = (department: Department) => department.members.map(({ user }) => user.name).join(', ');
+    const columns: AdminColumn<Department>[] = [
+        {
+            id: 'name', label: t('Department'), order: (department) => department.name,
+            render: (department) => <AdminNameCell name={department.name} description={department.description} editLabel={editLabel} muted={!department.isActive} onEdit={() => openEdit(department)} />,
+        },
+        ...(organizations.length ? [{ id: 'organization', label: t('Organization'), className: 'md:hidden lg:table-cell', order: (department: Department) => department.organization?.name ?? '', render: (department: Department) => department.organization?.name ?? <span className="text-muted-foreground">—</span> }] : []),
+        {
+            id: 'status', label: t('Status'), plain: true, order: (department) => Number(!department.isActive),
+            render: (department) => <span className="inline-flex gap-1.5"><Badge variant={department.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'department', department.isActive)}</Badge><Badge variant="outline">{department.isPublic ? t("Public") : t('Private')}</Badge></span>,
+        },
+        {
+            id: 'form', label: t('Ticket form'), className: 'md:hidden lg:table-cell', order: formName,
+            render: (department) => <>{formName(department)}<span className="text-muted-foreground"> · {department.defaultTemplateId ? t("Explicit") : t("System fallback")}</span></>,
+        },
+        ...(isSuperAdmin ? [{ id: 'administrators', label: t('Administrators'), className: 'md:hidden xl:table-cell', order: administrators, render: (department: Department) => administrators(department) || <span className="text-muted-foreground">{t('Nobody')}</span> }] : []),
+        { id: 'categories', label: t('Categories'), order: (department) => department._count.categories, render: (department) => <CountLink count={department._count.categories} href={categoriesHref(department)} /> },
+        { id: 'tickets', label: t('Tickets'), order: (department) => department._count.tickets, render: (department) => <CountLink count={department._count.tickets} href={ticketsHref(department)} /> },
+    ];
 
     const readQueries = [departmentsQuery, templatesQuery, administratorsQuery];
     const readError = readQueries.find((query) => query.error)?.error;
@@ -178,73 +214,52 @@ export default function AdminDepartmentsPage() {
                 {isSuperAdmin ? <Button onClick={openCreate}><Plus className="mr-1 h-4 w-4" /> {t("Add department")}</Button> : null}
             </PageHeader>
 
-            {organizations.length ? (
-                <Select value={filter} onValueChange={setOrganizationId}>
-                    <SelectTrigger aria-label={t('Filter by organization')} className="sm:w-72"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">{t('All organizations')}</SelectItem>
-                        {organizations.map((group) => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}
-                        <SelectItem value="none">{t('No organization')}</SelectItem>
-                    </SelectContent>
-                </Select>
+            {departmentsQuery.data?.length ? (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <AdminSearch label={t('Search departments…')} value={view.search} onChange={(search) => setView({ ...view, search })} />
+                    {organizations.length ? (
+                        <Select value={filter} onValueChange={(organizationId) => setView({ ...view, organizationId })}>
+                            <SelectTrigger aria-label={t('Filter by organization')} className="sm:w-72"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">{t('All organizations')}</SelectItem>
+                                {organizations.map((group) => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}
+                                <SelectItem value="none">{t('No organization')}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    ) : null}
+                </div>
             ) : null}
 
             {!hasContent ? null : departments.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-                    {isSuperAdmin ? t("No departments have been created.") : t("You are not assigned as an administrator of any department. Ask a super administrator to assign you.")}
+                    {departmentsQuery.data?.length ? t('No departments match these filters.') : isSuperAdmin ? t("No departments have been created.") : t("You are not assigned as an administrator of any department. Ask a super administrator to assign you.")}
                 </div>
             ) : (
-                <div className="grid gap-4 md:grid-cols-2">
-                    {departments.map((department) => (
-                        <Card key={department.id}>
-                            <CardContent className="space-y-4 p-5">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <h2 className="font-semibold">{department.name}</h2>
-                                            <Badge variant={department.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'department', department.isActive)}</Badge>
-                                            <Badge variant="outline">{department.isPublic ? t("Public") : t('Private')}</Badge>
-                                            {department.organization ? <Badge variant="secondary">{department.organization.name}</Badge> : null}
-                                        </div>
-                                        <p className="mt-1 text-sm text-muted-foreground">{department.description || t("No description")}</p>
-                                    </div>
-                                </div>
-                                <div className="grid grid-cols-2 gap-3 text-sm">
-                                    <div><p className="text-xs text-muted-foreground">{t("Tickets")}</p><p className="font-medium">{department._count.tickets}</p></div>
-                                    <div><p className="text-xs text-muted-foreground">{t("Categories")}</p><p className="font-medium">{department._count.categories}</p></div>
-                                </div>
-                                <div className="rounded-md bg-muted/50 p-3 text-sm">
-                                    <span className="text-muted-foreground">{t("Default form:")} </span>
-                                    <span className="font-medium">{department.defaultTemplate?.name ?? systemTemplate?.name ?? t("System default")}</span>
-                                    <span className="text-xs text-muted-foreground"> · {department.defaultTemplateId ? t("Explicit") : t("System fallback")}</span>
-                                </div>
-                                {isSuperAdmin ? (
-                                    <div className="text-xs text-muted-foreground">
-                                        <UserCog className="mr-1 inline h-3.5 w-3.5" />
-                                        {department.members.length
-                                            ? department.members.map((member) => member.user.name).join(', ')
-                                            : t("No department administrators assigned")}
-                                    </div>
-                                ) : null}
-                                <div className="flex gap-2">
-                                    <Button size="sm" variant="outline" onClick={() => openEdit(department)}>
-                                        <Pencil className="mr-1 h-3.5 w-3.5" /> {isSuperAdmin ? t("Edit") : t("Assign template")}
-                                    </Button>
-                                    {isSuperAdmin && department._count.tickets === 0 && department._count.categories === 0 ? (
-                                        <ConfirmDestructiveAction
-                                            title={t("Delete department?")}
-                                            description={<>{t("The empty department")} <strong>{department.name}</strong> {t("will be permanently deleted.")}</>}
-                                            pending={remove.isPending}
-                                            onConfirm={() => remove.mutate(department.id)}
-                                            trigger={<Button size="sm" variant="destructive"><Trash2 className="mr-1 h-3.5 w-3.5" /> {t("Delete")}</Button>}
-                                        />
-                                    ) : null}
-                                </div>
-                            </CardContent>
-                        </Card>
-                    ))}
-                </div>
+                <AdminTable name="departments" rows={departments} columns={columns} actions={(department) => {
+                    const { tickets, categories } = department._count;
+                    return (
+                        <>
+                            <DropdownMenuItem onSelect={() => openEdit(department)}><Pencil className="mr-2 h-4 w-4" />{editLabel}</DropdownMenuItem>
+                            {categories ? <DropdownMenuItem asChild><Link href={categoriesHref(department)}><Tags className="mr-2 h-4 w-4" />{t('View categories')}</Link></DropdownMenuItem> : null}
+                            {tickets ? <DropdownMenuItem asChild><Link href={ticketsHref(department)}><Ticket className="mr-2 h-4 w-4" />{t('View tickets')}</Link></DropdownMenuItem> : null}
+                            {isSuperAdmin && !tickets && !categories ? (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleting(department)}><Trash2 className="mr-2 h-4 w-4" />{t('Delete')}</DropdownMenuItem>
+                                </>
+                            ) : null}
+                        </>
+                    );
+                }} />
             )}
+            <ConfirmDestructiveAction
+                open={Boolean(deleting)}
+                onOpenChange={(open) => { if (!open) setDeleting(null); }}
+                title={t("Delete department?")}
+                description={<>{t("The empty department")} <strong>{deleting?.name}</strong> {t("will be permanently deleted.")}</>}
+                pending={remove.isPending}
+                onConfirm={() => { if (deleting) remove.mutate(deleting.id); }}
+            />
 
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                 <DialogContent className="max-h-[90vh] overflow-y-auto">

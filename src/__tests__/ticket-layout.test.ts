@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { pureModules } from './helpers/pure-modules';
+import { formatCalendarDay } from '@/lib/dates';
 import { isFieldConditionVisible } from '@/lib/ticket-form/conditions';
 import { ticketFormSubmissionValues } from '@/lib/ticket-form/client-submission';
 
@@ -43,18 +44,6 @@ test('helper text follows controls and checkboxes have one accessible label', ()
     expect(flat.find((n) => n.type === 'input' && n.props.type === 'checkbox').props['aria-describedby']).toBeUndefined();
 });
 
-test.each(['dashboard', 'queue'])('%s still renders redacted priority without a priority badge', (page) => {
-    const redacted = { id: 't', key: 'T-1', title: 'Support request', status: 'NEW', priority: null, createdAt: '2026-10-02T10:00:00Z' };
-    const overrides = {
-        '@/components/providers/branding-provider': { useBranding: () => ({ shortApplicationName: 'CompDesk' }) },
-        'next/navigation': { useRouter: () => ({ replace: jest.fn() }), useSearchParams: () => new URLSearchParams() },
-        '@tanstack/react-query': { useQuery: ({ queryKey }: any) => ({ data: queryKey[0] === 'dashboard-stats' ? { stats: {}, recentTickets: [redacted], customLinks: [], ticketView: 'all' } : queryKey[0] === 'queue-tickets' ? { tickets: [redacted], pagination: { page: 1, pages: 1, total: 1 } } : [{ id: 'q', name: 'Department' }], isLoading: false }) },
-    };
-    const flat = nodes(render(`src/app/(dashboard)/${page}/page.tsx`, {}, redacted, {}, overrides));
-    expect(flat).toContain('Support request');
-    expect(flat.filter((node) => node?.type === 'PriorityBadge' && node.props.value != null)).toHaveLength(0);
-});
-
 test('detail renders redacted description and priority without badges or empty priority selectors', () => {
     const redacted = { id: 't', key: 'T-1', requesterId: 'me', requester: { name: 'Owner' }, title: 'Support request', status: 'NEW', priority: null, description: null, severity: null, createdAt: '2026-10-02T10:00:00Z', updatedAt: '2026-10-02T10:00:00Z', timeline: [] };
     const flat = nodes(render('src/app/(dashboard)/tickets/[id]/page.tsx', { params: { id: 't' } }, redacted));
@@ -92,4 +81,14 @@ test('opening author and submitted answers precede conversation; details precede
     expect(entries[1].props.className).toContain('mr-auto');
     expect(flat).toContain('Claim Ticket');
     expect(nodes(flat.find((n) => n.type === 'ConfirmDestructiveAction').props.trigger)).toContain('Withdraw');
+});
+
+test('answers to date fields read as dates, and a date typed in a text field stays as typed', () => {
+    const answer = (id: string, type: string) => ({ id, fieldKey: id, label: id, type, builtIn: null });
+    const ticket = { id: 't', requester: { name: 'Marie Curie' }, title: 'Visit', status: 'NEW', createdAt: '2026-10-02T10:00:00Z', updatedAt: '2026-10-02T10:00:00Z', timeline: [], historicalForm: { templateName: 'Visit', version: 1, fields: [answer('visit', 'DATE'), answer('imported', 'DATE'), answer('note', 'TEXT')], values: { visit: '2026-12-18', imported: 'next week', note: '2025-11-20' } } };
+    const flat = nodes(render('src/app/(dashboard)/tickets/[id]/page.tsx', { params: { id: 't' } }, ticket));
+    expect(flat).toEqual(expect.arrayContaining(['18/12/2026', 'next week', '2025-11-20']));
+    expect(flat).not.toContain('2026-12-18');
+    expect(formatCalendarDay('2026-12-18', 'fr')).toBe('18/12/2026');
+    expect(formatCalendarDay('2026-02-31', 'fr')).toBe('2026-02-31');
 });

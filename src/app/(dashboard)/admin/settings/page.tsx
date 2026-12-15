@@ -351,6 +351,11 @@ function FeatureFlagsTab() {
             label: t('Organizations'),
             desc: t('Group departments under organizations with their own administrators. Leave it off if departments are enough.'),
         },
+        {
+            key: 'feature_requester_statistics_enabled',
+            label: t('Statistics for requesters'),
+            desc: t('Show requesters a Statistics page about their own tickets. Their profile always shows how many they filed.'),
+        },
     ] as const;
 
     const toggleMutation = useMutation({

@@ -10,12 +10,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/use-toast';
 import { useLanguage } from '@/components/providers/language-provider';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
-import { brandingConfigSchema } from '@/lib/branding-schema';
+import { brandingConfigSchema, PROJECT_LINK_AUDIENCES } from '@/lib/branding-schema';
 import {
     getBrandingApiFieldErrors,
     getBrandingFieldErrors,
@@ -32,6 +33,8 @@ const ASSETS: Array<{ field: BrandingAssetField; label: string; help: string }> 
     { field: 'faviconUrl', label: 'Favicon', help: 'Browser tab icon; ICO or square image recommended' },
     { field: 'loginBackgroundImageUrl', label: 'Login background', help: 'Optional full-page background image' },
 ];
+
+const AUDIENCE_LABELS = { everyone: 'Shown to everyone', staff: 'Hidden from requesters', nobody: 'Hidden from everyone' } as const;
 
 class BrandingRequestError extends Error {
     constructor(message: string, readonly fieldErrors: BrandingFieldErrors = {}) {
@@ -237,6 +240,14 @@ export function BrandingSettings() {
                     })}
                 </CardContent>
             </Card>
+
+            <div className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div><Label htmlFor="project-links" className="text-base">{t('xHydra and GitHub links')}</Label><p className="text-sm text-muted-foreground">{t('Shown at the bottom of the navigation and, for everyone, on the sign-in page. Staff keep the About window, with the version and the license.')}</p></div>
+                <Select value={form.projectLinks} onValueChange={(value) => update('projectLinks', value as BrandingConfig['projectLinks'])}>
+                    <SelectTrigger id="project-links" className="shrink-0 sm:w-52"><SelectValue /></SelectTrigger>
+                    <SelectContent>{PROJECT_LINK_AUDIENCES.map((audience) => <SelectItem key={audience} value={audience}>{t(AUDIENCE_LABELS[audience])}</SelectItem>)}</SelectContent>
+                </Select>
+            </div>
 
             <ToggleSetting label={t('Show the logo in the navigation header')} description={t('The application name stays visible. The sign-in page, emails and favicon keep their own images.')} checked={form.showNavigationLogo} onChange={(checked) => update('showNavigationLogo', checked)} />
 

@@ -18,6 +18,7 @@ const booleanKeys = new Set([
     'feature_external_api_enabled',
     'feature_webhooks_enabled',
     'feature_organizations_enabled',
+    'feature_requester_statistics_enabled',
     'updates_automatic',
 ]);
 
