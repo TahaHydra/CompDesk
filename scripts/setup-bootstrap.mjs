@@ -635,6 +635,8 @@ async function install(input) {
                     feature_external_api_enabled: 'false',
                     feature_webhooks_enabled: 'false',
                 };
+                // A database that already holds tickets keeps the statuses its people know.
+                if (!(await client.query('SELECT id FROM tickets LIMIT 1')).rowCount) settings.ticket_statuses = 'standard';
                 Object.assign(settings, setupMailSettings(config, (value) => encryptEnvelope(value, settingsEncryptionKey)));
                 for (const [key, value] of Object.entries(settings)) {
                     await client.query(

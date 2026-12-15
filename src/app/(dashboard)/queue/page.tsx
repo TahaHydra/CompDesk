@@ -17,6 +17,8 @@ import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { formatDate } from '@/lib/dates';
 import { formatTicketValue } from '@/lib/ticket-display';
+import { STATUS_CHOICES, statusFilter } from '@/lib/ticket-statuses';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { PRIORITIES } from '@/lib/ticket-levels';
 
 const DEFAULT_LIMIT = 20;
@@ -26,11 +28,12 @@ const PAGE_SIZE_KEY = 'compdesk-queue-page-size';
 export default function QueueInboxPage() {
     const router = useRouter();
     const { t, language } = useLanguage();
+    const { mode: statusMode } = useStatusMode();
     const searchParams = useSearchParams();
 
     const [queueId, setQueueId] = useState(searchParams.get('queueId') ?? 'all');
     const [search, setSearch] = useState(searchParams.get('search') ?? '');
-    const [status, setStatus] = useState(searchParams.get('status') ?? 'all');
+    const [status, setStatus] = useState(statusFilter(searchParams.get('status') ?? 'all', statusMode));
     const [priority, setPriority] = useState(searchParams.get('priority') ?? 'all');
     const [page, setPage] = useState(Number(searchParams.get('page') ?? '1') || 1);
     const [limit, setLimit] = useState(() => {
@@ -58,12 +61,12 @@ export default function QueueInboxPage() {
         reconcilingUrl.current = true;
         const incoming = new URLSearchParams(urlSnapshot);
         setQueueId(incoming.get('queueId') ?? 'all'); setSearch(incoming.get('search') ?? '');
-        setStatus(incoming.get('status') ?? 'all'); setPriority(incoming.get('priority') ?? 'all');
+        setStatus(statusFilter(incoming.get('status') ?? 'all', statusMode)); setPriority(incoming.get('priority') ?? 'all');
         setPage(Math.max(1, Number(incoming.get('page') ?? '1') || 1));
         const requestedLimit = Number(incoming.get('limit'));
         const storedLimit = Number(localStorage.getItem(PAGE_SIZE_KEY));
         setLimit(PAGE_LIMITS.includes(requestedLimit as any) ? requestedLimit : PAGE_LIMITS.includes(storedLimit as any) ? storedLimit : DEFAULT_LIMIT);
-    }, [urlSnapshot]);
+    }, [urlSnapshot, statusMode]);
 
     // Persist page size
     useEffect(() => { localStorage.setItem(PAGE_SIZE_KEY, String(limit)); }, [limit]);
@@ -174,15 +177,17 @@ export default function QueueInboxPage() {
                         </div>
 
                         <Select value={status} onValueChange={(v) => { setStatus(v); setPage(1); }}>
-                            <SelectTrigger className="w-40 h-9"><SelectValue placeholder={t("Status")} /></SelectTrigger>
+                            <SelectTrigger className={statusMode === 'standard' ? 'w-52 h-9' : 'w-40 h-9'}><SelectValue placeholder={t("Status")} /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">{t("All Status")}</SelectItem>
-                                <SelectItem value="NEW">{t("New")}</SelectItem>
-                                <SelectItem value="OPEN">{t("Open")}</SelectItem>
-                                <SelectItem value="PENDING_USER">{t("Pending User")}</SelectItem>
-                                <SelectItem value="PENDING_AGENT">{t("Pending Agent")}</SelectItem>
-                                <SelectItem value="RESOLVED">{t("Resolved")}</SelectItem>
-                                <SelectItem value="CLOSED">{t("Closed")}</SelectItem>
+                                {statusMode === 'standard' ? STATUS_CHOICES.standard.map((value) => <SelectItem key={value} value={statusFilter(value, statusMode)} textValue={formatTicketValue(value, language, statusMode)}><StatusBadge value={value} /></SelectItem>) : <>
+                                    <SelectItem value="NEW">{t("New")}</SelectItem>
+                                    <SelectItem value="OPEN">{t("Open")}</SelectItem>
+                                    <SelectItem value="PENDING_USER">{t("Pending User")}</SelectItem>
+                                    <SelectItem value="PENDING_AGENT">{t("Pending Agent")}</SelectItem>
+                                    <SelectItem value="RESOLVED">{t("Resolved")}</SelectItem>
+                                    <SelectItem value="CLOSED">{t("Closed")}</SelectItem>
+                                </>}
                             </SelectContent>
                         </Select>
 

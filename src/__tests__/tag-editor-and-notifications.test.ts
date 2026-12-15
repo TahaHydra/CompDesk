@@ -98,7 +98,7 @@ describe('UI wiring', () => {
         const panel = shell.slice(shell.indexOf('<PopoverContent align="end"'), shell.indexOf('</PopoverContent>'));
         expect(panel).not.toContain('<ScrollArea');
         expect(panel).toContain('collisionPadding');
-        expect(panel).toContain('notificationText(n, t, language)');
+        expect(panel).toContain('notificationText(n, t, language, statusMode)');
     });
 
     it('edits tag availability with department and grouped category lists', () => {

@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { localizedBrandingText } from '@/lib/branding-schema';
 import { formatRole } from '@/lib/ticket-display';
 import { notificationText } from '@/lib/notification-text';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -119,6 +120,7 @@ export default function AppShell({
     const { data: clientSession, status } = useSession();
     const branding = useBranding();
     const { t, language } = useLanguage();
+    const { mode: statusMode } = useStatusMode();
     const pathname = usePathname();
     const router = useRouter();
     const queryClient = useQueryClient();
@@ -391,7 +393,7 @@ export default function AppShell({
                                     ) : (
                                         <div className="divide-y">
                                             {notifications.items.map((n: any) => {
-                                                const { title, detail } = notificationText(n, t, language);
+                                                const { title, detail } = notificationText(n, t, language, statusMode);
                                                 return (
                                                     <Link
                                                         key={n.id}

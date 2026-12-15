@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, assertApiResponseSafe, projectTicketFormForRole } from '@/lib/api-dto';
 import { updateTicketSchema } from '@/lib/validations';
 import { canTransition, isAgentOrAbove } from '@/lib/utils';
+import { getStatusMode } from '@/lib/ticket-statuses-server';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { auditLog } from '@/lib/audit';
@@ -323,7 +324,7 @@ export async function PATCH(
         // A description edited as plain text replaces its formatted version, so the two never disagree.
         if (changes.description !== undefined) updateData.descriptionRich = Prisma.DbNull;
         if (changes.status && changes.status !== existingTicket.status) {
-            if (!canTransition(existingTicket.status, changes.status, session.user.role)) {
+            if (!canTransition(existingTicket.status, changes.status, session.user.role, await getStatusMode())) {
                 return NextResponse.json({ error: `Cannot transition from ${existingTicket.status} to ${changes.status}` }, { status: 400 });
             }
             Object.assign(updateData, statusTimestampChanges(existingTicket.status, changes.status, mutationTime));

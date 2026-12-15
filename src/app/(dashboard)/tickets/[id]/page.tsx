@@ -21,11 +21,14 @@ import {
     Send, Eye, Shield, XCircle, ArrowUpCircle,
     Paperclip, Trash2, Upload,
     Hand, Pencil, X, Check, ChevronDown,
+    RotateCcw,
 } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { ticketHistoryText } from '@/lib/ticket-history';
+import { canReopen, STATUS_CHOICES, statusChoice } from '@/lib/ticket-statuses';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { PRIORITIES } from '@/lib/ticket-levels';
 import { TicketReminders } from '@/components/tickets/ticket-reminders';
 import { TagChip } from '@/components/tags/tag-chip';
@@ -46,7 +49,6 @@ import { formattedVersion, plainTextToRichDocument, type RichDocument } from '@/
 
 
 const CONVERSATION_EVENT_TYPES = ['COMMENT', 'INTERNAL_NOTE'];
-const STATUS_OPTIONS = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT', 'RESOLVED', 'CLOSED'];
 
 function RenderDescription({ text }: { text: string }) {
     const { t } = useLanguage();
@@ -60,6 +62,7 @@ function RenderDescription({ text }: { text: string }) {
 export default function TicketDetailPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = use(params);
     const { t, language } = useLanguage();
+    const { mode: statusMode } = useStatusMode();
     const { data: session } = useSession();
     const { toast } = useToast();
     const queryClient = useQueryClient();
@@ -186,6 +189,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             queryClient.invalidateQueries({ queryKey: ['tickets'] });
             queryClient.invalidateQueries({ queryKey: ['queue-tickets'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
             toast({ title: t(payload.alreadyAssigned ? 'Already assigned' : operation === 'remove' || operation === 'unclaim' ? 'Assignee removed' : 'Assignee added') });
         },
         onError: (error: Error) => toast({ title: t('Assignment failed'), description: t(error.message), variant: 'destructive' }),
@@ -521,7 +525,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     ) : (
                         event.content && (isConversationEvent(event) && formattedVersion(event.metadata?.rich, event.content)
                             ? <RichContent document={formattedVersion(event.metadata?.rich, event.content)!} images={inlineImages} onOpenImage={setViewingAttachmentId} />
-                            : <RenderDescription text={ticketHistoryText(event, language, t)} />)
+                            : <RenderDescription text={ticketHistoryText(event, language, t, statusMode)} />)
                     )}
                 </div>
             </div>
@@ -561,6 +565,12 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     {isAgent && ticket.status !== 'WITHDRAWN' && assignedToCurrentUser ? (
                         <Button variant="outline" onClick={() => runAssignment('unclaim')} className="gap-2" disabled={assignmentMutation.isPending}>
                             <Check className="h-4 w-4" /> {t("Assigned · Unclaim myself")}
+                        </Button>
+                    ) : null}
+
+                    {canReopen(ticket.status, isAgent, statusMode) ? (
+                        <Button variant="outline" onClick={() => updateTicket.mutate({ status: 'OPEN' })} className="gap-2" disabled={updateTicket.isPending}>
+                            <RotateCcw className="h-4 w-4" aria-hidden="true" /> {t('Reopen')}
                         </Button>
                     ) : null}
 
@@ -780,14 +790,14 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                 <div className="space-y-2">
                                     <label className="text-xs font-medium text-muted-foreground">{t("Status")}</label>
                                     <Select
-                                        value={ticket.status}
+                                        value={statusChoice(ticket.status, statusMode)}
                                         onValueChange={(v) => updateTicket.mutate({ status: v })}
                                     >
                                         <SelectTrigger className="h-9" aria-label={t("Status")}>
-                                            <StatusBadge value={ticket.status} />
+                                            <span><StatusBadge value={ticket.status} /></span>
                                         </SelectTrigger>
                                         <SelectContent>
-                                            {STATUS_OPTIONS.map((s) => (
+                                            {STATUS_CHOICES[statusMode].map((s) => (
                                                 <SelectItem key={s} value={s}>
                                                     <StatusBadge value={s} />
                                                 </SelectItem>

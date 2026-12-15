@@ -11,6 +11,7 @@ import {
 import { normalizeLanguage, translate, type AppLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
 import { ticketHistoryText } from '@/lib/ticket-history';
+import { getStatusMode } from '@/lib/ticket-statuses-server';
 import { canAccessTicket, newTicketAudienceWhere } from '@/lib/permissions';
 import { projectPublicTicketTimelineEvent, ticketPublicTitle } from '@/lib/ticket-form/privacy';
 
@@ -115,8 +116,9 @@ async function renderEmail(job: QueuedEmail, ticket: {
         const escalation = entries.find(({ type }) => type === 'ESCALATED');
         return escalation ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Escalated', escalationDetails(escalation, language), language) : null;
     }
+    const statusMode = await getStatusMode();
     const details = entries.filter(({ type }) => type === 'STATUS_CHANGE' || type === 'PRIORITY_CHANGE')
-        .map((entry) => ticketHistoryText(projectPublicTicketTimelineEvent(ticket, entry), language, t))
+        .map((entry) => ticketHistoryText(projectPublicTicketTimelineEvent(ticket, entry), language, t, statusMode))
         .filter(Boolean).join(', ');
     return details ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Updated', details, language) : null;
 }

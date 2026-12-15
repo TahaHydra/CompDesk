@@ -304,6 +304,11 @@ test('completes a clean installation and permanently retires setup', async ({ pa
         await expect(page).toHaveURL(`${setupOrigin}/admin/settings`);
     });
 
+    await test.step('Start with the five standard ticket statuses', async () => {
+        await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Ticket statuses', exact: true }).click();
+        await expect(page.getByRole('radio', { name: /Five statuses/ })).toBeChecked();
+    });
+
     await test.step('Save an update preference with the keyboard and reload it', async () => {
         const updates = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Updates', exact: true });
         const automatic = page.getByRole('switch', { name: 'Check for updates automatically' });

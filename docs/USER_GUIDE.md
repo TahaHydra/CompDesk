@@ -84,6 +84,12 @@ You can add public comments and view notifications. Internal notes are never sho
 
 **Who am I talking to?** Hover or click any name (requester, assignee, message author, watcher, or a name in a ticket list) to open the person's card: their name, photo, role and department. Each message also shows the author's role (Requester, Agent, Department admin) and your own messages say **You**. If two people in the same ticket share a name, a short hint (part of their email, or their department) appears next to it. Whether the card also shows an email address, preferred language or job title depends on your organisation's privacy setting. Set your own job title in **My Profile**.
 
+### Ticket statuses
+
+New installations use **New**, **In progress (assigned)**, **Pending**, **Resolved** and **Closed**. A new ticket moves to In progress when someone claims it or is assigned to it. Use **Reopen** on a resolved ticket if the problem comes back; agents and administrators can also reopen a closed ticket.
+
+Installations upgraded from an earlier version keep their previous statuses. A Super Admin can switch, and switch back, in **Admin → Settings → Ticket statuses**. No ticket is modified.
+
 ### Priority and severity
 
 **Priority** is how quickly support should act. **Severity** is how serious the impact is. A minor problem can be urgent, and a serious one can have a low priority once a workaround exists.

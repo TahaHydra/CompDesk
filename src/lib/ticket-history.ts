@@ -1,5 +1,6 @@
 import type { AppLanguage } from '@/lib/i18n';
 import { formatTicketValue } from '@/lib/ticket-display';
+import type { StatusMode } from '@/lib/ticket-statuses';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -30,12 +31,12 @@ const SENTENCES: Record<string, Array<{ pattern: RegExp; message: string; names:
 };
 
 /** Text of a history entry in the reader's language. Comments, notes and escalation reasons are returned as written. */
-export function ticketHistoryText(event: { type: string; content?: string | null }, language: AppLanguage, t: Translate): string {
+export function ticketHistoryText(event: { type: string; content?: string | null }, language: AppLanguage, t: Translate, mode: StatusMode = 'classic'): string {
     const content = event.content ?? '';
     for (const { pattern, message, names, levels } of SENTENCES[event.type] ?? []) {
         const match = pattern.exec(content);
         if (!match) continue;
-        return t(message, Object.fromEntries(names.map((name, index) => [name, levels ? formatTicketValue(match[index + 1], language) : match[index + 1]])));
+        return t(message, Object.fromEntries(names.map((name, index) => [name, levels ? formatTicketValue(match[index + 1], language, mode) : match[index + 1]])));
     }
     return content;
 }

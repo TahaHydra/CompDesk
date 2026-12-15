@@ -53,6 +53,18 @@ describe('settings sections', () => {
     });
 });
 
+describe('ticket statuses', () => {
+    it('can be changed by Super Admins only, to a known set', async () => {
+        mockAuth.mockResolvedValue({ user: { id: 'other', role: 'ADMIN' } });
+        expect((await patch({ ticket_statuses: 'standard' })).status).toBe(403);
+        mockAuth.mockResolvedValue({ user: { id: 'super', role: 'SUPER_ADMIN' } });
+        for (const value of ['', 'other', null, true]) expect((await patch({ ticket_statuses: value })).status).toBe(400);
+        expect(mockPrisma.appSetting.upsert).not.toHaveBeenCalled();
+        expect((await patch({ ticket_statuses: 'standard' })).status).toBe(200);
+        expect(mockPrisma.appSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { key: 'ticket_statuses' }, update: { value: 'standard' } }));
+    });
+});
+
 describe('priority and severity colors', () => {
     it('can be changed by Super Admins only', async () => {
         for (const role of ['ADMIN', 'AGENT', 'USER']) {

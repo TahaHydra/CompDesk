@@ -1330,4 +1330,23 @@ export const frenchGeneratedMessages: Record<string, string> = {
     'Connection to {target} timed out. Check outbound network access and firewall rules.': 'La connexion à {target} a expiré. Vérifiez l’accès réseau sortant et le pare-feu.',
     'TLS or certificate validation failed for {target}. Certificate verification remains enabled.': 'La validation TLS ou du certificat a échoué pour {target}. La vérification des certificats reste active.',
     'A proxy or CONNECT tunnel failed while reaching {target}.': 'Un proxy ou un tunnel CONNECT a échoué vers {target}.',
+
+    // Ticket statuses
+    'Ticket statuses': 'Statuts des tickets',
+    'Choose the statuses and the rules that everyone uses.': 'Choisissez les statuts et les règles utilisés par tout le monde.',
+    'Five statuses': 'Cinq statuts',
+    'Statuses of earlier versions': 'Statuts des versions précédentes',
+    'Claiming or assigning a new ticket moves it to In progress.': 'Prendre en charge ou assigner un nouveau ticket le passe en cours.',
+    'Everyone, including the requester, can reopen a resolved ticket.': 'Tout le monde, y compris le demandeur, peut rouvrir un ticket résolu.',
+    'Only agents and administrators can reopen a closed ticket.': 'Seuls les agents et les administrateurs peuvent rouvrir un ticket clos.',
+    'Two kinds of pending show who must answer.': 'Deux statuts d’attente indiquent qui doit répondre.',
+    'Claiming a ticket does not change its status.': 'Prendre en charge un ticket ne change pas son statut.',
+    'Requesters cannot reopen a ticket, and only administrators can reopen a closed one.': 'Les demandeurs ne peuvent pas rouvrir un ticket, et seuls les administrateurs peuvent rouvrir un ticket fermé.',
+    'Switching changes names and rules only. No ticket is modified, and you can switch back at any time.': 'Changer de choix modifie seulement les noms et les règles. Aucun ticket n’est modifié et vous pouvez revenir en arrière à tout moment.',
+    'Statuses saved': 'Statuts enregistrés',
+    'Statuses could not be saved': 'Les statuts n’ont pas pu être enregistrés',
+    'Choose one of the available status sets': 'Choisissez l’un des ensembles de statuts proposés',
+    'Reopen': 'Rouvrir',
+    'New or in progress': 'Nouveau ou en cours',
+    'New and in progress': 'Nouveaux et en cours',
 };

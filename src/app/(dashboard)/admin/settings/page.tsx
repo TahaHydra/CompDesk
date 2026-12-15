@@ -23,6 +23,7 @@ import { PeoplePrivacySettings } from '@/components/admin/people-privacy-setting
 import { WorkspaceLanguageSettings } from '@/components/admin/workspace-language-settings';
 import { parseSettingsSection, SettingsNavigation, type SettingsSectionId } from '@/components/admin/settings-navigation';
 import { TicketLevelSettings } from '@/components/admin/ticket-level-settings';
+import { TicketStatusSettings } from '@/components/admin/ticket-status-settings';
 import { useLanguage } from '@/components/providers/language-provider';
 import { FEATURE_FLAGS } from '@/lib/feature-flag-defaults';
 import { Switch } from '@/components/ui/switch';
@@ -764,6 +765,7 @@ function WebhooksTab() {
 const SECTIONS: Record<SettingsSectionId, React.ComponentType> = {
     branding: BrandingSettings,
     language: WorkspaceLanguageSettings,
+    statuses: TicketStatusSettings,
     levels: TicketLevelSettings,
     links: DashboardLinksTab,
     features: FeatureFlagsTab,

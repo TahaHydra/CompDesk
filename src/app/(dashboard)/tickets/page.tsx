@@ -21,6 +21,8 @@ import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { formatTicketValue } from '@/lib/ticket-display';
+import { STATUS_CHOICES, statusFilter } from '@/lib/ticket-statuses';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { TagChip } from '@/components/tags/tag-chip';
 import { TagPicker, type TagPickerOption } from '@/components/tags/tag-picker';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -54,6 +56,8 @@ function StatusGroup({ values }: { values: string[] }) {
 export default function TicketsPage() {
     const params = useSearchParams();
     const { t, language } = useLanguage();
+    const { mode: statusMode } = useStatusMode();
+    const standard = statusMode === 'standard';
     const router = useRouter();
     const { data: session } = useSession();
     const role = session?.user?.role;
@@ -63,7 +67,7 @@ export default function TicketsPage() {
     const [searchInput, setSearchInput] = useState(initialSearch);
     const [search, setSearch] = useState(initialSearch.trim());
     const [view, setView] = useState(() => params.get('view') ?? (initialSearch.trim() ? broadest(role) : 'my'));
-    const [status, setStatus] = useState(() => valid(params.get('status'), STATUS_VALUES, 'all'));
+    const [status, setStatus] = useState(() => statusFilter(valid(params.get('status'), STATUS_VALUES, 'all'), statusMode));
     const [priority, setPriority] = useState(() => valid(params.get('priority'), PRIORITY_VALUES, 'all'));
     const [queueId, setQueueId] = useState(params.get('queueId') ?? 'all');
     const [categoryId, setCategoryId] = useState(params.get('categoryId') ?? 'all');
@@ -96,14 +100,14 @@ export default function TicketsPage() {
         scopeExplicit.current = incoming.has('view');
         setSearchInput(incomingSearch); setSearch(incomingSearch.trim());
         setView(incoming.get('view') ?? (incomingSearch.trim() ? broadest(role) : 'my'));
-        setStatus(valid(incoming.get('status'), STATUS_VALUES, 'all'));
+        setStatus(statusFilter(valid(incoming.get('status'), STATUS_VALUES, 'all'), statusMode));
         setPriority(valid(incoming.get('priority'), PRIORITY_VALUES, 'all'));
         setQueueId(incoming.get('queueId') ?? 'all'); setCategoryId(incoming.get('categoryId') ?? 'all');
         setRequesterId(incoming.get('requesterId') ?? 'all'); setAssigneeId(incoming.get('assigneeId') ?? 'all');
         setTagIds((incoming.get('tagIds') ?? '').split(',').filter(Boolean));
         setTicketRef(incoming.get('ticketId') ?? incoming.get('ticketKey') ?? '');
         setPage(positive(incoming.get('page'), 1)); setLimit(Math.min(50, positive(incoming.get('limit'), DEFAULT_LIMIT)));
-    }, [urlSnapshot, role]);
+    }, [urlSnapshot, role, statusMode]);
 
     useEffect(() => {
         if (searchInput.trim() === search) return;
@@ -194,7 +198,18 @@ export default function TicketsPage() {
         <Card><CardContent className="space-y-4 p-4">
             <div className="flex flex-wrap items-center gap-3"><Tabs value={view} onValueChange={(next) => { scopeExplicit.current = true; setView(next); setPage(1); }}><TabsList><TabsTrigger value="my">{t("My Tickets")}</TabsTrigger>{views.includes('queue') ? <TabsTrigger value="queue">{t("Departments")}</TabsTrigger> : null}{views.includes('all') ? <TabsTrigger value="all">{t("All permitted")}</TabsTrigger> : null}</TabsList></Tabs>{ticketsQuery.data?.scope?.label ? <Badge variant="outline">{t(ticketsQuery.data.scope.label)}</Badge> : null}<div className="relative ml-auto"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input type="search" aria-label={t("Search tickets")} placeholder={t("Key, title, people, tags, category…")} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="w-72 pl-9" /></div></div>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                <Filter label={t("Status")}><Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}><SelectTrigger>{/* Two long badges do not fit in the closed box. */}<SelectValue>{status === 'pending' ? t('Pending (user or agent)') : undefined}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">{t("All statuses")}</SelectItem><SelectItem value="pending" textValue={t("Pending (user or agent)")}><StatusGroup values={['PENDING_USER', 'PENDING_AGENT']} /></SelectItem><SelectItem value="NEW,OPEN" textValue={t("New or open")}><StatusGroup values={['NEW', 'OPEN']} /></SelectItem><SelectItem value="NEW,OPEN,PENDING_USER,PENDING_AGENT">{t("Active")}</SelectItem>{['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT', 'RESOLVED', 'CLOSED'].map((value) => <SelectItem key={value} value={value} textValue={formatTicketValue(value, language)}><StatusBadge value={value} /></SelectItem>)}<SelectItem value="RESOLVED,CLOSED" textValue={t("Resolved or closed")}><StatusGroup values={['RESOLVED', 'CLOSED']} /></SelectItem></SelectContent></Select></Filter>
+                <Filter label={t("Status")}><Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}>
+                    <SelectTrigger>{/* Two long badges do not fit in the closed box. */}<SelectValue>{standard ? status === 'NEW,OPEN' ? t('New or in progress') : undefined : status === 'pending' ? t('Pending (user or agent)') : undefined}</SelectValue></SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="all">{t("All statuses")}</SelectItem>
+                        {standard ? STATUS_CHOICES.standard.map((value) => <SelectItem key={value} value={statusFilter(value, statusMode)} textValue={formatTicketValue(value, language, statusMode)}><StatusBadge value={value} /></SelectItem>) : null}
+                        {standard ? null : <SelectItem value="pending" textValue={t("Pending (user or agent)")}><StatusGroup values={['PENDING_USER', 'PENDING_AGENT']} /></SelectItem>}
+                        <SelectItem value="NEW,OPEN" textValue={t(standard ? 'New or in progress' : 'New or open')}><StatusGroup values={['NEW', 'OPEN']} /></SelectItem>
+                        <SelectItem value="NEW,OPEN,PENDING_USER,PENDING_AGENT">{t("Active")}</SelectItem>
+                        {standard ? null : STATUS_CHOICES.classic.map((value) => <SelectItem key={value} value={value} textValue={formatTicketValue(value, language)}><StatusBadge value={value} /></SelectItem>)}
+                        <SelectItem value="RESOLVED,CLOSED" textValue={t("Resolved or closed")}><StatusGroup values={['RESOLVED', 'CLOSED']} /></SelectItem>
+                    </SelectContent>
+                </Select></Filter>
                 <Filter label={t("Priority")}><Select value={priority} onValueChange={(value) => { setPriority(value); setPage(1); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{PRIORITY_VALUES.map((value) => <SelectItem key={value} value={value} textValue={value === 'all' ? t("All priorities") : formatTicketValue(value, language)}>{value === 'all' ? t("All priorities") : <PriorityBadge value={value} />}</SelectItem>)}</SelectContent></Select></Filter>
                 {role !== 'USER' ? <Filter label={t("Department")}>
                     <Select value={queueId} onValueChange={(value) => { setQueueId(value); setCategoryId('all'); setPage(1); }}>

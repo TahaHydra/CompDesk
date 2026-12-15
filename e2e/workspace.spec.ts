@@ -119,9 +119,9 @@ async function openAs(browser: Browser, person: keyof typeof people, language: '
     return page;
 }
 
-/** Files a ticket as the requester, so that a test does not depend on the ones before it. */
-async function fileTicket(browser: Browser, title: string, category: string, priority = 'NORMAL'): Promise<string> {
-    const requester = await openAs(browser, 'requester');
+/** Files a ticket, so that a test does not depend on the ones before it. One person may file ten a minute, so tests that do not need the requester use someone else. */
+async function fileTicket(browser: Browser, title: string, category: string, priority = 'NORMAL', person: keyof typeof people = 'requester'): Promise<string> {
+    const requester = await openAs(browser, person);
     const { id } = await prisma.category.findFirstOrThrow({ where: { name: category, queueId: queues.it } });
     const response = await requester.request.post('/api/tickets', { data: { title, description: 'Please help.', priority, queueId: queues.it, categoryId: id }, headers: { Origin: origin } });
     expect(response.status(), await response.text()).toBe(201);
@@ -313,7 +313,7 @@ test('an agent limited to one category only meets that category', async ({ brows
 });
 
 test('the eye on a ticket shows who else is there without moving the buttons', async ({ browser }) => {
-    const id = await fileTicket(browser, 'Shared ticket', 'Hardware');
+    const id = await fileTicket(browser, 'Shared ticket', 'Hardware', 'NORMAL', 'superAdmin');
     const page = await openAs(browser, 'superAdmin');
     await page.goto(`/tickets/${id}`);
     const claim = page.getByRole('button', { name: 'Claim Ticket' });
@@ -336,6 +336,70 @@ test('the eye on a ticket shows who else is there without moving the buttons', a
     await expect(page.getByRole('dialog')).toBeHidden();
     await eye.press('Enter');
     await expect(page.getByRole('dialog')).toContainText('Anna Agent');
+});
+
+test('an upgraded installation keeps its statuses until a Super Admin switches to the five standard ones', async ({ browser }) => {
+    // This database never chose its statuses, like one upgraded from an earlier version.
+    const staff = await openAs(browser, 'superAdmin', 'fr');
+    const claim = staff.getByRole('button', { name: 'Prendre en charge' });
+    const options = async () => {
+        await staff.getByRole('combobox', { name: 'Statut' }).click();
+        const names = await staff.getByRole('option').allInnerTexts();
+        await staff.keyboard.press('Escape');
+        return names;
+    };
+    const id = await fileTicket(browser, 'Keyboard', 'Hardware');
+    const status = async () => (await prisma.ticket.findUniqueOrThrow({ where: { id } })).status;
+    await staff.goto(`/tickets/${id}`);
+    expect(await options()).toEqual(['Nouveau', 'Ouvert', 'En attente de l’utilisateur', 'En attente de l’agent', 'Résolu', 'Fermé']);
+    await claim.click();
+    await expect(claim).toHaveCount(0);
+    expect(await status()).toBe('NEW');
+    await staff.getByRole('button', { name: 'Attribué · Me retirer' }).click();
+    await expect(claim).toBeVisible();
+
+    await staff.goto('/admin/settings?tab=statuses');
+    await expect(staff.getByRole('radio', { name: /Statuts des versions précédentes/ })).toBeChecked();
+    await staff.getByRole('radio', { name: /Cinq statuts/ }).check();
+    await expectAccessible(staff);
+    await staff.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(staff.getByText('Statuts enregistrés').first()).toBeVisible();
+    try {
+        // Switching modifies no ticket; the new rules apply from the next action.
+        expect(await status()).toBe('NEW');
+        await staff.goto(`/tickets/${id}`);
+        expect(await options()).toEqual(['Nouveau', 'En cours (Attribué)', 'En attente', 'Résolu', 'Clos']);
+        await claim.click();
+        await expect(staff.getByRole('combobox', { name: 'Statut' })).toHaveText('En cours (Attribué)');
+        expect(await status()).toBe('OPEN');
+        const choose = async (name: string) => {
+            await staff.getByRole('combobox', { name: 'Statut' }).click();
+            await staff.getByRole('option', { name, exact: true }).click();
+            await expect(staff.getByRole('combobox', { name: 'Statut' })).toHaveText(name);
+        };
+        await choose('Résolu');
+        await expectAccessible(staff);
+
+        // The requester reopens a resolved ticket, but not a closed one.
+        const requester = await openAs(browser, 'requester', 'fr');
+        await requester.goto(`/tickets/${id}`);
+        await requester.getByRole('button', { name: 'Rouvrir' }).click();
+        await expect.poll(status).toBe('OPEN');
+        await staff.reload();
+        await choose('Clos');
+        await requester.reload();
+        await expect(requester.getByText('Clos', { exact: true }).first()).toBeVisible();
+        await expect(requester.getByRole('button', { name: 'Rouvrir' })).toHaveCount(0);
+        const { version } = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+        expect((await requester.request.patch(`/api/tickets/${id}`, { data: { status: 'OPEN', expectedVersion: version }, headers: { Origin: origin } })).status()).toBe(400);
+        await staff.getByRole('button', { name: 'Rouvrir' }).click();
+        await expect.poll(status).toBe('OPEN');
+
+        await staff.goto('/tickets?view=all&status=PENDING_AGENT');
+        await expect(staff.getByRole('combobox', { name: /^Statut/ })).toHaveText('En attente');
+    } finally {
+        await prisma.appSetting.deleteMany({ where: { key: 'ticket_statuses' } });
+    }
 });
 
 test('organizations appear only once enabled, and departments move after a review', async ({ browser }) => {
@@ -422,7 +486,7 @@ test('categories are searched, selected with the keyboard, archived and copied a
 });
 
 test('ticket filters and role options read in French', async ({ browser }) => {
-    await fileTicket(browser, 'Imprimante en panne', 'Hardware', 'HIGH');
+    await fileTicket(browser, 'Imprimante en panne', 'Hardware', 'HIGH', 'superAdmin');
     const page = await openAs(browser, 'superAdmin', 'fr');
     await page.goto('/tickets?view=all');
     await page.getByRole('combobox', { name: /^Priorité/ }).click();
