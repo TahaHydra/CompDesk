@@ -563,16 +563,17 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     </div>
                 </div>
 
+                {/* On a phone the actions are icon-only buttons; each keeps its name for screen readers and as a tooltip. */}
                 <div className="flex shrink-0 flex-wrap items-center gap-2 pl-11 sm:pl-0">
                     {isAgent ? <TicketViewers viewers={viewers ?? ticket.presenceInfo?.viewers} currentUserId={session?.user?.id} /> : null}
                     {isAgent && ticket.status !== 'WITHDRAWN' && !assignedToCurrentUser ? (
-                        <Button onClick={() => runAssignment('claim')} className="gap-2" disabled={assignmentMutation.isPending}>
-                            <Hand className="h-4 w-4" /> {t("Claim Ticket")}
+                        <Button onClick={() => runAssignment('claim')} className="gap-2 max-sm:w-10 max-sm:px-0" disabled={assignmentMutation.isPending} title={t("Claim Ticket")}>
+                            <Hand className="h-4 w-4" aria-hidden="true" /> <span className="max-sm:sr-only">{t("Claim Ticket")}</span>
                         </Button>
                     ) : null}
                     {isAgent && ticket.status !== 'WITHDRAWN' && assignedToCurrentUser ? (
-                        <Button variant="outline" onClick={() => runAssignment('unclaim')} className="gap-2" disabled={assignmentMutation.isPending}>
-                            <Check className="h-4 w-4" /> {t("Assigned · Unclaim myself")}
+                        <Button variant="outline" onClick={() => runAssignment('unclaim')} className="gap-2 max-sm:w-10 max-sm:px-0" disabled={assignmentMutation.isPending} title={t("Assigned · Unclaim myself")}>
+                            <Check className="h-4 w-4" aria-hidden="true" /> <span className="max-sm:sr-only">{t("Assigned · Unclaim myself")}</span>
                         </Button>
                     ) : null}
 
@@ -580,17 +581,17 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         <Button
                             variant="outline"
                             onClick={() => followTicket.mutate(!ticket.following)}
-                            className="gap-2"
+                            className="gap-2 max-sm:w-10 max-sm:px-0"
                             disabled={followTicket.isPending}
                             title={t(ticket.following ? 'You are notified about this ticket. Unfollow to stop.' : isAgent ? 'Be notified about replies, changes and internal notes on this ticket' : 'Be told about new replies on this ticket')}
                         >
-                            {ticket.following ? <BellOff className="h-4 w-4" aria-hidden="true" /> : <Bell className="h-4 w-4" aria-hidden="true" />} {t(ticket.following ? 'Unfollow' : 'Follow')}
+                            {ticket.following ? <BellOff className="h-4 w-4" aria-hidden="true" /> : <Bell className="h-4 w-4" aria-hidden="true" />} <span className="max-sm:sr-only">{t(ticket.following ? 'Unfollow' : 'Follow')}</span>
                         </Button>
                     ) : null}
 
                     {!viaTeam && canReopen(ticket.status, isAgent, statusMode) ? (
-                        <Button variant="outline" onClick={() => updateTicket.mutate({ status: 'OPEN' })} className="gap-2" disabled={updateTicket.isPending}>
-                            <RotateCcw className="h-4 w-4" aria-hidden="true" /> {t('Reopen')}
+                        <Button variant="outline" onClick={() => updateTicket.mutate({ status: 'OPEN' })} className="gap-2 max-sm:w-10 max-sm:px-0" disabled={updateTicket.isPending} title={t('Reopen')}>
+                            <RotateCcw className="h-4 w-4" aria-hidden="true" /> <span className="max-sm:sr-only">{t('Reopen')}</span>
                         </Button>
                     ) : null}
 
@@ -602,8 +603,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             pending={deleteTicket.isPending}
                             onConfirm={() => deleteTicket.mutate()}
                             trigger={
-                                <Button variant="outline" className="gap-2">
-                                    <Trash2 className="h-4 w-4" aria-hidden="true" /> {t("Withdraw")}
+                                <Button variant="outline" className="gap-2 max-sm:w-10 max-sm:px-0" title={t("Withdraw")}>
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" /> <span className="max-sm:sr-only">{t("Withdraw")}</span>
                                 </Button>
                             }
                         />

@@ -86,7 +86,7 @@ Visible required fields and configured rules are shown in the browser, then inde
 
 **Tickets** lists your requests. Open a ticket to see its current department/category, form version, submitted custom data, conversation, attachments, status, and SLA information. Historical form labels and values remain as submitted even if an administrator later edits or archives the current form or category.
 
-You can add public comments and view notifications. Internal notes are never shown to end users.
+You can add public comments and view notifications. You are told about replies and changes on your own tickets; internal notes are never shown or sent to end users. See [Notifications](#notifications).
 
 **My team.** If your administrator put you in a team, **Who can see this ticket?** in the new ticket form names the colleagues who will be able to read it, and you can change it later in the ticket's details. If you may see your colleagues' tickets, **My team** beside **My Tickets** lists them. You are not told about their updates unless you select **Follow** on a ticket or answer it.
 
@@ -128,7 +128,11 @@ Each level always shows its name beside its color, so color is never the only cu
 
 Agents see **Department Inbox** for departments and categories assigned directly or through a group. An agent of selected categories sees only those categories and their tickets, in the inbox, in search and when creating a ticket. They can claim/assign tickets, change permitted status/priority values, add internal notes, use saved replies, and escalate tickets.
 
-**Internal notes** use the same editor with an amber border. Screenshots pasted into an internal note are internal attachments, never shown to the requester. A public reply cannot show an internal attachment.
+**Internal notes** use the same editor with an amber border. Screenshots pasted into an internal note are internal attachments, never shown to the requester. A public reply cannot show an internal attachment. An internal note is sent to the other agents assigned to the ticket and to the staff who follow it, never to the requester. Every staff member who can open the ticket can still read it.
+
+**Follow** on a ticket tells you about its replies, changes and internal notes without taking it; **Unfollow** stops it. Claiming or being assigned a ticket is enough to be told about it. On a phone, the buttons at the top of a ticket show only their icons.
+
+![A ticket after choosing Follow: the button reads Unfollow](screenshots/ticket-follow-button.jpg)
 
 **Saved replies.** In the reply box, **Saved replies** (next to Public reply / Internal note) lists your own replies, most used first, plus any **Shared responses** your installation already had. Search by title or text, use the arrow keys and Enter, or click an entry: its text is inserted where your cursor is and nothing is sent until you press Send. **Save current reply** stores what you have typed under a title of your choice. Edit, rename or delete your replies in **My Profile → My saved replies**. Saved replies are personal: nobody else, including administrators, can see or use yours. Requesters do not have this feature.
 
@@ -144,6 +148,40 @@ A category says what kind of request a ticket is; tags record what it turned out
 - **Adding and removing.** Agents and administrators change tags in the ticket's **Actions** panel: **Add tags** opens a searchable list of the tags that fit the ticket's department and category; changes are saved when the list closes. Requesters can pick tags on the new-ticket form when its template shows the Tags field, but cannot change them afterwards.
 - **Moving a ticket.** Tags stay when a ticket moves to another department or category. A tag that does not apply there is shown dashed and struck through; it can be removed but not added again in that department. Moving the ticket back makes it apply again.
 - **Filtering.** The ticket list's Tags filter is searchable and, like Category, narrows to the tags that fit the selected department and category. It matches tickets with any selected tag.
+
+## Notifications
+
+CompDesk tells the people involved in a ticket, not everyone who may open it. An agent who can see hundreds of tickets in a department is only told about the ones they handle or follow.
+
+| Who | Replies, status and priority changes | Internal notes |
+| --- | --- | --- |
+| The requester | Yes | Never |
+| Agents assigned to the ticket | Yes | Yes |
+| Staff who follow the ticket | Yes | Yes |
+| Team members who follow a shared ticket | Yes | Never |
+| Other agents and administrators | No | No |
+| The person who made the change | No | No |
+
+- **New tickets.** The requester receives a confirmation. Agents are not emailed or subscribed: they find new tickets in the dashboard and **Department Inbox**, and are told about a ticket once they claim it or are assigned to it. Claiming a new ticket sends the claimer one assignment email; the requester is told the status changed.
+- **Following.** Agents and administrators can **Follow** any ticket they can open, and **Unfollow** it. Opening or answering a ticket never subscribes staff. A requester who answers a colleague's ticket shared through a team follows it, as before. The requester of a ticket is always told and has no Follow button.
+- **Assignment.** Being assigned is enough. Someone removed from a ticket stops hearing about it unless they follow it.
+- **The bell** in the top bar uses the same rules: it lists activity on tickets you requested, are assigned to or follow. Following a ticket shows its earlier activity there too; unfollowing hides it again.
+- **Checked before sending.** Just before an email leaves, CompDesk checks that its recipient is still active, still involved in the ticket and can still open it. Emails for someone removed, unsubscribed or disabled in the meantime are skipped and appear as *Ticket or recipient is no longer eligible* in **Logs → Email**.
+
+Access, search, the dashboard and the department inbox are not affected: being told about a ticket and being able to open it are separate.
+
+### Ticket emails
+
+![Assignment email with the logo, the ticket card and an Open ticket button](screenshots/email-ticket-assigned.jpg)
+
+Every ticket email, reminders included, has the same layout: the logo beside the application name, what happened, a card with the ticket reference, title and department, the reply or note when there is one, an **Open ticket** button that opens the ticket, its full address for mail apps that block buttons, and a footer saying why you received it. Internal note emails are marked **Staff only**. A plain-text version is included, and the email follows the recipient's language.
+
+- The links use `AUTH_URL`, the public address of the installation, never the address a request came from. Without it, emails ask the recipient to sign in instead of linking.
+- The logo is the **compact logo** from **Settings → Branding**, then the logo for light backgrounds, then the main logo. PNG, JPEG and GIF logos are shown 32 pixels high with their proportions kept; icons (ICO) and WebP files are left out because Outlook cannot show them. The application name is always written beside it.
+- The primary brand color is used for the top bar and the button. A light color gets dark button text so it stays readable.
+- The layout uses tables and inline styles so that Outlook, Gmail and Apple Mail show it the same way, and narrows on a phone.
+
+The switches in **Settings → Email Notifications** still decide which events are emailed. Internal notes follow **New Comment**.
 
 ## Administrators
 
