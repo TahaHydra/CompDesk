@@ -3,6 +3,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { ImageOff } from 'lucide-react';
 import { useLanguage } from '@/components/providers/language-provider';
+import { Foldable } from '@/components/rich-text/foldable';
+import { QUOTE_FOLD } from '@/lib/reading';
 import {
     FONT_SIZES, HIGHLIGHT_COLORS, safeLinkHref, TEXT_COLORS,
     type RichBlock, type RichDocument, type RichInline, type RichMark,
@@ -46,6 +48,14 @@ function applyMark(mark: RichMark, child: ReactNode, key: number): ReactNode {
     }
 }
 
+/**
+ * Material from elsewhere, such as a pasted e-mail. The tint is a thin veil of the text color, so a
+ * quote inside a quote is one step darker in both themes without counting levels.
+ */
+function Quote({ children }: { children: ReactNode }) {
+    return <blockquote className="space-y-1 rounded-r-md border-l-4 border-primary/50 bg-foreground/5 px-3 py-2 text-xs leading-relaxed text-foreground/90">{children}</blockquote>;
+}
+
 function renderInline(content: RichInline[] | undefined): ReactNode[] {
     return (content ?? []).map((part, index) => {
         if (part.type === 'hardBreak') return <br key={index} />;
@@ -67,7 +77,7 @@ function renderBlock(block: RichBlock, key: number, context: Context): ReactNode
         case 'orderedList':
             return <ol key={key} start={block.attrs?.start ?? 1} className="list-decimal space-y-0.5 pl-5">{block.content.map((item, index) => <li key={index}>{item.content.map((child, childIndex) => renderBlock(child, childIndex, context))}</li>)}</ol>;
         case 'blockquote':
-            return <blockquote key={key} className="border-l-2 border-muted-foreground/30 pl-3 text-muted-foreground">{block.content.map((child, index) => renderBlock(child, index, context))}</blockquote>;
+            return <Quote key={key}>{block.content.map((child, index) => renderBlock(child, index, context))}</Quote>;
         case 'codeBlock':
             return <pre key={key} className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs"><code>{block.content?.[0]?.text ?? ''}</code></pre>;
         case 'horizontalRule':
@@ -90,5 +100,15 @@ function renderBlock(block: RichBlock, key: number, context: Context): ReactNode
 export function RichContent({ document, images = new Map(), onOpenImage, className }: { document: RichDocument; images?: Map<string, InlineImage>; onOpenImage?: (id: string) => void; className?: string }) {
     const { t } = useLanguage();
     const context: Context = { images, onOpenImage, unavailable: t('Image unavailable') };
-    return <div className={className ?? 'space-y-1.5 text-sm leading-relaxed'}>{document.content.map((block, index) => renderBlock(block, index, context))}</div>;
+    return (
+        <div className={className ?? 'space-y-1.5 text-sm leading-relaxed'}>
+            {document.content.map((block, index) => block.type === 'blockquote' ? (
+                <Quote key={index}>
+                    <Foldable fold={QUOTE_FOLD} more={t('Show all quoted content')} less={t('Hide quoted content')}>
+                        <div className="space-y-1">{block.content.map((child, childIndex) => renderBlock(child, childIndex, context))}</div>
+                    </Foldable>
+                </Quote>
+            ) : renderBlock(block, index, context))}
+        </div>
+    );
 }

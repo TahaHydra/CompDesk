@@ -1,6 +1,7 @@
 /** When a text is folded, and how much of it stays visible. The gap between the two avoids hiding only a line or two. */
 export interface Fold { above: number; shown: number }
 export const MESSAGE_FOLD: Fold = { above: 16, shown: 12 };
+export const QUOTE_FOLD: Fold = { above: 6, shown: 4 };
 
 /**
  * The height, in pixels, to which a text is cut, or null when it is short enough to show whole. Only

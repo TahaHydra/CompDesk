@@ -1633,4 +1633,6 @@ export const frenchGeneratedMessages: Record<string, string> = {
     'The system form with the custom ticket fields imported from GLPI.': 'Le formulaire par défaut, avec les champs de ticket personnalisés importés de GLPI.',
     'Show more': 'Afficher la suite',
     'Show less': 'Réduire',
+    'Show all quoted content': 'Afficher tout le contenu cité',
+    'Hide quoted content': 'Masquer le contenu cité',
 };
