@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { use, useCallback, useRef, useState } from 'react';
@@ -47,9 +46,9 @@ import { PersonName, roleLabel } from '@/components/people/person-name';
 import { useLanguage } from '@/components/providers/language-provider';
 import { ticketAnswers } from '@/lib/ticket-form/answers';
 import { localizedTemplateText } from '@/lib/ticket-form/built-in-text';
-import { parseTicketContent } from '@/lib/ticket-content';
 import { RichTextEditor, type RichTextEditorHandle } from '@/components/rich-text/lazy-rich-text-editor';
-import { RichContent, type InlineImage } from '@/components/rich-text/rich-content';
+import type { InlineImage } from '@/components/rich-text/rich-content';
+import { MessageText, PlainText } from '@/components/rich-text/message-text';
 import { AttachmentViewer, TicketAttachments, type TicketAttachment } from '@/components/tickets/ticket-attachments';
 import { TicketTeams } from '@/components/tickets/team-sharing';
 import { previewKind } from '@/lib/attachment-preview-kind';
@@ -59,15 +58,6 @@ import { formattedVersion, plainTextToRichDocument, type RichDocument } from '@/
 
 const CONVERSATION_EVENT_TYPES = ['COMMENT', 'INTERNAL_NOTE'];
 
-function RenderDescription({ text }: { text: string }) {
-    const { t } = useLanguage();
-    return <div className="space-y-2 text-sm">{parseTicketContent(text).map((part, index) => {
-        if (part.kind === 'inline-image') return <div key={index} className="my-2"><img src={part.url} alt={part.alt} className="max-h-96 max-w-full rounded-lg border shadow-sm" />{part.alt ? <p className="mt-1 text-xs text-muted-foreground">{part.alt}</p> : null}</div>;
-        if (part.kind === 'external-image-link') return <p key={index} className="rounded border bg-muted/30 p-2 text-xs">{t("Remote image blocked.")} <a href={part.url} target="_blank" rel="noopener noreferrer" className="underline">{t("Open link")}</a>{part.alt ? `: ${part.alt}` : ''}</p>;
-        if (part.kind === 'blocked-image') return <p key={index} className="rounded border bg-muted/30 p-2 text-xs text-muted-foreground">{t("Unsafe image reference blocked")}{part.alt ? `: ${part.alt}` : ''}.</p>;
-        return part.value ? <p key={index} className="whitespace-pre-wrap">{part.value}</p> : null;
-    })}</div>;
-}
 export default function TicketDetailPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = use(params);
     const { t, language } = useLanguage();
@@ -537,9 +527,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             </div>
                         </div>
                     ) : (
-                        event.content && (isConversationEvent(event) && formattedVersion(event.metadata?.rich, event.content)
-                            ? <RichContent document={formattedVersion(event.metadata?.rich, event.content)!} images={inlineImages} onOpenImage={setViewingAttachmentId} />
-                            : <RenderDescription text={ticketHistoryText(event, language, t, statusMode)} />)
+                        event.content && (isConversationEvent(event)
+                            ? <MessageText text={event.content} rich={event.metadata?.rich} images={inlineImages} onOpenImage={setViewingAttachmentId} />
+                            : <PlainText text={ticketHistoryText(event, language, t, statusMode)} />)
                     )}
                 </div>
             </div>
@@ -622,9 +612,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             <Avatar className="h-10 w-10 shrink-0"><AvatarFallback className="bg-primary text-primary-foreground">{ticket.requester?.name?.split(' ').map((name: string) => name[0]).join('') || '?'}</AvatarFallback></Avatar>
                             <div className="min-w-0"><p className="text-xs text-muted-foreground">{t('Requested by')}</p><p className="break-words font-semibold text-primary"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></p><time className="text-xs text-muted-foreground" dateTime={ticket.createdAt}>{formatDateMinute(ticket.createdAt, language)}</time></div>
                         </CardHeader>
-                        <CardContent className="space-y-3 p-6"><CardTitle className="flex items-center gap-2"><AlignLeft className="h-4 w-4 text-primary" aria-hidden="true" /> {t('Description')}</CardTitle>{ticket.description ? (formattedVersion(ticket.descriptionRich, ticket.description)
-                            ? <RichContent document={formattedVersion(ticket.descriptionRich, ticket.description)!} images={inlineImages} onOpenImage={setViewingAttachmentId} />
-                            : <RenderDescription text={ticket.description} />) : <p className="text-sm text-muted-foreground">{t('No description provided')}</p>}</CardContent>
+                        <CardContent className="space-y-3 p-6"><CardTitle className="flex items-center gap-2"><AlignLeft className="h-4 w-4 text-primary" aria-hidden="true" /> {t('Description')}</CardTitle>{ticket.description ? <MessageText text={ticket.description} rich={ticket.descriptionRich} images={inlineImages} onOpenImage={setViewingAttachmentId} /> : <p className="text-sm text-muted-foreground">{t('No description provided')}</p>}</CardContent>
                     </Card>
 
                     {/* Immutable historical form submission */}

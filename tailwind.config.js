@@ -17,6 +17,8 @@ module.exports = {
             screens: { '2xl': '1400px' },
         },
         extend: {
+            // A `ch` is the width of a zero, wider than the average letter: this is 72 to 80 characters of prose.
+            maxWidth: { reading: '60ch' },
             fontFamily: {
                 sans: ['var(--font-sans)', 'Inter', 'system-ui', 'sans-serif'],
                 display: ['var(--font-display)', 'Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],

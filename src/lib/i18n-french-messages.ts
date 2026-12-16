@@ -1631,4 +1631,6 @@ export const frenchGeneratedMessages: Record<string, string> = {
     'Search the activity': 'Rechercher',
     'Welcome to {name}': 'Bienvenue sur {name}',
     'The system form with the custom ticket fields imported from GLPI.': 'Le formulaire par défaut, avec les champs de ticket personnalisés importés de GLPI.',
+    'Show more': 'Afficher la suite',
+    'Show less': 'Réduire',
 };
