@@ -13,7 +13,7 @@ export function parseUserStatus(value: string | null): UserStatusFilter | undefi
 export const userDepartmentSchema = z.union([z.literal('all'), z.literal('none'), z.guid()]);
 export type UserDepartmentFilter = z.infer<typeof userDepartmentSchema>;
 
-/** Any link to a matching department: staff, requester, one of its categories or its organization, directly or through a group. */
+/** Any link to a matching department: staff, requester, one of its categories or its organization, directly, through a group or through a team that may open tickets there. */
 function linkedTo(queue: Prisma.QueueWhereInput): Prisma.UserWhereInput {
     const category: Prisma.CategoryWhereInput = { queue };
     const organization: Prisma.OrganizationWhereInput = { departments: { some: queue } };
@@ -21,6 +21,7 @@ function linkedTo(queue: Prisma.QueueWhereInput): Prisma.UserWhereInput {
         { queueMemberships: { some: { queue } } },
         { categoryMemberships: { some: { category } } },
         { organizationMemberships: { some: { organization } } },
+        { teamMemberships: { some: { team: { departments: { some: { use: 'OPEN_TICKETS', queue } } } } } },
         { groupMemberships: { some: { group: { OR: [
             { queueAssignments: { some: { queue } } },
             { categoryAssignments: { some: { category } } },

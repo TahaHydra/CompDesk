@@ -43,7 +43,7 @@ export default async function ProfilePage() {
     const t = (key: string) => translate(language, key);
     const isRequester = user.role === 'USER';
     const assignedQueues: Array<{ id: string; name: string; categories?: Array<{ name: string }> | null }> = isRequester
-        ? await prisma.queue.findMany({ where: requestableQueueWhere(user.id), select: { id: true, name: true }, orderBy: { name: 'asc' } })
+        ? await prisma.queue.findMany({ where: await requestableQueueWhere(user.id), select: { id: true, name: true }, orderBy: { name: 'asc' } })
         : (await staffDepartmentsByUser([user.id])).get(user.id) ?? [];
 
     const [ticketsSubmitted, ticketsResolved, ticketsEscalated, ticketsCurrentlyAssigned] = await Promise.all([

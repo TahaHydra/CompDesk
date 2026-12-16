@@ -53,9 +53,31 @@ Organizations are optional and group departments for administration only. They a
 
 ## Where requesters can open tickets
 
-A requester can open tickets in every active **public** department, plus the private departments they were given access to. A Super Admin grants that access in **Admin → Users → Request access**, or through a group linked to the department with the requester role. The same rule decides which departments, categories, tags, ticket forms and article suggestions the person can read, in the interface and in the API.
+A requester can open tickets in every active **public** department, plus the private departments they were given access to. A Super Admin grants that access in **Admin → Users → Request access**, through a group linked to the department with the requester role, or through a team. The same rule decides which departments, categories, tags, ticket forms and article suggestions the person can read, in the interface and in the API.
 
 Request access grants nothing else: it never shows other people's tickets, never adds someone to the assignee list and never counts as working in the department. It applies to requesters only. An agent or administrator with a leftover requester membership gains nothing from it; staff use their department assignments.
+
+## Teams
+
+Teams are optional and off by default. They let requesters read, and if allowed answer, tickets their colleagues share. A team is not a grant for staff and never turns a requester into an agent.
+
+| Right in the team | Opens |
+|---|---|
+| Own tickets only | Nothing more than without a team |
+| Sees them | Reading a shared ticket, its public conversation and its public files; following it |
+| Sees and replies | The same, plus public replies under the person's own name, files for them, and correcting or deleting one's own reply |
+
+A colleague's ticket is open only while every one of these is true. They are checked on each request, in lists, on the ticket, for files, notifications and emails:
+
+1. Teams are turned on.
+2. The viewer is an active requester whose right in the team allows it.
+3. The ticket's requester is a member of the same team.
+4. The team covers the ticket's department.
+5. The ticket is shared with that team.
+
+Nothing else changes: status, priority, department, assignment, escalation, withdrawal, reminders, presence, internal notes and internal files keep the rules above. Only the requester changes the sharing of a ticket; support and Super Admins cannot. Personal statistics count personal tickets only. Contact details of colleagues follow the privacy policy below, and a search in the team list cannot match an email address.
+
+Only Super Admins manage teams. A member who could add people would open those people's tickets to the team.
 
 ## People details and privacy
 

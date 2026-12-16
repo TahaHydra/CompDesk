@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { loadStaffScope } from '@/lib/permissions';
 import { broadestTicketView, buildTicketVisibilityWhere } from '@/lib/ticket-search';
+import { teamTicketsWhere } from '@/lib/teams';
 import { projectTicketBuiltIns, projectTicketTimelineEvent } from '@/lib/ticket-form/privacy';
 
 export async function GET() {
@@ -17,7 +18,10 @@ export async function GET() {
         const parsedLastRead = lastReadSetting ? new Date(lastReadSetting.value) : new Date(0);
         const lastReadAt = Number.isNaN(parsedLastRead.getTime()) ? new Date(0) : parsedLastRead;
 
-        const ticketFilter = buildTicketVisibilityWhere(userId, role, broadestTicketView(role), await loadStaffScope(userId, role));
+        const visible = buildTicketVisibilityWhere(userId, role, broadestTicketView(role), await loadStaffScope(userId, role));
+        // A requester also hears about the colleagues' tickets they follow.
+        const shared = await teamTicketsWhere(session.user);
+        const ticketFilter: Prisma.TicketWhereInput = shared ? { OR: [visible, { AND: [shared, { watchers: { some: { userId } } }] }] } : visible;
 
         const eventFilter: Prisma.TimelineEventWhereInput = {
             ticket: ticketFilter,

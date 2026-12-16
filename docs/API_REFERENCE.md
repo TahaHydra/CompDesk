@@ -246,6 +246,28 @@ If `departmentIds` moves departments, the first answer is 409 with `code: "REVIE
 
 Turning `feature_organizations_enabled` off through `PATCH /api/settings` answers 409 while an organization is in use.
 
+## Teams
+
+`feature_teams_enabled` must be on. While it is off, teams are kept, nothing is shared, and creating or changing one answers 409.
+
+Super Admin only:
+
+- `GET /api/teams` lists teams with their members and departments.
+- `POST /api/teams` takes `name`, `sharing` (`ALWAYS`, `DEFAULT_ON` or `DEFAULT_OFF`), `members` as `[{ "userId": "uuid", "access": "OWN" | "READ" | "REPLY" }]`, `sharedDepartmentIds`, `openDepartmentIds` and optionally `shareExisting`. New members must be active requesters.
+- `PATCH /api/teams` takes the same fields with `id` and the `version` that was read, and replaces the whole team. It answers 409 when someone else changed the team.
+- `DELETE /api/teams?id=uuid` ends the sharing. Tickets and accounts stay.
+- `GET /api/teams/people?q=` finds active requesters.
+
+Requesters:
+
+- `GET /api/teams/mine?queueId=uuid` returns `seesTickets` and the teams a new ticket in that department can be shared with, with the names of those who would see it.
+- `GET /api/tickets?view=team` lists the tickets colleagues share. Every other `view` keeps returning the caller's own tickets.
+- `POST /api/tickets` accepts `sharedTeamIds`. Without it, each team's `sharing` decides. Teams the requester is not in are ignored.
+- `PUT /api/tickets/[id]/teams` takes `{ "teamId": "uuid", "shared": true }`, from the ticket's requester only.
+- `PUT /api/tickets/[id]/follow` takes `{ "following": true }`, from a team member who can read the ticket.
+
+`GET /api/tickets/[id]` adds `teams`, `following` (null unless the ticket was opened through a team) and `conversationPermissions.canReply`.
+
 ## Ticket Templates
 
 Ticket Templates are not canned responses. Canned responses remain reply macros under `/api/canned-responses`.

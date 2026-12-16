@@ -109,7 +109,7 @@ export default function DashboardPage() {
                                 <span className="block truncate text-xs font-medium text-muted-foreground sm:text-sm">{card.label}</span>{' '}
                                 <span className={cn('mt-1 block text-2xl font-bold tabular-nums sm:text-3xl', card.className)}>{isLoading ? <span className="inline-block h-7 w-10 animate-pulse rounded bg-muted align-middle" /> : card.value}</span>
                             </span>
-                            <span className="shrink-0 rounded-lg border bg-muted/40 p-2.5"><card.icon className={cn('h-5 w-5', card.className)} aria-hidden="true" /></span>
+                            <span className="shrink-0 rounded-lg border bg-muted/40 p-2.5 lg:max-xl:hidden"><card.icon className={cn('h-5 w-5', card.className)} aria-hidden="true" /></span>
                         </span>
                     </button>
                 ))}

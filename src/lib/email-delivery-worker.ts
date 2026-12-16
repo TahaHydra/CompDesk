@@ -1,4 +1,4 @@
-import { Prisma, type EmailDelivery } from '@prisma/client';
+import { Prisma, type EmailDelivery, type Role } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getBrandingConfig, type BrandingConfig } from '@/lib/branding';
@@ -12,7 +12,8 @@ import { normalizeLanguage, translate, type AppLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
 import { ticketHistoryText } from '@/lib/ticket-history';
 import { getStatusMode } from '@/lib/ticket-statuses-server';
-import { canAccessTicket, newTicketAudienceWhere } from '@/lib/permissions';
+import { newTicketAudienceWhere } from '@/lib/permissions';
+import { ticketAccess } from '@/lib/teams';
 import { projectPublicTicketTimelineEvent, ticketPublicTitle } from '@/lib/ticket-form/privacy';
 
 const emailAddress = z.email();
@@ -125,7 +126,7 @@ async function renderEmail(job: QueuedEmail, ticket: {
 
 async function validateRecipient(event: QueuedEmail['event'], target: {
     ticket: { id: string; queueId: string; categoryId: string | null; requesterId: string } | null;
-    recipient: { id: string; email: string; role: Parameters<typeof canAccessTicket>[1]; isActive: boolean } | null;
+    recipient: { id: string; email: string; role: Role; isActive: boolean } | null;
 }) {
     const { ticket, recipient } = target;
     if (!ticket || !recipient?.isActive) return false;
@@ -133,7 +134,7 @@ async function validateRecipient(event: QueuedEmail['event'], target: {
         return recipient.id !== ticket.requesterId
             && !!await prisma.user.findFirst({ where: { AND: [{ id: recipient.id }, newTicketAudienceWhere(ticket)] }, select: { id: true } });
     }
-    if (!await canAccessTicket(recipient.id, recipient.role, ticket)) return false;
+    if (!await ticketAccess(recipient, ticket)) return false;
     if (event === 'TICKET_CREATED') return recipient.id === ticket.requesterId;
     if (event === 'TICKET_ASSIGNED' || event === 'TICKET_ESCALATED') {
         return recipient.role !== 'USER' && !!await prisma.ticketAssignee.findUnique({

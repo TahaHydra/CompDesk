@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import { prisma } from '@/lib/prisma';
-import { canAccessTicket } from '@/lib/permissions';
+import { canReply, ticketAccess } from '@/lib/teams';
 import { canDeleteTicketAttachment } from '@/lib/ticket-moderation';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import { resolveStoredAttachmentPath } from '@/lib/attachment-storage';
@@ -63,7 +63,7 @@ export async function DELETE(
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
         if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, session.user.role, true)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-        const hasTicketAccess = await canAccessTicket(session.user.id, session.user.role, attachment.ticket);
+        const hasTicketAccess = canReply(await ticketAccess(session.user, attachment.ticket));
         if (attachment.deletedAt) {
             if (!hasTicketAccess) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             return NextResponse.json({ success: true, deletedAt: attachment.deletedAt, retained: true });

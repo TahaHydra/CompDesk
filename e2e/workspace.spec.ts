@@ -1,4 +1,4 @@
-import { PrismaClient, type Role } from '@prisma/client';
+import { PrismaClient, type Prisma, type Role } from '@prisma/client';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import bcrypt from 'bcryptjs';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -580,6 +580,75 @@ test('a list keeps its filters and order when a ticket is opened, on every way b
     await expect(phone.getByRole('link', { name: 'Calm printer' })).toBeVisible();
     await expect(phone.getByRole('link', { name: 'Zebra printer' })).toHaveCount(0);
     expect(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a team lets a requester read and answer a colleague ticket, as its requester chose', async ({ browser }) => {
+    const staff = await openAs(browser, 'superAdmin');
+    await staff.goto('/admin/users');
+    await expect(staff.getByRole('heading', { name: 'User Management' })).toBeVisible();
+    await expect(staff.getByRole('navigation', { name: 'Users and teams' })).toHaveCount(0);
+    const colleague = await prisma.user.create({ data: { name: 'Casey Colleague', email: 'casey@example.test', normalizedEmail: 'casey@example.test', role: 'USER' } });
+    const requester = await prisma.user.findFirstOrThrow({ where: { email: people.requester.email } });
+    const source = await prisma.ticket.findUniqueOrThrow({ where: { id: await fileTicket(browser, 'Invoice form', 'Software', 'NORMAL', 'superAdmin') } });
+    await staff.goto('/admin/settings?tab=features');
+    await staff.getByRole('switch', { name: 'Teams' }).click();
+    await expect(staff.getByRole('switch', { name: 'Teams' })).toBeChecked();
+
+    await staff.goto('/admin/users');
+    await staff.getByRole('navigation', { name: 'Users and teams' }).getByRole('link', { name: 'Teams' }).click();
+    await staff.getByRole('button', { name: 'Add team' }).click();
+    const dialog = staff.getByRole('dialog');
+    await dialog.getByLabel('Name', { exact: true }).fill('Finance');
+    for (const email of [colleague.email, requester.email]) {
+        await dialog.getByRole('searchbox', { name: 'Add people' }).fill(email);
+        await dialog.getByRole('button', { name: new RegExp(email) }).click();
+    }
+    await dialog.getByRole('combobox', { name: `Right of ${requester.name}` }).click();
+    await staff.getByRole('option', { name: 'Sees and replies' }).click();
+    await dialog.getByRole('button', { name: 'Departments whose tickets are shared' }).click();
+    await dialog.getByRole('option', { name: 'IT Support' }).click();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog.getByText(`${requester.name} can see the tickets shared with this team.`)).toBeVisible();
+    await expectAccessible(staff);
+    await dialog.getByRole('button', { name: 'Create team' }).click();
+    await expect(staff.getByRole('cell', { name: requester.name })).toBeVisible();
+
+    const team = await prisma.team.findFirstOrThrow({ where: { name: 'Finance' } });
+    const copy = async (name: string, shared: boolean) => prisma.ticket.create({ data: {
+        key: `TEAM-${name}`, title: `${name} invoice`, description: 'Body', queueId: queues.it, requesterId: colleague.id, resolvedTemplateId: source.resolvedTemplateId, resolvedTemplateVersion: source.resolvedTemplateVersion,
+        formSchemaSnapshot: source.formSchemaSnapshot as Prisma.InputJsonValue, submittedFormValues: {}, teamShares: { create: { teamId: team.id, shared } },
+    } });
+    const [shared, kept] = [await copy('Shared', true), await copy('Private', false)];
+    const page = await openAs(browser, 'requester');
+    await page.goto('/tickets');
+    await expect(page.getByRole('link', { name: 'Shared invoice' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'My team' }).click();
+    await expect(page.getByRole('link', { name: 'Shared invoice' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Private invoice' })).toHaveCount(0);
+    expect((await page.request.get(`/api/tickets/${kept.id}`)).status()).toBe(403);
+    await page.getByRole('link', { name: 'Shared invoice' }).click();
+    await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
+    for (const name of ['Withdraw', 'Reopen', 'Claim Ticket', 'Remind me']) await expect(page.getByRole('button', { name })).toHaveCount(0);
+    await page.getByRole('textbox', { name: 'Reply' }).fill('I can confirm this invoice.');
+    await page.getByRole('button', { name: 'Send Reply' }).click();
+    await expect(page.locator('[data-conversation-author="self"]')).toContainText('I can confirm this invoice.');
+    await expect(page.getByRole('button', { name: 'Following' })).toBeVisible();
+    await expectAccessible(page);
+
+    // Lowering the right takes effect on the open page, then turning teams off closes the ticket.
+    await prisma.teamMember.update({ where: { teamId_userId: { teamId: team.id, userId: requester.id } }, data: { access: 'READ' } });
+    await page.reload();
+    await expect(page.getByText(/You can read this ticket because it is shared with your team/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send Reply' })).toHaveCount(0);
+    await staff.goto('/admin/settings?tab=features');
+    await staff.getByRole('switch', { name: 'Teams' }).click();
+    await expect.poll(async () => (await page.request.get(`/api/tickets/${shared.id}`)).status()).toBe(403);
+    await page.goto('/tickets?view=team');
+    await expect(page.getByRole('tab', { name: 'My team' })).toHaveCount(0);
+    await expect(page).not.toHaveURL(/view=team/);
+    await prisma.ticket.deleteMany({ where: { id: { in: [shared.id, kept.id] } } });
+    await prisma.team.deleteMany({});
+    await prisma.user.delete({ where: { id: colleague.id } });
 });
 
 test('requesters have no statistics, and the project links can be hidden from them', async ({ browser }) => {

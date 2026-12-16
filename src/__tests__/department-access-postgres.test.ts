@@ -30,7 +30,7 @@ postgresTest('requesters reach public departments and the private ones granted t
                 { userId: ann.id, queueId: staffOnly.id, role: 'agent' },
             ] });
             const reachable = async (userId: string) => (await tx.queue.findMany({
-                where: { AND: [{ name: { endsWith: suffix } }, requestableQueueWhere(userId)] }, orderBy: { name: 'asc' },
+                where: { AND: [{ name: { endsWith: suffix } }, await requestableQueueWhere(userId, tx)] }, orderBy: { name: 'asc' },
             })).map((item) => item.id);
             expect(await reachable(ann.id)).toEqual([direct.id, viaGroup.id, open.id]);
             expect(await reachable(bob.id)).toEqual([open.id]);

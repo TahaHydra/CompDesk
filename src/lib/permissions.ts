@@ -1,4 +1,5 @@
 import { Prisma, type Role } from '@prisma/client';
+import { getFeatureFlag } from '@/lib/feature-flags';
 import { prisma } from '@/lib/prisma';
 
 export function isAdminRole(role: Role): boolean {
@@ -174,16 +175,18 @@ export async function canHandleTicketsAt(userId: string, role: Role, location: T
 
 /**
  * Departments where a requester may open tickets: every active public department, plus active private
- * ones they were given access to directly or through a group. A requester membership grants nothing
+ * ones they were given access to directly, through a group or through a team. This grants nothing
  * else: it never shows other people's tickets and never counts as working in the department.
  */
-export function requestableQueueWhere(userId: string): Prisma.QueueWhereInput {
+export async function requestableQueueWhere(userId: string, db: Pick<Prisma.TransactionClient, 'appSetting'> = prisma): Promise<Prisma.QueueWhereInput> {
+    const teams = await getFeatureFlag('feature_teams_enabled', db);
     return {
         isActive: true,
         OR: [
             { isPublic: true },
             { members: { some: { userId, role: 'requester' } } },
             { groups: { some: { role: 'requester', group: viaGroup(userId) } } },
+            ...(teams ? [{ teams: { some: { use: 'OPEN_TICKETS' as const, team: { members: { some: { userId } } } } } }] : []),
         ],
     };
 }
@@ -192,9 +195,9 @@ export function requestableQueueWhere(userId: string): Prisma.QueueWhereInput {
  * Whether this person may open a ticket at this location, and so read its form and suggestions.
  * Requesters are authorized for whole departments; staff only where they can also handle the ticket.
  */
-export async function canRequestAt(userId: string, role: Role, location: TicketLocation, db: Db = prisma): Promise<boolean> {
+export async function canRequestAt(userId: string, role: Role, location: TicketLocation, db: Db & Pick<Prisma.TransactionClient, 'appSetting'> = prisma): Promise<boolean> {
     if (role !== 'USER') return canHandleTicketsAt(userId, role, location, db);
-    return Boolean(await db.queue.findFirst({ where: { AND: [{ id: location.queueId }, requestableQueueWhere(userId)] }, select: { id: true } }));
+    return Boolean(await db.queue.findFirst({ where: { AND: [{ id: location.queueId }, await requestableQueueWhere(userId, db)] }, select: { id: true } }));
 }
 
 export async function canAccessTicket(

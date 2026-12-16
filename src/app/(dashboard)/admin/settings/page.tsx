@@ -356,6 +356,11 @@ function FeatureFlagsTab() {
             label: t('Statistics for requesters'),
             desc: t('Show requesters a Statistics page about their own tickets. Their profile always shows how many they filed.'),
         },
+        {
+            key: 'feature_teams_enabled',
+            label: t('Teams'),
+            desc: t('Let requesters see and answer tickets shared by their colleagues. Create teams in Users. Turning it off hides shared tickets at once and keeps the teams.'),
+        },
     ] as const;
 
     const toggleMutation = useMutation({

@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
         } else if (session.user.role === 'AGENT') {
             Object.assign(where, navigableQueueWhere(scope), { isActive: true });
         } else {
-            Object.assign(where, requestableQueueWhere(session.user.id));
+            Object.assign(where, await requestableQueueWhere(session.user.id));
         }
 
         const queues = await prisma.queue.findMany({ where, include: queueInclude, orderBy: { name: 'asc' } });

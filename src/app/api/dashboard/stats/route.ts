@@ -38,7 +38,7 @@ export async function GET() {
             ? parseDashboardLinks(dashboardLinksSetting?.value)
             : [];
         const requestable = new Set(role === 'USER' && parsedLinks.some((link) => link.type === 'ticket_form')
-            ? (await prisma.queue.findMany({ where: requestableQueueWhere(userId), select: { id: true } })).map((queue) => queue.id)
+            ? (await prisma.queue.findMany({ where: await requestableQueueWhere(userId), select: { id: true } })).map((queue) => queue.id)
             : []);
         const customLinks = filterDashboardLinks(parsedLinks, (location) => role === 'USER' ? requestable.has(location.queueId) : scopeCovers(scope, location));
 

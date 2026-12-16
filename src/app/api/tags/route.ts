@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
         // Requesters see the tags they can use or that are already on their own tickets, not those of other departments.
         const requesterTags: Prisma.TagWhereInput = { OR: [
             { allDepartments: true },
-            { scopes: { some: { queue: requestableQueueWhere(session.user.id) } } },
+            { scopes: { some: { queue: await requestableQueueWhere(session.user.id) } } },
             { tickets: { some: { ticket: { requesterId: session.user.id } } } },
         ] };
 

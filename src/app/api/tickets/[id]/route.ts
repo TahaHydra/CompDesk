@@ -20,6 +20,7 @@ import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipie
 import { projectFormFileValues, projectTicketBuiltIns, projectTicketTimelineEvent, ticketAttachmentVisibleToRole, ticketBuiltInAllowed } from '@/lib/ticket-form/privacy';
 import { BuiltInTicketField, Prisma } from '@prisma/client';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
+import { canReply, describeTicketTeams, ticketAccess } from '@/lib/teams';
 import { TemplateResolutionError } from '@/lib/ticket-form/service';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
 import { holdAccounts } from '@/lib/tickets/current-access';
@@ -65,8 +66,8 @@ export async function GET(
             return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
         }
 
-        const hasAccess = await canAccessTicket(session.user.id, session.user.role, ticket);
-        if (!hasAccess) {
+        const access = await ticketAccess(session.user, ticket);
+        if (!access) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
@@ -88,8 +89,8 @@ export async function GET(
             const entry = { ...event, authorRole: event.user?.role ?? null };
             return [event.id, {
                 permissions: {
-                    canEdit: canEditTimelineEntry(actor, entry, canModerate),
-                    canDelete: canDeleteTimelineEntry(actor, entry, canModerate),
+                    canEdit: canReply(access) && canEditTimelineEntry(actor, entry, canModerate),
+                    canDelete: canReply(access) && canDeleteTimelineEntry(actor, entry, canModerate),
                 },
                 // Staff see who removed an entry; requesters only see that it was removed.
                 deletedBy: event.deletedAt && isStaffViewer && event.deletedById
@@ -204,7 +205,10 @@ export async function GET(
                 deletedById: isStaffViewer ? event.deletedById : null,
                 ...timelineExtras.get(event.id),
             })),
-            conversationPermissions: { canModerate },
+            conversationPermissions: { canModerate, canReply: canReply(access) },
+            // Null when the ticket is the viewer's own or opened as staff: following is then automatic or by assignment.
+            following: access === 'full' ? null : ticket.watchers.some((watcher) => watcher.userId === actor.id),
+            teams: await describeTicketTeams(actor, ticket),
             attachments: ticket.attachments.filter((attachment) => ticketAttachmentVisibleToRole(ticket, attachment, session.user.role)).map((attachment) => ({
                 id: attachment.id,
                 isInternal: attachment.isInternal,
@@ -217,7 +221,7 @@ export async function GET(
                 path: !attachment.deletedAt && isAttachmentDownloadable(attachment.scanStatus)
                     ? authenticatedAttachmentUrl(attachment.id)
                     : null,
-                canDelete: ticketAttachmentVisibleToRole(ticket, attachment, session.user.role, true) && canDeleteTicketAttachment(actor, attachment, hasAccess),
+                canDelete: ticketAttachmentVisibleToRole(ticket, attachment, session.user.role, true) && canDeleteTicketAttachment(actor, attachment, canReply(access)),
             })),
             formSchemaSnapshot: undefined,
             submittedFormValues: undefined,

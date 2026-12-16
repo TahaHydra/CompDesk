@@ -24,6 +24,7 @@ import logger from '@/lib/logger';
 import { isTagAvailable } from '@/lib/tag-scope';
 import { parseTicketFilters, type TicketOrder } from '@/lib/ticket-list';
 import { databaseOrder, isTextOrder, pageInTextOrder } from '@/lib/ticket-order';
+import { teamTicketsWhere } from '@/lib/teams';
 
 const VALID_STATUSES = new Set(Object.values(TicketStatus));
 const VALID_PRIORITIES = new Set(Object.values(Priority));
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
         const view = normalizeTicketView(role, searchParams.get('view'), Boolean(search));
 
         const scope = await loadStaffScope(userId, role);
-        const conditions: Prisma.TicketWhereInput[] = [buildTicketVisibilityWhere(userId, role, view, scope)];
+        const conditions: Prisma.TicketWhereInput[] = [view === 'team' ? await teamTicketsWhere(session.user) ?? { id: { in: [] } } : buildTicketVisibilityWhere(userId, role, view, scope)];
 
         const queueId = searchParams.get('queueId');
         if (queueId && queueId !== 'all') {
@@ -125,7 +126,7 @@ export async function GET(req: NextRequest) {
 
         const tagIds = parseIds(searchParams.get('tagIds'), 20);
         if (tagIds.length > 0) conditions.push(ticketBuiltInVisibilityWhere('tags', role), buildTicketTagFilter(tagIds, 'any'));
-        if (search) conditions.push(buildTicketTextSearch(search, role));
+        if (search) conditions.push(buildTicketTextSearch(search, role, view !== 'team'));
 
         const where: Prisma.TicketWhereInput = { AND: conditions };
         const order = parseTicketFilters(searchParams).order ?? DEFAULT_ORDER;

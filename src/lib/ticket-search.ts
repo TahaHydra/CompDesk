@@ -1,7 +1,8 @@
 import { Prisma, type Role } from '@prisma/client';
 import { ticketScopeWhere, type StaffScope } from '@/lib/permissions';
 
-export type TicketView = 'my' | 'queue' | 'all';
+/** `team` holds the tickets colleagues share with a requester; see src/lib/teams.ts. */
+export type TicketView = 'my' | 'queue' | 'all' | 'team';
 export type TicketTagMode = 'any';
 
 export function broadestTicketView(role: Role): TicketView {
@@ -13,13 +14,14 @@ export function broadestTicketView(role: Role): TicketView {
 export function normalizeTicketView(role: Role, requested: string | null, hasSearch: boolean): TicketView {
     const fallback = hasSearch ? broadestTicketView(role) : 'my';
     if (!requested) return fallback;
-    if (role === 'USER') return 'my';
+    if (role === 'USER') return requested === 'team' ? 'team' : 'my';
     if (role === 'AGENT') return requested === 'my' ? 'my' : 'queue';
     if (role === 'ADMIN') return requested === 'my' ? 'my' : 'all';
     return requested === 'my' ? 'my' : 'all';
 }
 
 export function ticketScopeLabel(role: Role, view: TicketView): string {
+    if (view === 'team') return 'Tickets shared by your teams';
     if (view === 'my') return role === 'USER' ? 'My requested tickets' : 'My requested or assigned tickets';
     if (role === 'SUPER_ADMIN') return 'All tickets globally';
     return role === 'AGENT' ? 'All tickets in accessible departments' : 'All tickets in accessible or administered departments';
@@ -46,7 +48,8 @@ export function ticketBuiltInVisibilityWhere(fieldKey: string, role: Role): Pris
     return { AND: [gate({ fieldKey }), gate({ builtIn: fieldKey.toUpperCase() })] };
 }
 
-export function buildTicketTextSearch(search: string, role: Role = 'USER'): Prisma.TicketWhereInput {
+/** Without `emails`, a search cannot be used to guess an address the viewer is not shown. */
+export function buildTicketTextSearch(search: string, role: Role = 'USER', emails = true): Prisma.TicketWhereInput {
     return {
         OR: [
             { id: search },
@@ -55,10 +58,10 @@ export function buildTicketTextSearch(search: string, role: Role = 'USER'): Pris
             { AND: [ticketBuiltInVisibilityWhere('description', role), { description: { contains: search, mode: 'insensitive' } }] },
             { requesterId: search },
             { requester: { is: { name: { contains: search, mode: 'insensitive' } } } },
-            { requester: { is: { email: { contains: search, mode: 'insensitive' } } } },
+            ...(emails ? [{ requester: { is: { email: { contains: search, mode: 'insensitive' as const } } } }] : []),
             { assignments: { some: { userId: search } } },
             { assignments: { some: { user: { name: { contains: search, mode: 'insensitive' } } } } },
-            { assignments: { some: { user: { email: { contains: search, mode: 'insensitive' } } } } },
+            ...(emails ? [{ assignments: { some: { user: { email: { contains: search, mode: 'insensitive' as const } } } } }] : []),
             { AND: [ticketBuiltInVisibilityWhere('tags', role), { tags: { some: { tag: { name: { contains: search, mode: 'insensitive' } } } } }] },
             { category: { is: { name: { contains: search, mode: 'insensitive' } } } },
             { queue: { is: { name: { contains: search, mode: 'insensitive' } } } },

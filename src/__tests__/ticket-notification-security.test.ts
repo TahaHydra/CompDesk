@@ -6,7 +6,7 @@ const mockPrisma = {
     ticketWatcher: { findMany: jest.fn() },
     ticketAssignee: { create: jest.fn() },
     user: { findMany: jest.fn(), findUnique: jest.fn() },
-    appSetting: { findMany: jest.fn() },
+    appSetting: { findMany: jest.fn(), findUnique: jest.fn() },
     emailDelivery: { createMany: mockCreateDeliveries },
     $transaction: jest.fn(),
 };

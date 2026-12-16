@@ -105,13 +105,13 @@ describe('attachment security hardening', () => {
 
     it('serves only authorized, nondeleted, nonquarantined files as downloads', () => {
         const route = read('src', 'app', 'api', 'upload', '[id]', 'route.ts');
-        expect(route).toContain('canAccessTicket');
+        expect(route).toContain('ticketAccess');
         expect(route).toContain('attachment.deletedAt');
         // Downloads and previews share one check, which refuses quarantined files.
         const access = read('src', 'lib', 'attachment-access.ts');
         expect(route).toContain('loadReadableAttachment');
         expect(access).toContain('isAttachmentDownloadable');
-        expect(access).toContain('canAccessTicket');
+        expect(access).toContain('ticketAccess');
         expect(access).toContain('attachment.deletedAt');
         const preview = read('src', 'app', 'api', 'upload', '[id]', 'preview', 'route.ts');
         expect(preview).toContain('loadReadableAttachment');

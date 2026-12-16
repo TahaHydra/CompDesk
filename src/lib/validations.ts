@@ -25,6 +25,8 @@ export const createTicketSchema = z.object({
     tagIds: z.array(z.guid()).max(100).optional(),
     formData: z.record(z.string(), z.unknown()).optional(),
     attachments: z.array(uploadedFileSchema).max(5).optional(),
+    /** Teams the requester shares the ticket with. Without it, each team's own setting decides. */
+    sharedTeamIds: z.array(z.guid()).max(50).optional(),
 }).strict();
 
 export const updateTicketSchema = z.object({

@@ -27,6 +27,7 @@ import { authenticatedAttachmentUrl, privateAttachmentLocation, resolveTemporary
 import { attachmentLimits, isAttachmentDownloadable } from '@/lib/attachment-security';
 import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
+import { shareNewTicket } from '@/lib/teams';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
 import { holdAccounts } from '@/lib/tickets/current-access';
 
@@ -279,6 +280,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
             });
 
             await assertCategoryInDepartment(tx, location);
+            await shareNewTicket(tx, { id: ticketId, requesterId: requester.id, queueId: input.queueId }, input.sharedTeamIds);
             if (uniqueTagIds.length > 0) {
                 await tx.ticketTag.createMany({
                     data: uniqueTagIds.map((tagId) => ({ ticketId, tagId })),

@@ -14,6 +14,7 @@ import { BackToListLink } from '@/components/tickets/back-to-list';
 import { DynamicTicketForm } from '@/components/ticket-form/dynamic-ticket-form';
 import type { RichDocument } from '@/lib/rich-text';
 import { HelpSuggestionsPanel } from '@/components/help/help-suggestions-panel';
+import { defaultSharing, NewTicketSharing, useMyTeams } from '@/components/tickets/team-sharing';
 import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { createBrowserUuid } from '@/lib/browser-uuid';
@@ -76,6 +77,7 @@ export default function NewTicketPage() {
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [filesUploading, setFilesUploading] = useState(false);
     const [routingMessage, setRoutingMessage] = useState('');
+    const [sharedTeamIds, setSharedTeamIds] = useState<string[]>();
     const requestedQueueId = searchParams.get('queueId')?.trim() ?? '';
     const requestedCategoryId = searchParams.get('categoryId')?.trim() ?? '';
 
@@ -114,6 +116,9 @@ export default function NewTicketPage() {
         }
         setCategoryId(category.id);
     }, [categoriesQuery.data, queueId, requestedCategoryId]);
+    const myTeams = useMyTeams(Boolean(queueId), queueId).data?.teams ?? [];
+    // What the form shows is what is sent: teams that could not be loaded are not shared with.
+    const sharedIds = sharedTeamIds ?? defaultSharing(myTeams);
     const department = departmentsQuery.data?.find((item) => item.id === queueId);
     const noUsableCategory = categoriesQuery.data?.length === 0 && department?.wholeDepartment === false;
     const routeComplete = Boolean(queueId && categoriesQuery.data && !noUsableCategory && (categoriesQuery.data.length === 0 || categoryId));
@@ -169,7 +174,8 @@ export default function NewTicketPage() {
     const confirmRoutingChange = () => !hasMeaningfulValues(values, templateQuery.data?.fields) || window.confirm(t('Changing the department or category can change the ticket form. Compatible values will be kept, but other entered values may be removed. Continue?'));
     const changeDepartment = (nextQueueId: string) => {
         if (nextQueueId === queueId || !confirmRoutingChange()) return;
-        setQueueId(nextQueueId); setCategoryId(''); setErrors({});
+        // Another department has its own teams and defaults.
+        setQueueId(nextQueueId); setCategoryId(''); setErrors({}); setSharedTeamIds(undefined);
     };
     const changeCategory = (nextCategoryId: string) => {
         if (nextCategoryId === categoryId || !confirmRoutingChange()) return;
@@ -192,7 +198,7 @@ export default function NewTicketPage() {
             const formatted = descriptionRich && typeof submittedValues.description === 'string' ? { descriptionRich } : {};
             const response = await fetch('/api/tickets', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues, ...formatted }),
+                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues, ...formatted, sharedTeamIds: sharedIds }),
             });
             const payload = await response.json();
             if (!response.ok) {
@@ -260,6 +266,7 @@ export default function NewTicketPage() {
                         {templateQuery.isLoading ? <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />{t('Loading ticket form…')}</div> : null}
                         {templateQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{t(templateQuery.error.message)}</div> : null}
                         {templateQuery.data ? <DynamicTicketForm fields={templateQuery.data.fields} values={values} role={templateQuery.data.role} errors={errors} tags={tagsQuery.data ?? []} disabled={createTicket.isPending} onUploadingChange={setFilesUploading} descriptionRich={descriptionRich} onDescriptionRichChange={setDescriptionRich} onChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setErrors((current) => { const next = { ...current }; delete next[key]; return next; }); }} /> : null}
+                        {templateQuery.data ? <NewTicketSharing teams={myTeams} selected={sharedIds} onChange={setSharedTeamIds} /> : null}
                         <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:justify-end"><Button asChild variant="outline"><BackToListLink>{t('Cancel')}</BackToListLink></Button><Button onClick={submit} disabled={!templateQuery.data || createTicket.isPending || filesUploading}>{createTicket.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{t('Submit Ticket')}</Button></div>
                     </CardContent>
                 </Card>

@@ -88,6 +88,8 @@ Visible required fields and configured rules are shown in the browser, then inde
 
 You can add public comments and view notifications. Internal notes are never shown to end users.
 
+**My team.** If your administrator put you in a team, **Who can see this ticket?** in the new ticket form names the colleagues who will be able to read it, and you can change it later in the ticket's details. If you may see your colleagues' tickets, **My team** beside **My Tickets** lists them. You are not told about their updates unless you select **Follow** on a ticket or answer it.
+
 **Writing messages.** The description of a new ticket and every reply use the same editor. Click **Format** to show the formatting bar: text size, bold, italic, underline, strikethrough, a text color and a highlight from a fixed palette, bulleted and numbered lists, quotes, code blocks, dividers and links (web and email addresses only). Keyboard shortcuts work too (Ctrl+B, Ctrl+I, Ctrl+U), and **Ctrl+Enter** sends a reply. Paste or drop a screenshot into a reply and it is attached to the ticket and shown inside your message. In a new ticket, pasted screenshots are added to its attachments. Formatting copied from other programs is removed so that every message looks consistent; the text is kept.
 
 **Attachments.** Images show as thumbnails; click one to open it full screen and use the arrow keys to move between images. Text and CSV files have a **Preview** button. Every file can still be downloaded. Other types (PDF, Word, Excel, archives…) are download only.
@@ -167,6 +169,26 @@ Configure:
 Uploaded brand assets accept PNG, JPEG, WebP, GIF, or ICO up to 5 MB. SVG is rejected. Each asset has a preview and individual reset; **Reset all defaults** removes uploaded branding assets that are no longer referenced. Saving reloads the shell so metadata and CSS variables update together.
 
 Disabling a login method is enforced by the authentication server, not only hidden on the login page. Confirm another working admin sign-in method before disabling local login.
+
+### Teams: Admin → Users → Teams
+
+Teams let requesters see tickets of their colleagues, and answer them, without becoming agents. They are off by default. A Super Admin turns them on in **Settings → Features**; a **Teams** tab then appears in **Admin → Users**. Until a team exists, every requester only sees their own tickets.
+
+1. Select **Add team** and name it.
+2. Add requesters and choose each person's right. Several people can have the same one.
+   - **Own tickets only**: their tickets can be shared, but they do not see the others'. This is what new members get.
+   - **Sees them**: reads the tickets shared with the team, with their conversation and files.
+   - **Sees and replies**: also answers, under their own name, and attaches files.
+3. Choose the **Departments whose tickets are shared**. Leave out departments that receive personal requests, such as human resources: their tickets stay between the requester and support.
+4. Choose what happens to new tickets: shared unless the requester unticks the box, always shared, or only when the requester ticks it.
+
+Requesters see who can read a ticket before they send it, and can share it or stop sharing from its **Details** panel, unless the team always shares. Tickets from before someone joined stay private; **Also share the tickets members opened earlier** shares them once, except those their requester kept private.
+
+A team never lets anyone close, edit, assign, escalate or withdraw a colleague's ticket, change its sharing, or read internal notes and internal files. Only Super Admins manage teams, because adding a person opens that person's tickets to the others. Agents and administrators cannot be members; they see tickets through their departments, and a member who becomes staff leaves the team.
+
+Access is checked on every request. It ends at once when the reader or the requester leaves the team, the right is lowered, the department is removed from the team, the ticket moves to a department the team does not cover, or teams are turned off. Turning teams off keeps them for later.
+
+**Private departments where members can open tickets** gives the whole team the form of a private department, like **Request access** does for one person. It does not share its tickets. The department filter in **Admin → Users** includes these people.
 
 ### Organizations: Admin → Organizations
 

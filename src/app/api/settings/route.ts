@@ -33,7 +33,7 @@ const ALLOWED_KEYS = new Set([
     ...ENV_ONLY_KEYS, ...SSO_LOGIN_KEYS,
     'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING, STATUS_MODE_SETTING,
     'feature_attachments_enabled', 'feature_dashboard_links_enabled', 'feature_external_api_enabled',
-    'feature_webhooks_enabled', 'feature_organizations_enabled', 'feature_requester_statistics_enabled', 'updates_automatic',
+    'feature_webhooks_enabled', 'feature_organizations_enabled', 'feature_requester_statistics_enabled', 'feature_teams_enabled', 'updates_automatic',
 ]);
 // Stored outside this route's GET read model; the SSO tab reads them from the summary instead.
 const DB_READ_KEYS = [...ALLOWED_KEYS].filter((key) => !ENV_ONLY_KEYS.has(key)).concat(SSO_OIDC_SLOT_KEY, 'sso_migration_target', 'sso_migration_phase');

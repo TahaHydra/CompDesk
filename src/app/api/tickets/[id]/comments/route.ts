@@ -7,11 +7,11 @@ import { sanitizeHtml, isAgentOrAbove } from '@/lib/utils';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
-import { canAccessTicket } from '@/lib/permissions';
 import { canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversation } from '@/lib/ticket-moderation';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
 import { RICH_TEXT_FORMAT, RichTextError } from '@/lib/rich-text';
 import { prepareRichMessage } from '@/lib/rich-text-server';
+import { canReply, ticketAccess } from '@/lib/teams';
 
 /** Stored content and metadata of a message: plain text only, or a validated formatted document beside its plain text. */
 async function messageBody(ticket: { id: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }, isInternal: boolean, authorRole: Role, content: unknown, rich: unknown) {
@@ -59,14 +59,19 @@ export async function POST(
             return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
         }
 
-        const hasAccess = await canAccessTicket(session.user.id, session.user.role, ticket);
-        if (!hasAccess) {
+        const access = await ticketAccess(session.user, ticket);
+        if (!canReply(access)) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
         const message = await messageBody(ticket, isInternal, session.user.role, content, rich);
         const isFirstPublicStaffResponse = !ticket.firstPublicResponseAt && isAgentOrAbove(session.user.role) && !isInternal;
         const event = await prisma.$transaction(async (tx) => {
+            if (access === 'reply') {
+                // Team access may have been removed while the message was prepared. A colleague who answers follows the ticket.
+                if (!canReply(await ticketAccess(session.user, ticket, tx))) return null;
+                await tx.ticketWatcher.createMany({ data: [{ ticketId: id, userId: session.user.id }], skipDuplicates: true });
+            }
             const created = await tx.timelineEvent.create({
                 data: {
                     ticketId: id,
@@ -91,6 +96,7 @@ export async function POST(
             }
             return created;
         });
+        if (!event) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
         return NextResponse.json(event, { status: 201 });
     } catch (error) {
@@ -142,8 +148,7 @@ export async function PATCH(
             return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
         }
 
-        const hasAccess = await canAccessTicket(session.user.id, session.user.role, ticket);
-        if (!hasAccess) {
+        if (!canReply(await ticketAccess(session.user, ticket))) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
@@ -238,8 +243,7 @@ export async function DELETE(
             return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
         }
 
-        const hasAccess = await canAccessTicket(session.user.id, session.user.role, ticket);
-        if (!hasAccess) {
+        if (!canReply(await ticketAccess(session.user, ticket))) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 

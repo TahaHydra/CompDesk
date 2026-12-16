@@ -7,6 +7,7 @@ export const FEATURE_FLAGS = {
     feature_organizations_enabled: false,
     /** Requesters already see how many tickets they filed on their profile. */
     feature_requester_statistics_enabled: false,
+    feature_teams_enabled: false,
 } as const;
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;

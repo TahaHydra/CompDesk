@@ -11,6 +11,25 @@ datasource db {
 
 // ── Enums ──────────────────────────────────────────────────────
 
+/// What a team member may do with the tickets other members share with the team.
+enum TeamAccess {
+  OWN
+  READ
+  REPLY
+}
+
+/// Whether new tickets of the members are shared with their team.
+enum TeamSharing {
+  ALWAYS
+  DEFAULT_ON
+  DEFAULT_OFF
+}
+
+enum TeamDepartmentUse {
+  SHARED_TICKETS
+  OPEN_TICKETS
+}
+
 enum Role {
   SUPER_ADMIN
   ADMIN
@@ -155,6 +174,7 @@ model User {
   ticketReminders         TicketReminder[]
   emailDeliveries         EmailDelivery[]
   savedReplies            SavedReply[]
+  teamMemberships         TeamMember[]
 
   @@map("users")
 }
@@ -250,6 +270,66 @@ model GroupMember {
 
 /// Optional parent of departments. It groups departments for administration and
 /// navigation; it is not a tenant boundary.
+/// Requesters who may see each other's tickets. Teams never grant staff access; see src/lib/teams.ts.
+model Team {
+  id        String      @id @default(uuid())
+  name      String      @unique
+  sharing   TeamSharing @default(DEFAULT_ON)
+  /// Incremented by every change, so two administrators cannot overwrite each other unnoticed.
+  version   Int         @default(1)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  members     TeamMember[]
+  departments TeamDepartment[]
+  shares      TicketTeamShare[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  teamId    String     @map("team_id")
+  userId    String     @map("user_id")
+  access    TeamAccess @default(OWN)
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+/// The departments whose shared tickets the team sees, and the private ones where its members may open tickets.
+model TeamDepartment {
+  teamId  String            @map("team_id")
+  queueId String            @map("queue_id")
+  use     TeamDepartmentUse
+
+  team  Team  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  queue Queue @relation(fields: [queueId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, queueId, use])
+  @@index([queueId])
+  @@map("team_departments")
+}
+
+/// The choice made for one ticket and one team. `shared: false` remembers that the ticket was kept private.
+model TicketTeamShare {
+  ticketId  String   @map("ticket_id")
+  teamId    String   @map("team_id")
+  shared    Boolean
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([ticketId, teamId])
+  @@index([teamId])
+  @@map("ticket_team_shares")
+}
+
 model Organization {
   id          String   @id @default(uuid())
   name        String   @unique
@@ -316,6 +396,7 @@ model Queue {
   slaPolices      SlaPolicy[]
   defaultTemplate TicketFormTemplate? @relation("QueueDefaultTemplate", fields: [defaultTemplateId], references: [id], onDelete: SetNull)
   organization    Organization?       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  teams           TeamDepartment[]
 
   @@index([isActive])
   @@index([defaultTemplateId])
@@ -499,6 +580,7 @@ model Ticket {
   presence         TicketPresence[]
   reminders        TicketReminder[]
   emailDeliveries  EmailDelivery[]
+  teamShares       TicketTeamShare[]
 
   @@unique([requesterId, idempotencyKey])
   @@index([status])

@@ -3,9 +3,10 @@ import { z } from 'zod';
 import type { Role, TicketStatus } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canAccessTicket, loadStaffScope, ticketScopeWhere, type StaffScope } from '@/lib/permissions';
+import { loadStaffScope, ticketScopeWhere, type StaffScope } from '@/lib/permissions';
 import { visibleFieldsFor } from '@/lib/people-privacy';
 import { loadPrivacyContext, sharedDepartments, staffDepartmentsByUser, type Department } from '@/lib/people-privacy-server';
+import { ticketAccess } from '@/lib/teams';
 
 const OPEN_STATUSES: TicketStatus[] = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'];
 // Unknown, unrelated and inaccessible people all look the same, so ids cannot be probed.
@@ -26,7 +27,7 @@ async function relationship(viewer: { id: string; role: Role }, scope: StaffScop
             where: { id: ticketId },
             select: { id: true, requesterId: true, queueId: true, categoryId: true, assignments: { select: { userId: true } }, watchers: { select: { userId: true } } },
         });
-        if (!ticket || !await canAccessTicket(viewer.id, viewer.role, ticket)) return null;
+        if (!ticket || !await ticketAccess(viewer, ticket)) return null;
         // Both sides are checked: the viewer can open the ticket AND the person really is on it.
         const onTicket = ticket.requesterId === subjectId
             || ticket.assignments.some((assignment) => assignment.userId === subjectId)

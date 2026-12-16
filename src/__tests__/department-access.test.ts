@@ -7,6 +7,8 @@ const mockPrisma = {
     queueMember: { findMany: jest.fn(), deleteMany: jest.fn(), createMany: jest.fn() },
     categoryMember: { deleteMany: jest.fn() },
     organizationMember: { deleteMany: jest.fn() },
+    teamMember: { deleteMany: jest.fn() },
+    appSetting: { findUnique: jest.fn() },
     category: { findMany: jest.fn() },
     tag: { findMany: jest.fn() },
     user: { findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn(), count: jest.fn() },
@@ -52,7 +54,7 @@ describe('who may request from a department', () => {
         expect((await resolveForm(request(`/api/ticket-form/resolve?queueId=${PRIVATE}`))).status).toBe(403);
         const actor = { id: 'person', email: 'p@example.com', role: 'USER' as const };
         await expect(createTicketFromResolvedTemplate({ source: 'web', actor, requester: actor, input: { queueId: PRIVATE, values: {} } as never })).rejects.toThrow('FORBIDDEN_QUEUE');
-        for (const [query] of mockPrisma.queue.findFirst.mock.calls) expect(query.where).toEqual({ AND: [{ id: PRIVATE }, requestableQueueWhere('person')] });
+        for (const [query] of mockPrisma.queue.findFirst.mock.calls) expect(query.where).toEqual({ AND: [{ id: PRIVATE }, await requestableQueueWhere('person')] });
         expect(mockPrisma.queue.findFirst).toHaveBeenCalledTimes(4);
     });
 
@@ -69,9 +71,9 @@ describe('who may request from a department', () => {
         mockPrisma.queue.findMany.mockResolvedValue([]);
         mockPrisma.tag.findMany.mockResolvedValue([]);
         await getQueues(request('/api/queues?accessible=true&includeInactive=true'));
-        expect(mockPrisma.queue.findMany.mock.calls[0][0].where).toEqual(requestableQueueWhere('person'));
+        expect(mockPrisma.queue.findMany.mock.calls[0][0].where).toEqual(await requestableQueueWhere('person'));
         await getTags(request('/api/tags'));
-        expect(mockPrisma.tag.findMany.mock.calls[0][0].where.OR).toContainEqual({ scopes: { some: { queue: requestableQueueWhere('person') } } });
+        expect(mockPrisma.tag.findMany.mock.calls[0][0].where.OR).toContainEqual({ scopes: { some: { queue: await requestableQueueWhere('person') } } });
     });
 
     it('does not give staff anything through a requester membership', async () => {
@@ -144,6 +146,7 @@ describe('filtering users by department', () => {
         { queueMemberships: { some: { queue } } },
         { categoryMemberships: { some: { category: { queue } } } },
         { organizationMemberships: { some: { organization } } },
+        { teamMemberships: { some: { team: { departments: { some: { use: 'OPEN_TICKETS', queue: { id: PUBLIC } } } } } } },
         { groupMemberships: { some: { group: { OR: [
             { queueAssignments: { some: { queue } } },
             { categoryAssignments: { some: { category: { queue } } } },

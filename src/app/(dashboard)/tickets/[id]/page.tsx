@@ -17,7 +17,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import {
-    ArrowLeft, MessageSquare, User, AlertTriangle,
+    Bell, BellRing, ArrowLeft, MessageSquare, User, AlertTriangle,
     Send, Eye, Shield, XCircle, ArrowUpCircle,
     Paperclip, Trash2, Upload,
     Hand, Pencil, X, Check, ChevronDown,
@@ -46,6 +46,7 @@ import { parseTicketContent } from '@/lib/ticket-content';
 import { RichTextEditor, type RichTextEditorHandle } from '@/components/rich-text/lazy-rich-text-editor';
 import { RichContent, type InlineImage } from '@/components/rich-text/rich-content';
 import { AttachmentViewer, TicketAttachments, type TicketAttachment } from '@/components/tickets/ticket-attachments';
+import { TicketTeams } from '@/components/tickets/team-sharing';
 import { previewKind } from '@/lib/attachment-preview-kind';
 import { formattedVersion, plainTextToRichDocument, type RichDocument } from '@/lib/rich-text';
 
@@ -274,6 +275,18 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         },
     });
 
+    const followTicket = useMutation({
+        mutationFn: async (following: boolean) => {
+            const res = await fetch(`/api/tickets/${id}/follow`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ following }) });
+            if (!res.ok) throw new Error((await res.json()).error || 'Request failed');
+        },
+        onSuccess: (_data, following) => {
+            void queryClient.invalidateQueries({ queryKey: ['ticket', id] });
+            toast({ title: t(following ? 'You will be told about new replies' : 'You no longer follow this ticket') });
+        },
+        onError: (e: Error) => toast({ title: t('Error'), description: t(e.message), variant: 'destructive' }),
+    });
+
     const escalateTicket = useMutation({
         mutationFn: async () => {
             const res = await fetch(`/api/tickets/${id}/escalate`, {
@@ -351,7 +364,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         .map((attachment) => [attachment.id, { id: attachment.id, filename: attachment.filename }]));
     const isConversationEvent = (event: any) => CONVERSATION_EVENT_TYPES.includes(event.type);
     // Tells same-named people apart in the conversation: who asked, and in what role others answer.
-    const authorTag = (event: any): string | null => event.userId === ticket?.requesterId ? 'Requester' : roleLabel(event.user?.role);
+    const authorTag = (event: any): string | null => event.userId === ticket?.requesterId ? 'Requester' : event.user?.role === 'USER' ? 'Team member' : roleLabel(event.user?.role);
 
     // The server decides who may edit or delete each entry (own entries, or
     // moderation by an administrator of this ticket's department); see src/lib/ticket-moderation.ts.
@@ -378,6 +391,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
 
     const activeAttachments = visibleAttachments.filter((attachment) => !attachment.deletedAt && attachment.path);
     const isRequester = ticket.requesterId === session?.user?.id;
+    // Null unless a team opens this ticket to someone who neither requested nor handles it.
+    const viaTeam = ticket.following !== null && ticket.following !== undefined;
+    const canReply = ticket.conversationPermissions?.canReply !== false;
     const form = ticket.historicalForm;
     const formAnswers = ticketAnswers(form, language, t);
     const formName = form ? localizedTemplateText({ name: form.templateName, isSystemDefault: form.isSystemDefault }, t).name : '';
@@ -473,7 +489,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         {(showEditBtn || showDeleteBtn) && !isEditing && (
                             <div className="ml-auto flex gap-1">
                                 {showEditBtn && (
-                                    <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary"
+                                    <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary" aria-label={t('Edit message')}
                                         onClick={() => { setEditingEventId(event.id); setEditContent(event.content || ''); setEditRich(formattedVersion(event.metadata?.rich, event.content)); }}>
                                         <Pencil className="h-3 w-3" />
                                     </Button>
@@ -562,7 +578,13 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         </Button>
                     ) : null}
 
-                    {canReopen(ticket.status, isAgent, statusMode) ? (
+                    {viaTeam ? (
+                        <Button variant="outline" aria-pressed={ticket.following} onClick={() => followTicket.mutate(!ticket.following)} className="gap-2" disabled={followTicket.isPending}>
+                            {ticket.following ? <BellRing className="h-4 w-4 text-primary" aria-hidden="true" /> : <Bell className="h-4 w-4" aria-hidden="true" />} {t(ticket.following ? 'Following' : 'Follow')}
+                        </Button>
+                    ) : null}
+
+                    {!viaTeam && canReopen(ticket.status, isAgent, statusMode) ? (
                         <Button variant="outline" onClick={() => updateTicket.mutate({ status: 'OPEN' })} className="gap-2" disabled={updateTicket.isPending}>
                             <RotateCcw className="h-4 w-4" aria-hidden="true" /> {t('Reopen')}
                         </Button>
@@ -647,7 +669,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
 
                             {/* Comment input */}
                             <Separator className="my-4" />
-                            <div className="space-y-3">
+                            {!canReply ? <p className="rounded-lg bg-muted/50 px-4 py-3 text-sm text-muted-foreground">{t('You can read this ticket because it is shared with your team. Only its requester, support and colleagues allowed to reply can answer.')}</p> : <div className="space-y-3">
                                 {isAgent && ticket.status !== 'WITHDRAWN' && (
                                     <div className="flex flex-wrap items-center gap-2">
                                         <Button
@@ -694,7 +716,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         </Button>
                                     }
                                 />
-                            </div>
+                            </div>}
                         </CardContent>
                     </Card>
                 </div>
@@ -736,6 +758,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                     <span key={assignment.userId}>{index > 0 ? ', ' : null}<PersonName person={assignment.user} ticketId={ticket.id} hint={ticket.peopleHints?.[assignment.userId]} /></span>
                                 )) : t('Unassigned')}</span>
                             </div>
+                            <TicketTeams ticketId={ticket.id} teams={ticket.teams ?? []} isRequester={isRequester} />
                             {formAnswers.details.map((answer) => (
                                 <div key={answer.id} className="flex justify-between gap-4 text-sm">
                                     <span className="line-clamp-2 max-w-[50%] shrink-0 text-muted-foreground" title={answer.label}>{answer.label}</span>
@@ -939,7 +962,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         </Card>
                     )}
 
-                    <TicketReminders ticketId={id} status={ticket.status} />
+                    {viaTeam ? null : <TicketReminders ticketId={id} status={ticket.status} />}
 
                     {/* Collapsible audit timeline */}
                     <Card className="border-0 shadow-sm">
@@ -971,8 +994,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         )}
                     </Card>
 
-                    {/* Watchers */}
-                    <Card className="border-0 shadow-sm">
+                    {/* Watchers. A team member has the Follow button instead. */}
+                    {viaTeam ? null : <Card className="border-0 shadow-sm">
                         <CardHeader className="pb-3">
                             <CardTitle className="text-base flex items-center gap-2">
                                 <User className="h-4 w-4 text-primary" /> {t("Watchers (")}{ticket.watchers?.length ?? 0})
@@ -990,7 +1013,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                 )}
                             </div>
                         </CardContent>
-                    </Card>
+                    </Card>}
                 </div>
             </div>
         </div>
