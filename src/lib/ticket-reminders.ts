@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { canAccessTicket } from '@/lib/permissions';
 import { sendEmail } from '@/lib/email';
-import { translate } from '@/lib/i18n';
+import { getBrandingConfig } from '@/lib/branding';
+import { loadEmailLogo } from '@/lib/email-logo';
+import { normalizeLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
 import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
+import { renderTicketEmail, ticketPageUrl } from '@/lib/ticket-email';
 
 export const reminderTerminalStatuses = ['RESOLVED', 'CLOSED', 'WITHDRAWN'];
 export function reminderRetryTime(attempts: number, now = Date.now()) { return new Date(now + Math.min(3600000, 60000 * 2 ** Math.max(0, attempts - 1))); }
-const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 let timer: ReturnType<typeof setInterval> | undefined;
 let running = false;
 
@@ -21,7 +23,7 @@ export async function processTicketReminders() {
         AND "next_attempt_at" <= timezone('UTC', NOW()) AND ("lease_until" IS NULL OR "lease_until" < timezone('UTC', NOW())) ORDER BY "scheduled_at" FOR UPDATE SKIP LOCKED LIMIT 10)
         RETURNING "id"`;
     for (const { id } of claimed) {
-        const reminder = await prisma.ticketReminder.findUnique({ where: { id }, include: { user: { select: { id: true, email: true, role: true, isActive: true, preferredLanguage: true } }, ticket: { select: { id: true, key: true, title: true, formSchemaSnapshot: true, status: true, queueId: true, categoryId: true, requesterId: true } } } });
+        const reminder = await prisma.ticketReminder.findUnique({ where: { id }, include: { user: { select: { id: true, email: true, role: true, isActive: true, preferredLanguage: true } }, ticket: { select: { id: true, key: true, title: true, formSchemaSnapshot: true, status: true, queueId: true, categoryId: true, requesterId: true, queue: { select: { name: true } } } } } });
         if (!reminder || reminder.status !== 'PENDING' || reminder.leaseToken !== leaseToken) continue;
         const where = { id, status: 'PENDING', leaseToken };
         // A batch can wait behind slow mail requests. Renew only if this worker still owns it.
@@ -34,10 +36,18 @@ export async function processTicketReminders() {
         if (!reminder.deliveredAt) await prisma.ticketReminder.updateMany({ where, data: { deliveredAt: new Date() } });
         let accepted = reminder.emailAccepted;
         if (reminder.email && !accepted && reminder.attempts <= 5) {
-            const heading = translate(reminder.user.preferredLanguage === 'fr' ? 'fr' : 'en', 'Ticket reminder');
-            const base = (process.env.AUTH_URL || process.env.NEXTAUTH_URL || '').replace(/\/$/, '');
-            const link = /^https?:\/\//.test(base) ? `${base}/tickets/${encodeURIComponent(reminder.ticketId)}` : '';
-            accepted = await sendEmail({ to: reminder.user.email, subject: `${heading}: ${reminder.ticket.key}`, html: `<h2>${escape(heading)}</h2><p>${escape(ticketPublicTitle(reminder.ticket))}</p><p>${escape(reminder.note)}</p>${link ? `<a href="${escape(link)}">${escape(reminder.ticket.key)}</a>` : ''}`, text: `${heading}: ${reminder.ticket.key}\n${ticketPublicTitle(reminder.ticket)}\n${reminder.note}\n${link}` });
+            const branding = await getBrandingConfig();
+            const content = renderTicketEmail({
+                kind: 'reminder',
+                reason: 'reminder',
+                branding,
+                logo: await loadEmailLogo(branding).catch(() => null),
+                language: normalizeLanguage(reminder.user.preferredLanguage),
+                ticket: { key: reminder.ticket.key, title: ticketPublicTitle(reminder.ticket), department: reminder.ticket.queue?.name },
+                ticketUrl: ticketPageUrl(reminder.ticketId),
+                detail: reminder.note,
+            });
+            accepted = await sendEmail({ to: reminder.user.email, ...content });
         }
         const complete = !reminder.email || accepted;
         await prisma.ticketReminder.updateMany({ where, data: { emailAccepted: accepted, status: complete ? 'DELIVERED' : reminder.attempts >= 5 ? 'FAILED' : 'PENDING', nextAttemptAt: reminderRetryTime(reminder.attempts), leaseToken: null, leaseUntil: null } });

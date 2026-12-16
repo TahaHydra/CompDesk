@@ -90,10 +90,9 @@ export async function POST(
                     data: { firstPublicResponseAt: new Date(), version: { increment: 1 } },
                 });
             }
-            if (!isInternal) {
-                const recipientIds = await ticketNotificationRecipients(id, session.user.id, tx);
-                await enqueueTicketEmails(tx, id, { event: 'PUBLIC_COMMENT', recipientIds, timelineIds: [created.id] });
-            }
+            // Internal notes reach only the assigned staff and the staff who follow the ticket, never its requester.
+            const recipientIds = await ticketNotificationRecipients(id, session.user.id, tx, isInternal ? 'internal' : 'public');
+            await enqueueTicketEmails(tx, id, { event: isInternal ? 'INTERNAL_NOTE' : 'PUBLIC_COMMENT', recipientIds, timelineIds: [created.id] });
             return created;
         });
         if (!event) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

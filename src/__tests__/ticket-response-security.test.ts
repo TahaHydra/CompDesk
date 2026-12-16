@@ -38,7 +38,6 @@ import { GET, POST } from '@/app/api/tickets/route';
 import { PATCH } from '@/app/api/tickets/[id]/route';
 import { POST as escalate } from '@/app/api/tickets/[id]/escalate/route';
 import { POST as apiPost } from '@/app/api/v1/tickets/route';
-import { newTicketAudienceWhere } from '@/lib/permissions';
 import { createTicketFromResolvedTemplate } from '@/lib/tickets/create-ticket';
 import * as templateService from '@/lib/ticket-form/service';
 
@@ -181,12 +180,11 @@ test('dashboard urgent count applies the same role visibility as priority filter
     expect(mockPrisma.ticket.count.mock.calls[0][0].where).toEqual({ AND: [{ requesterId: user.id }, { status: { not: 'WITHDRAWN' } }] });
 });
 
-test('creation selects only active staff for watchers and department mail', async () => {
+test('creation looks up no department staff to notify or subscribe', async () => {
  prepareCreation();
  mockPrisma.$transaction.mockResolvedValueOnce(rawTicket());
  await createTicketFromResolvedTemplate({ source: 'web', actor: user, requester: user, input: { queueId, idempotencyKey: idempotencyId } });
- expect(mockPrisma.user.findMany.mock.calls[0][0].where).toEqual(newTicketAudienceWhere({ queueId, categoryId: null }));
- expect(mockPrisma.user.findMany.mock.calls[0][0].where).toMatchObject({ isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } });
+ expect(mockPrisma.user.findMany).not.toHaveBeenCalled();
 });
 
 test('escalation projects private fields for the acting agent', async () => {

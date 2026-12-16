@@ -24,6 +24,7 @@ import { canReply, describeTicketTeams, ticketAccess } from '@/lib/teams';
 import { TemplateResolutionError } from '@/lib/ticket-form/service';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
 import { holdAccounts } from '@/lib/tickets/current-access';
+import { canFollowTicket } from '@/lib/tickets/following';
 import { canDeleteTicketAttachment, canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversation } from '@/lib/ticket-moderation';
 import { loadPrivacyContext, redactTicketPeople, sameNameHints } from '@/lib/people-privacy-server';
 
@@ -206,8 +207,8 @@ export async function GET(
                 ...timelineExtras.get(event.id),
             })),
             conversationPermissions: { canModerate, canReply: canReply(access) },
-            // Null when the ticket is the viewer's own or opened as staff: following is then automatic or by assignment.
-            following: access === 'full' ? null : ticket.watchers.some((watcher) => watcher.userId === actor.id),
+            // Null when the ticket is the viewer's own: its requester is always told. Staff and team members choose.
+            following: canFollowTicket(actor, ticket, access) ? ticket.watchers.some((watcher) => watcher.userId === actor.id) : null,
             teams: await describeTicketTeams(actor, ticket),
             attachments: ticket.attachments.filter((attachment) => ticketAttachmentVisibleToRole(ticket, attachment, session.user.role)).map((attachment) => ({
                 id: attachment.id,

@@ -11,6 +11,7 @@ jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), loadStaffScope: mockScope }));
 
 import { GET as getNotifications } from '@/app/api/notifications/route';
+import { internalNoteInvolvementWhere, ticketInvolvementWhere } from '@/lib/tickets/notification-recipients';
 import { departmentScope, GLOBAL_SCOPE } from './helpers/staff-scope';
 
 describe('notification authorization', () => {
@@ -22,39 +23,43 @@ describe('notification authorization', () => {
         mockScope.mockResolvedValue(departmentScope());
     });
 
+    // Each branch of the feed: the events of tickets the person may open, limited to those they are involved in.
+    const branches = () => mockPrisma.timelineEvent.findMany.mock.calls[0][0].where.OR as Array<{ type: unknown; ticket: { AND: unknown[] } }>;
+
     it('excludes internal notes from end-user notification queries', async () => {
         mockAuth.mockResolvedValue({
             user: { id: 'user-id', email: 'user@example.com', name: 'User', role: 'USER', groupIds: [] },
         });
         const response = await getNotifications();
         expect(response.status).toBe(200);
-        expect(mockPrisma.timelineEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({
-            where: expect.objectContaining({
-                ticket: { requesterId: 'user-id' },
-                type: { not: 'INTERNAL_NOTE' },
-            }),
-        }));
+        expect(mockPrisma.timelineEvent.findMany.mock.calls[0][0].where.userId).toEqual({ not: 'user-id' });
+        expect(branches()).toEqual([{ type: { not: 'INTERNAL_NOTE' }, ticket: { AND: [{ requesterId: 'user-id' }, ticketInvolvementWhere('user-id')] } }]);
     });
 
-    it('limits department-administrator notifications to their departments', async () => {
+    it('limits department-administrator notifications to their departments and their own tickets', async () => {
         mockAuth.mockResolvedValue({
             user: { id: 'admin-id', email: 'admin@example.com', name: 'Admin', role: 'ADMIN', groupIds: [] },
         });
         mockScope.mockResolvedValue(departmentScope('queue-1', 'queue-2'));
         await getNotifications();
-        const query = mockPrisma.timelineEvent.findMany.mock.calls[0][0];
-        expect(query.where.ticket).toEqual({ queueId: { in: ['queue-1', 'queue-2'] } });
+        for (const branch of branches()) expect(branch.ticket.AND[0]).toEqual({ queueId: { in: ['queue-1', 'queue-2'] } });
     });
-    it('does not apply the end-user filter to an agent', async () => {
+
+    it('tells staff only about tickets they requested, are assigned to or follow, whatever they can open', async () => {
         mockAuth.mockResolvedValue({
             user: { id: 'agent-id', email: 'agent@example.com', name: 'Agent', role: 'AGENT', groupIds: [] },
         });
         mockScope.mockResolvedValue(departmentScope('queue-1'));
         await getNotifications();
-        const query = mockPrisma.timelineEvent.findMany.mock.calls[0][0];
-        expect(query.where.type).toBeUndefined();
-        expect(query.where.ticket).toEqual({ queueId: { in: ['queue-1'] } });
-        expect(JSON.stringify(query.where.ticket)).not.toContain('watchers');
+        expect(branches()).toEqual([
+            { type: { not: 'INTERNAL_NOTE' }, ticket: { AND: [{ queueId: { in: ['queue-1'] } }, ticketInvolvementWhere('agent-id')] } },
+            // Internal notes: assigned, or followed without being the requester.
+            { type: 'INTERNAL_NOTE', ticket: { AND: [{ queueId: { in: ['queue-1'] } }, internalNoteInvolvementWhere('agent-id')] } },
+        ]);
+        expect(internalNoteInvolvementWhere('agent-id')).toEqual({ OR: [
+            { assignments: { some: { userId: 'agent-id' } } },
+            { requesterId: { not: 'agent-id' }, watchers: { some: { userId: 'agent-id' } } },
+        ] });
     });
 
     it('counts all unread events independently of the 20-item display limit', async () => {

@@ -8,7 +8,7 @@ import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, projectTicketFormForRole } 
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessTicket, canRequestAt, newTicketAudienceWhere } from '@/lib/permissions';
+import { canAccessTicket, canRequestAt } from '@/lib/permissions';
 import { generateTicketKey, sanitizeHtml } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
 import { cleanRichDocument, normalizeRichDocument, richTextToPlainText, RichTextError, type RichDocument } from '@/lib/rich-text';
@@ -234,16 +234,11 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
     const urlMap = new Map(preparedAttachments.map((item) => [item.file.url, authenticatedAttachmentUrl(item.id)]));
     const storedValues = replaceUploadedUrls(validated.submittedValues, resolved.allFields, urlMap);
 
-    const [sla, agents] = await Promise.all([
-        prisma.slaPolicy.findUnique({
-            where: { queueId_priority: { queueId: input.queueId, priority: validated.priority } },
-        }),
-        prisma.user.findMany({ where: newTicketAudienceWhere(location), select: { id: true } }),
-    ]);
+    const sla = await prisma.slaPolicy.findUnique({
+        where: { queueId_priority: { queueId: input.queueId, priority: validated.priority } },
+    });
     const dueAt = sla ? new Date(Date.now() + sla.resolutionMinutes * 60000) : null;
     const snapshot = buildTicketFormSchemaSnapshot(resolved);
-    const agentIds = new Set(agents.map(({ id }) => id));
-    agentIds.delete(requester.id);
     const movedFiles: PreparedAttachment[] = [];
 
     let ticket;
@@ -321,10 +316,8 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 });
             }
 
-            await tx.ticketWatcher.createMany({
-                data: [requester.id, ...agentIds].map((userId) => ({ ticketId, userId })),
-                skipDuplicates: true,
-            });
+            // Nobody follows a new ticket: its requester is told as the requester, and agents
+            // find it in the new tickets queue and are told once they claim it or choose to follow it.
             await tx.timelineEvent.create({
                 data: {
                     ticketId,
@@ -335,10 +328,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 },
             });
 
-            await enqueueTicketEmails(tx, ticketId,
-                { event: 'TICKET_CREATED', recipientIds: [requester.id] },
-                { event: 'DEPARTMENT_TICKET_CREATED', recipientIds: [...agentIds] },
-            );
+            await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_CREATED', recipientIds: [requester.id] });
             return tx.ticket.findUniqueOrThrow({
                 where: { id: ticketId },
                 include: { queue: true, requester: { select: PUBLIC_REQUESTER_SELECT }, assignments: { include: { user: { select: STAFF_USER_SELECT } } } },

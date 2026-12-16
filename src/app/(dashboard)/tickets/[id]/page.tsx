@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import {
-    Bell, BellRing, ArrowLeft, MessageSquare, User, AlertTriangle,
+    Bell, BellOff, ArrowLeft, MessageSquare, User, AlertTriangle,
     Send, Eye, Shield, XCircle, ArrowUpCircle,
     Paperclip, Trash2, Upload,
     Hand, Pencil, X, Check, ChevronDown,
@@ -277,7 +277,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         },
         onSuccess: (_data, following) => {
             void queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-            toast({ title: t(following ? 'You will be told about new replies' : 'You no longer follow this ticket') });
+            toast({ title: t(following ? (isAgent ? 'You will be notified about this ticket' : 'You will be told about new replies') : 'You no longer follow this ticket') });
         },
         onError: (e: Error) => toast({ title: t('Error'), description: t(e.message), variant: 'destructive' }),
     });
@@ -386,8 +386,10 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
 
     const activeAttachments = visibleAttachments.filter((attachment) => !attachment.deletedAt && attachment.path);
     const isRequester = ticket.requesterId === session?.user?.id;
-    // Null unless a team opens this ticket to someone who neither requested nor handles it.
-    const viaTeam = ticket.following !== null && ticket.following !== undefined;
+    // Null for the requester, who is always told. Staff and team members who see the ticket can follow it.
+    const canFollow = ticket.following !== null && ticket.following !== undefined;
+    // A requester who sees a colleague's ticket through a team.
+    const viaTeam = canFollow && !isAgent;
     const canReply = ticket.conversationPermissions?.canReply !== false;
     const form = ticket.historicalForm;
     const formAnswers = ticketAnswers(form, language, t);
@@ -574,9 +576,15 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         </Button>
                     ) : null}
 
-                    {viaTeam ? (
-                        <Button variant="outline" aria-pressed={ticket.following} onClick={() => followTicket.mutate(!ticket.following)} className="gap-2" disabled={followTicket.isPending}>
-                            {ticket.following ? <BellRing className="h-4 w-4 text-primary" aria-hidden="true" /> : <Bell className="h-4 w-4" aria-hidden="true" />} {t(ticket.following ? 'Following' : 'Follow')}
+                    {canFollow ? (
+                        <Button
+                            variant="outline"
+                            onClick={() => followTicket.mutate(!ticket.following)}
+                            className="gap-2"
+                            disabled={followTicket.isPending}
+                            title={t(ticket.following ? 'You are notified about this ticket. Unfollow to stop.' : isAgent ? 'Be notified about replies, changes and internal notes on this ticket' : 'Be told about new replies on this ticket')}
+                        >
+                            {ticket.following ? <BellOff className="h-4 w-4" aria-hidden="true" /> : <Bell className="h-4 w-4" aria-hidden="true" />} {t(ticket.following ? 'Unfollow' : 'Follow')}
                         </Button>
                     ) : null}
 

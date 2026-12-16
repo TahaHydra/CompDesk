@@ -114,10 +114,10 @@ function EmailTogglesTab() {
     });
 
     const toggles = [
-        { key: 'email_on_ticket_created', label: t('Ticket Created'), desc: t('Notify the requester and department agents when a ticket is created') },
+        { key: 'email_on_ticket_created', label: t('Ticket Created'), desc: t('Send the requester a confirmation when their ticket is created. Agents find new tickets in the queue and are not emailed') },
         { key: 'email_on_ticket_assigned', label: t('Ticket Assigned'), desc: t('Notify the agent when a ticket is assigned to them') },
-        { key: 'email_on_ticket_updated', label: t('Ticket Updated'), desc: t('Notify watchers when tracked ticket fields change; this also controls escalation emails') },
-        { key: 'email_on_new_comment', label: t('New Comment'), desc: t('Notify watchers when a new comment is added') },
+        { key: 'email_on_ticket_updated', label: t('Ticket Updated'), desc: t('Notify the requester, assignees and followers when tracked ticket fields change; this also controls escalation emails') },
+        { key: 'email_on_new_comment', label: t('New Comment'), desc: t('Notify the requester, assignees and followers about new replies, and assigned or following staff about internal notes') },
     ];
 
     const saveMutation = useMutation({

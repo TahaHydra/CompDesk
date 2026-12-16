@@ -2,7 +2,6 @@ import { getMailSettings, mailProvider, graphMailConfig, sendGraphMail } from '@
 import nodemailer from 'nodemailer';
 import { EMAIL_CONCURRENCY } from '@/lib/email-queue-policy';
 import { ZodError } from 'zod';
-import { translate, type AppLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
 import { prisma } from '@/lib/prisma';
 import { getBrandingConfig, type BrandingConfig } from '@/lib/branding';
@@ -49,12 +48,6 @@ function smtpTlsMaterial(config: Record<string, string>, env: NodeJS.ProcessEnv)
         : { cert: readPemSource(undefined, env.SMTP_CLIENT_CERT_FILE), key: readPemSource(undefined, env.SMTP_CLIENT_KEY_FILE) };
     const tls = { ...(ca ? { ca } : {}), ...(pair.cert && pair.key ? pair : {}) };
     return Object.keys(tls).length ? tls : undefined;
-}
-
-function escapeHtml(value: string): string {
-    return value.replace(/[&<>'"]/g, (character) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;',
-    })[character] ?? character);
 }
 
 function booleanSetting(value: string | undefined, fallback: boolean): boolean {
@@ -227,29 +220,6 @@ export async function prepareEmailSender(): Promise<PreparedEmailSender> {
     }
 }
 
-function absoluteAssetUrl(pathname: string): string {
-    if (!pathname) return '';
-    const baseUrl = (process.env.AUTH_URL || process.env.NEXTAUTH_URL || '').replace(/\/$/, '');
-    return baseUrl ? `${baseUrl}${pathname}` : '';
-}
-
-function brandedEmail(branding: BrandingConfig, heading: string, content: string): string {
-    const logoUrl = absoluteAssetUrl(branding.mainLogoUrl || branding.lightLogoUrl);
-    const identity = logoUrl
-        ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(branding.applicationName)}" style="display:block;max-height:48px;max-width:220px;object-fit:contain;" />`
-        : `<h1 style="color:white;margin:0;font-size:20px;">${escapeHtml(branding.applicationName)}</h1>`;
-    const footer = branding.footerText || (branding.supportEmail ? `Support: ${branding.supportEmail}` : '');
-    return `
-      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;">
-        <div style="background:linear-gradient(135deg,${branding.primaryColor},${branding.accentColor});padding:24px;border-radius:12px 12px 0 0;">${identity}</div>
-        <div style="padding:24px;background:#f8fafc;border-radius:0 0 12px 12px;">
-          <h2 style="color:#1e293b;margin-top:0;">${escapeHtml(heading)}</h2>
-          ${content}
-          ${footer ? `<p style="color:#64748b;font-size:12px;margin-top:20px;">${escapeHtml(footer)}</p>` : ''}
-        </div>
-      </div>`;
-}
-
 export async function sendEmail(options: EmailOptions): Promise<boolean> {
     let smtp: Awaited<ReturnType<typeof getSmtpConfig>> | undefined;
     let provider: 'smtp' | 'graph' = 'smtp';
@@ -319,69 +289,4 @@ export async function sendEmail(options: EmailOptions): Promise<boolean> {
         });
         return false;
     }
-}
-
-// Notification templates use the recipient's language. Values are escaped before they are placed in the HTML.
-const strong = (value: string) => `<strong>${escapeHtml(value)}</strong>`;
-
-function ticketPanel(language: AppLanguage, ticketTitle: string, details = ''): string {
-    return `<div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-            <p style="margin:0;color:#1e293b;"><strong>${translate(language, 'Title')}:</strong> ${escapeHtml(ticketTitle)}</p>${details ? `
-            <p style="margin:8px 0 0;color:#475569;">${details}</p>` : ''}
-          </div>`;
-}
-
-export function ticketCreatedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string, language: AppLanguage = 'en'): EmailContent {
-    return {
-        subject: `[${ticketKey}] ${translate(language, 'Ticket Created')}: ${ticketTitle}`,
-        html: brandedEmail(branding, translate(language, 'Ticket Created'), `
-          <p style="color:#475569;">${translate(language, 'Your ticket {key} has been created successfully.', { key: strong(ticketKey) })}</p>
-          ${ticketPanel(language, ticketTitle)}
-          <p style="color:#64748b;font-size:12px;margin-top:16px;">${translate(language, 'You will be notified of updates to this ticket.')}</p>`),
-    };
-}
-
-export function ticketAssignedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string, language: AppLanguage = 'en'): EmailContent {
-    return {
-        subject: `[${ticketKey}] ${translate(language, 'Ticket Assigned to You')}: ${ticketTitle}`,
-        html: brandedEmail(branding, translate(language, 'Ticket Assigned'), `
-          <p style="color:#475569;">${translate(language, 'Ticket {key} has been assigned to you.', { key: strong(ticketKey) })}</p>
-          ${ticketPanel(language, ticketTitle)}`),
-    };
-}
-
-export function ticketUpdatedEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, updateType: string, details: string, language: AppLanguage = 'en'
-): EmailContent {
-    const heading = translate(language, updateType);
-    return {
-        subject: `[${ticketKey}] ${heading}: ${ticketTitle}`,
-        html: brandedEmail(branding, heading, `
-          <p style="color:#475569;">${translate(language, 'Ticket {key} has been updated.', { key: strong(ticketKey) })}</p>
-          ${ticketPanel(language, ticketTitle, escapeHtml(details))}`),
-    };
-}
-
-export function newCommentEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, excerpt: string, language: AppLanguage = 'en'
-): EmailContent {
-    return {
-        subject: `[${ticketKey}] ${translate(language, 'New Comment')}: ${ticketTitle}`,
-        html: brandedEmail(branding, translate(language, 'New Comment'), `
-          <p style="color:#475569;">${translate(language, 'A new public comment was added to ticket {key}.', { key: strong(ticketKey) })}</p>
-          ${ticketPanel(language, ticketTitle, escapeHtml(excerpt))}`),
-    };
-}
-
-export function newTicketForDepartmentEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, departmentName: string, language: AppLanguage = 'en'
-): EmailContent {
-    const heading = translate(language, 'New Ticket in {department}', { department: departmentName });
-    return {
-        subject: `[${ticketKey}] ${heading}: ${ticketTitle}`,
-        html: brandedEmail(branding, heading, `
-          <p style="color:#475569;">${translate(language, 'A new ticket {key} needs attention.', { key: strong(ticketKey) })}</p>
-          ${ticketPanel(language, ticketTitle, `<strong>${translate(language, 'Department')}:</strong> ${escapeHtml(departmentName)}`)}
-          <p style="color:#64748b;font-size:12px;margin-top:16px;">${translate(language, 'Sign in to {application} to claim this ticket.', { application: escapeHtml(branding.applicationName) })}</p>`),
-    };
 }

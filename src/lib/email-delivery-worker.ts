@@ -2,7 +2,8 @@ import { Prisma, type EmailDelivery, type Role } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getBrandingConfig, type BrandingConfig } from '@/lib/branding';
-import { newCommentEmail, newTicketForDepartmentEmail, prepareEmailSender, ticketAssignedEmail, ticketCreatedEmail, ticketUpdatedEmail } from '@/lib/email';
+import { prepareEmailSender } from '@/lib/email';
+import { loadEmailLogo } from '@/lib/email-logo';
 import { emailEventSetting } from '@/lib/email-queue';
 import {
     EMAIL_CONCURRENCY, EMAIL_LEASE_MS, EMAIL_MIN_SEND_LEASE_MS, EMAIL_SEND_TIMEOUT_MS, EMAIL_TICK_LIMIT,
@@ -12,9 +13,9 @@ import { normalizeLanguage, translate, type AppLanguage } from '@/lib/i18n';
 import logger from '@/lib/logger';
 import { ticketHistoryText } from '@/lib/ticket-history';
 import { getStatusMode } from '@/lib/ticket-statuses-server';
-import { newTicketAudienceWhere } from '@/lib/permissions';
 import { ticketAccess } from '@/lib/teams';
 import { projectPublicTicketTimelineEvent, ticketPublicTitle } from '@/lib/ticket-form/privacy';
+import { renderTicketEmail, ticketPageUrl, type EmailLogo, type TicketEmailReason } from '@/lib/ticket-email';
 
 const emailAddress = z.email();
 type Outcome = { state: Exclude<EmailDelivery['state'], 'QUEUED' | 'SENDING'>; reason: string | null; nextAttemptAt?: Date };
@@ -91,19 +92,25 @@ function escalationDetails({ content, metadata }: { content: string | null; meta
     const data = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
     const level = typeof data.level === 'number' && Number.isInteger(data.level) && data.level > 0 ? data.level : null;
     const reason = data.reasonProvided === false ? '' : (content ?? '').trim();
-    return translate(language, level ? 'This ticket has been escalated to you (Level {level}). Reason: {reason}' : 'This ticket has been escalated to you. Reason: {reason}', {
-        level: level ?? '', reason: reason || translate(language, 'No reason provided'),
-    });
+    return { level, reason: reason || translate(language, 'No reason provided') };
 }
 
-async function renderEmail(job: QueuedEmail, ticket: {
-    id: string; key: string; title: string; formSchemaSnapshot: unknown; queue: { name: string };
-}, branding: BrandingConfig, language: AppLanguage) {
-    const title = ticketPublicTitle(ticket);
+type EmailTicket = { id: string; key: string; title: string; formSchemaSnapshot: unknown; queue: { name: string } };
+
+async function renderEmail(job: QueuedEmail, ticket: EmailTicket, look: Look, language: AppLanguage, reason: TicketEmailReason) {
     const t = (key: string, values?: Record<string, string | number>) => translate(language, key, values);
-    if (job.event === 'TICKET_CREATED') return ticketCreatedEmail(branding, ticket.key, title, language);
-    if (job.event === 'TICKET_ASSIGNED') return ticketAssignedEmail(branding, ticket.key, title, language);
-    if (job.event === 'DEPARTMENT_TICKET_CREATED') return newTicketForDepartmentEmail(branding, ticket.key, title, ticket.queue.name, language);
+    const base = {
+        branding: look.branding,
+        logo: look.logo,
+        language,
+        reason,
+        ticket: { key: ticket.key, title: ticketPublicTitle(ticket), department: ticket.queue.name },
+        ticketUrl: ticketPageUrl(ticket.id),
+    };
+    if (job.event === 'TICKET_CREATED') return renderTicketEmail({ ...base, kind: 'created' });
+    if (job.event === 'TICKET_ASSIGNED') return renderTicketEmail({ ...base, kind: 'assigned' });
+    // Agents are no longer emailed about every new ticket of their department; jobs queued before are dropped.
+    if (job.event === 'DEPARTMENT_TICKET_CREATED') return null;
 
     const entries = await prisma.timelineEvent.findMany({
         where: { id: { in: job.timelineIds }, ticketId: ticket.id, deletedAt: null },
@@ -111,48 +118,70 @@ async function renderEmail(job: QueuedEmail, ticket: {
     });
     if (job.event === 'PUBLIC_COMMENT') {
         const comment = entries.find(({ type }) => type === 'COMMENT');
-        return comment ? newCommentEmail(branding, ticket.key, title, (comment.content ?? '').slice(0, 200), language) : null;
+        return comment ? renderTicketEmail({ ...base, kind: 'comment', detail: comment.content ?? '' }) : null;
+    }
+    if (job.event === 'INTERNAL_NOTE') {
+        // Rendered only for a recipient checked as staff above, and only from an entry that is still an internal note.
+        const note = entries.find(({ type }) => type === 'INTERNAL_NOTE');
+        return note ? renderTicketEmail({ ...base, kind: 'internal_note', detail: note.content ?? '' }) : null;
     }
     if (job.event === 'TICKET_ESCALATED') {
         const escalation = entries.find(({ type }) => type === 'ESCALATED');
-        return escalation ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Escalated', escalationDetails(escalation, language), language) : null;
+        if (!escalation) return null;
+        const { level, reason: why } = escalationDetails(escalation, language);
+        return renderTicketEmail({ ...base, kind: 'escalated', level, detail: why });
     }
     const statusMode = await getStatusMode();
     const details = entries.filter(({ type }) => type === 'STATUS_CHANGE' || type === 'PRIORITY_CHANGE')
         .map((entry) => ticketHistoryText(projectPublicTicketTimelineEvent(ticket, entry), language, t, statusMode))
-        .filter(Boolean).join(', ');
-    return details ? ticketUpdatedEmail(branding, ticket.key, title, 'Ticket Updated', details, language) : null;
+        .filter(Boolean).join('\n');
+    return details ? renderTicketEmail({ ...base, kind: 'updated', detail: details }) : null;
 }
 
-async function validateRecipient(event: QueuedEmail['event'], target: {
+type Target = {
     ticket: { id: string; queueId: string; categoryId: string | null; requesterId: string } | null;
     recipient: { id: string; email: string; role: Role; isActive: boolean } | null;
-}) {
-    const { ticket, recipient } = target;
-    if (!ticket || !recipient?.isActive) return false;
-    if (event === 'DEPARTMENT_TICKET_CREATED') {
-        return recipient.id !== ticket.requesterId
-            && !!await prisma.user.findFirst({ where: { AND: [{ id: recipient.id }, newTicketAudienceWhere(ticket)] }, select: { id: true } });
-    }
-    if (!await ticketAccess(recipient, ticket)) return false;
-    if (event === 'TICKET_CREATED') return recipient.id === ticket.requesterId;
-    if (event === 'TICKET_ASSIGNED' || event === 'TICKET_ESCALATED') {
-        return recipient.role !== 'USER' && !!await prisma.ticketAssignee.findUnique({
-            where: { ticketId_userId: { ticketId: ticket.id, userId: recipient.id } },
-            select: { userId: true },
-        });
-    }
-    if (recipient.id === ticket.requesterId) return true;
+};
+
+async function follows(ticketId: string, userId: string) {
     return !!await prisma.user.findFirst({
-        where: { id: recipient.id, OR: [
-            { watchedTickets: { some: { ticketId: ticket.id } } },
-            { ticketAssignments: { some: { ticketId: ticket.id } } },
-        ] },
+        where: { id: userId, watchedTickets: { some: { ticketId } } },
         select: { id: true },
     });
 }
 
-async function deliverEmail(job: QueuedEmail, loads: { branding: () => Promise<BrandingConfig>; sender: () => Promise<Sender> }) {
+/**
+ * Checks again, just before sending, that the recipient is still involved in the ticket and may still
+ * open it: removed assignees, disabled accounts and people who stopped following get nothing.
+ * Returns why they receive the email, or null when they no longer should.
+ */
+async function validateRecipient(event: QueuedEmail['event'], target: Target): Promise<TicketEmailReason | null> {
+    const { ticket, recipient } = target;
+    if (!ticket || !recipient?.isActive) return null;
+    if (event === 'DEPARTMENT_TICKET_CREATED') return null;
+    const access = await ticketAccess(recipient, ticket);
+    if (!access) return null;
+    if (event === 'TICKET_CREATED') return recipient.id === ticket.requesterId ? 'requester' : null;
+    const assigned = recipient.role !== 'USER' && !!await prisma.ticketAssignee.findUnique({
+        where: { ticketId_userId: { ticketId: ticket.id, userId: recipient.id } },
+        select: { userId: true },
+    });
+    if (event === 'TICKET_ASSIGNED' || event === 'TICKET_ESCALATED') return assigned ? 'assignee' : null;
+    if (event === 'INTERNAL_NOTE') {
+        // Staff with their own access to the ticket only: never a requester, never through a team.
+        if (recipient.role === 'USER' || access !== 'full') return null;
+        if (assigned) return 'assignee';
+        if (recipient.id === ticket.requesterId) return null;
+        return await follows(ticket.id, recipient.id) ? 'follower' : null;
+    }
+    if (recipient.id === ticket.requesterId) return 'requester';
+    if (assigned) return 'assignee';
+    return await follows(ticket.id, recipient.id) ? 'follower' : null;
+}
+
+type Look = { branding: BrandingConfig; logo: EmailLogo | null };
+
+async function deliverEmail(job: QueuedEmail, loads: { look: () => Promise<Look>; sender: () => Promise<Sender> }) {
     const skew = job.dbNow.getTime() - Date.now();
     const clock = () => new Date(Date.now() + skew);
     let owned: Owned = { id: job.id, leaseUntil: job.leaseUntil, state: job.state };
@@ -173,7 +202,7 @@ async function deliverEmail(job: QueuedEmail, loads: { branding: () => Promise<B
     try {
         const setting = await prisma.appSetting.findUnique({ where: { key: emailEventSetting[job.event] }, select: { value: true } });
         if (setting?.value !== 'true') return finish({ state: 'SKIPPED', reason: 'NOTIFICATION_DISABLED' });
-        const branding = await loads.branding();
+        const look = await loads.look();
         sender = await loads.sender();
         // Read the account and ticket after preparing the transport so these checks
         // use current membership, role, address, and ticket data close to submission.
@@ -184,13 +213,14 @@ async function deliverEmail(job: QueuedEmail, loads: { branding: () => Promise<B
                 recipient: { select: { id: true, role: true, email: true, isActive: true, preferredLanguage: true } },
             },
         });
-        if (!target?.recipient || !target.ticket || !await validateRecipient(job.event, target)) {
+        const reason = target?.recipient && target.ticket ? await validateRecipient(job.event, target) : null;
+        if (!target?.recipient || !target.ticket || !reason) {
             return finish({ state: 'SKIPPED', reason: 'RECIPIENT_INELIGIBLE' });
         }
         const address = emailAddress.safeParse(target.recipient.email);
         if (!address.success) return finish({ state: 'SKIPPED', reason: 'RECIPIENT_ADDRESS_INVALID' });
         recipientEmail = address.data;
-        const rendered = await renderEmail(job, target.ticket, branding, normalizeLanguage(target.recipient.preferredLanguage));
+        const rendered = await renderEmail(job, target.ticket, look, normalizeLanguage(target.recipient.preferredLanguage), reason);
         if (!rendered) return finish({ state: 'SKIPPED', reason: 'EVENT_UNAVAILABLE' });
         content = rendered;
         if (!sender.send) return finish({ state: 'FAILED', reason: 'PROVIDER_NOT_CONFIGURED' }, { provider: sender.provider });
@@ -224,6 +254,13 @@ async function deliverEmail(job: QueuedEmail, loads: { branding: () => Promise<B
     await finish(outcome);
 }
 
+async function loadLook(): Promise<Look> {
+    const branding = await getBrandingConfig();
+    // A missing or unreadable logo leaves the name alone in the header; it never holds an email back.
+    const logo = await loadEmailLogo(branding).catch(() => null);
+    return { branding, logo };
+}
+
 /** Drains due jobs with bounded concurrency; returns how many jobs were claimed. */
 export async function processEmailDeliveries(limit = EMAIL_TICK_LIMIT) {
     await prisma.$executeRaw`
@@ -232,7 +269,7 @@ export async function processEmailDeliveries(limit = EMAIL_TICK_LIMIT) {
             "finished_at" = ${dbNow}, "timeline_ids" = '{}'
         WHERE "state" = 'SENDING' AND "lease_until" <= ${dbNow}`;
 
-    const loads = { branding: shared(getBrandingConfig), sender: shared(prepareEmailSender) };
+    const loads = { look: shared(loadLook), sender: shared(prepareEmailSender) };
     let claimed = 0;
     let drained = false;
     const lane = async () => {

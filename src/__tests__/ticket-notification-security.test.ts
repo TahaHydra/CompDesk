@@ -64,12 +64,24 @@ it('queues only recipients the current grants allow, whatever they watch or are 
     });
 });
 
-it('never sends internal note content by email', async () => {
+it('queues internal notes for assigned and following staff only, never the requester', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([person('assigned-agent', 'AGENT')]);
     const response = await POST(new NextRequest('http://localhost/api/tickets/ticket/comments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Internal note', isInternal: true }),
     }), { params: Promise.resolve({ id: 'ticket' }) });
     expect(response.status).toBe(201);
-    expect(mockCreateDeliveries).not.toHaveBeenCalled();
+    const { where } = mockPrisma.user.findMany.mock.calls[0][0];
+    // Staff only, never the author, and the requester only when assigned.
+    expect(where).toMatchObject({ isActive: true, id: { not: 'author' }, role: { not: 'USER' } });
+    expect(where.AND).toEqual([
+        { OR: [
+            { ticketAssignments: { some: { ticketId: 'ticket' } } },
+            { id: { not: 'requester' }, watchedTickets: { some: { ticketId: 'ticket' } } },
+        ] },
+        staffAtWhere({ queueId: 'current-department', categoryId: 'current-category' }),
+    ]);
+    const jobs = mockCreateDeliveries.mock.calls[0][0].data;
+    expect(jobs).toEqual([expect.objectContaining({ event: 'INTERNAL_NOTE', recipientId: 'assigned-agent', timelineIds: ['comment'] })]);
 });
 
 it('records a skipped public reply when the dedicated email preference is disabled', async () => {

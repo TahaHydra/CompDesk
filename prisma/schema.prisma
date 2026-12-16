@@ -117,6 +117,7 @@ enum EmailNotificationEvent {
   TICKET_UPDATED
   TICKET_ESCALATED
   PUBLIC_COMMENT
+  INTERNAL_NOTE
 }
 
 enum EmailDeliveryState {

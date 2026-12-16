@@ -29,7 +29,7 @@ import { GET as personCard } from '@/app/api/users/[id]/card/route';
 import { GET as directory, PATCH as patchUser } from '@/app/api/users/route';
 import { GET as searchUsers } from '@/app/api/users/search/route';
 import { performanceReport } from '@/lib/agent-performance';
-import { canAccessTicket, canAdministerQueue, colleaguesWhere, loadStaffScope, newTicketAudienceWhere, staffAtWhere, ticketScopeSql } from '@/lib/permissions';
+import { canAccessTicket, canAdministerQueue, colleaguesWhere, loadStaffScope, staffAtWhere, ticketScopeSql } from '@/lib/permissions';
 import { lockOrganizations } from '@/lib/organizations';
 import { departmentStatistics, statisticsOverview } from '@/lib/statistics-server';
 import { ensureSystemDefaultTemplate } from '@/lib/ticket-form/service';
@@ -152,8 +152,6 @@ suite('tickets follow department, category and organization grants', () => {
             if (await canAccessTicket(id, role, { requesterId: people.requester.id, ...location })) opened.push(key);
             // Seen from the ticket's side: who may take it.
             expect(await db.user.count({ where: { AND: [{ id }, staffAtWhere(location)] } })).toBe(expected.includes(key) ? 1 : 0);
-            // Nobody hears about a new ticket they could not open.
-            if (!expected.includes(key)) expect(await db.user.count({ where: { AND: [{ id }, newTicketAudienceWhere(location)] } })).toBe(0);
         }
         // Colleagues are exactly the people who can open at least one of the same tickets, and Super Admins.
         const colleagues = await db.user.findMany({ where: { AND: [colleaguesWhere(scope), { name: { in: Object.keys(EXPECTED) } }] }, select: { name: true } });
@@ -182,10 +180,6 @@ suite('tickets follow department, category and organization grants', () => {
     it('never gives staff access through a requester, stale or disabled account', async () => {
         expect((await loadStaffScope(people.otherRequester.id, 'USER'))).toMatchObject({ global: false, departmentIds: [], categories: [] });
         expect(await canAccessTicket(people.otherRequester.id, 'USER', { requesterId: people.requester.id, queueId: queue.itA, categoryId: category.auth })).toBe(false);
-        const audience = async (filed: string | null) => (await db.user.findMany({ where: newTicketAudienceWhere({ queueId: queue.itA, categoryId: filed && category[filed] }), orderBy: { name: 'asc' } })).map((user) => user.name);
-        expect(await audience('auth')).toEqual(['categoryAgent', 'deptAdmin', 'deptAgent', 'mixedAgent']);
-        expect(await audience('m365')).toEqual(['categoryGroupAgent', 'deptAgent']);
-        expect(await audience(null)).toEqual(['deptAgent']);
     });
 
     it('closes every ticket endpoint to a category agent outside their categories', async () => {
@@ -216,8 +210,11 @@ suite('tickets follow department, category and organization grants', () => {
         expect(await total(`view=all&ticketId=${ticket.hardware}`)).toBe(0);
         expect(await total('view=my')).toBe(0);
 
+        // The bell holds tickets this agent follows or is assigned to, and only those they may still open.
+        await db.ticketWatcher.createMany({ data: ['auth', 'retired'].map((key) => ({ ticketId: ticket[key], userId: people.categoryAgent.id })) });
         const bell = await (await notifications()).json();
         expect([...new Set(labels(bell.items.map((item: { ticketId: string }) => item.ticketId)))]).toEqual(['auth', 'retired']);
+        await db.ticketWatcher.deleteMany({ where: { userId: people.categoryAgent.id, ticketId: { in: [ticket.auth, ticket.retired] } } });
         // The old reply and assignment on the hardware ticket are out of reach now; only the note just added counts as work.
         const own = (await performanceReport(people.categoryAgent.id, 'AGENT', 'personal', 30, null))!.agents[0];
         expect(own).toMatchObject({ replies: 0, active: { NEW: 0, OPEN: 0, PENDING_USER: 0, PENDING_AGENT: 0 } });
@@ -241,8 +238,9 @@ suite('tickets follow department, category and organization grants', () => {
         expect((await file('itA', 'hardware')).status).toBe(403);
         expect((await file('itA')).status).toBe(403);
         const created = await (await file('itA', 'auth')).json();
-        const watchers = await db.ticketWatcher.findMany({ where: { ticketId: created.id }, include: { user: { select: { name: true } } } });
-        expect(watchers.map((watcher) => watcher.user.name).sort()).toEqual(['categoryAgent', 'deptAdmin', 'deptAgent', 'mixedAgent']);
+        // Nobody follows a new ticket, and only its requester is emailed; agents find it in the queue.
+        expect(await db.ticketWatcher.count({ where: { ticketId: created.id } })).toBe(0);
+        expect(await db.emailDelivery.findMany({ where: { ticketId: created.id }, select: { event: true, recipientId: true } })).toEqual([{ event: 'TICKET_CREATED', recipientId: people.categoryAgent.id }]);
 
         const move = (body: object) => patchTicket(request(`/api/tickets/${created.id}`, { method: 'PATCH', body: { expectedVersion: 1, ...body } }), params(created.id));
         expect((await move({ categoryId: category.hardware })).status).toBe(403);

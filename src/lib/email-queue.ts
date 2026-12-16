@@ -7,6 +7,8 @@ export const emailEventSetting: Record<EmailNotificationEvent, string> = {
     TICKET_UPDATED: 'email_on_ticket_updated',
     TICKET_ESCALATED: 'email_on_ticket_updated',
     PUBLIC_COMMENT: 'email_on_new_comment',
+    // Internal notes go to staff only, under the same "new comment" preference.
+    INTERNAL_NOTE: 'email_on_new_comment',
 };
 
 interface Notification {

@@ -4,11 +4,13 @@ import { auth } from '@/lib/auth';
 import logger from '@/lib/logger';
 import { prisma } from '@/lib/prisma';
 import { ticketAccess } from '@/lib/teams';
+import { canFollowTicket } from '@/lib/tickets/following';
 
 const bodySchema = z.object({ following: z.boolean() }).strict();
 
-// PUT /api/tickets/[id]/follow: a team member asks for the updates of a colleague's ticket, or stops them.
-// Requesters and staff are already told about their tickets, so it is not for them.
+// PUT /api/tickets/[id]/follow: someone who may open a ticket without being its requester asks for its
+// updates, or stops them. Staff who follow a ticket hear about its replies, changes and internal notes;
+// a team member only about what the requester sees. Assignment is separate: assignees are told anyway.
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
         const session = await auth();
@@ -19,7 +21,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         const userId = session.user.id;
         const ticket = await prisma.ticket.findUnique({ where: { id: ticketId }, select: { id: true, requesterId: true, queueId: true, categoryId: true } });
         const access = ticket && await ticketAccess(session.user, ticket);
-        if (access !== 'read' && access !== 'reply') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        if (!ticket || !canFollowTicket(session.user, ticket, access)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         // Following grants nothing: access is checked again before every notification.
         if (parsed.data.following) await prisma.ticketWatcher.createMany({ data: [{ ticketId, userId }], skipDuplicates: true });
         else await prisma.ticketWatcher.deleteMany({ where: { ticketId, userId } });

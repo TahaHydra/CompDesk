@@ -258,11 +258,6 @@ export function staffAtWhere(location: TicketLocation): Prisma.UserWhereInput {
     return { isActive: true, ...staffGrants(...at(location)) };
 }
 
-/** Agents told about a new ticket: those granted its department or category. Administrators are not, unless they are also agents there. */
-export function newTicketAudienceWhere(location: TicketLocation): Prisma.UserWhereInput {
-    return { isActive: true, role: { in: STAFF_ROLES }, OR: agentGrants(...at(location)) };
-}
-
 /** Staff who can handle at least some of the tickets in this scope. Two agents of different categories do not match. */
 export function colleaguesWhere(scope: StaffScope): Prisma.UserWhereInput {
     if (scope.global) return { role: { in: STAFF_ROLES } };

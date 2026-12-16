@@ -327,7 +327,8 @@ suite('teams share tickets between requesters and nothing else', () => {
         as('replier');
         await addComment(request('/x', 'POST', { content: 'I can help' }), params(ticket.id));
         expect(await told('agent')).toEqual(['owner', 'replier']);
-        expect(await told('replier')).toEqual(['agent', 'owner']);
+        // The department's agent is neither assigned nor following, so hears nothing.
+        expect(await told('replier')).toEqual(['owner']);
         const following = async (value: boolean) => { as('reader'); await follow(request('/x', 'PUT', { following: value }), params(ticket.id)); return (await (await openTicket(request('/x'), params(ticket.id))).json()).following; };
         expect(await following(true)).toBe(true);
         await entry(ticket.id, 'agent', 'INTERNAL_NOTE', 'Secret note');
