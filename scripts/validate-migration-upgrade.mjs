@@ -7,12 +7,15 @@ import pg from 'pg';
 import { verifyDatabaseSchema } from './database-schema.mjs';
 
 const { Client } = pg;
-// Two rehearsals run against throwaway databases:
+// Three rehearsals run against throwaway databases:
 // - historical: the oldest supported upgrade path, whose backfills (assignment timestamps,
 //   ticket versions, installation record) must keep working;
+// - beta.6.1: the last release before the email queue, GLPI import and statistics migrations,
+//   which installations may still skip from; its tickets, assignments and accounts must survive;
 // - latest: the schema of the most recent published release, seeded with the data later
 //   releases touch. Bump LATEST_RELEASE_MIGRATION to the newest shipped migration on every release.
 const HISTORICAL_RELEASE_MIGRATION = '20260727130000_add_multiple_ticket_assignees';
+const BETA_6_RELEASE_MIGRATION = '20261117140000_category_help_suggestions'; // v0.9.0-beta.6 and beta.6.1
 const LATEST_RELEASE_MIGRATION = '20261214120000_glpi_import_records'; // v0.9.0-beta.7
 const sourcePrisma = path.resolve('prisma');
 const suppliedUrl = process.env.MIGRATION_TEST_DATABASE_URL;
@@ -137,7 +140,8 @@ async function seedRealisticPreviousData(databaseUrl) {
     }
 }
 
-async function verifyUpgrade(databaseUrl) {
+/** Backfills ran before beta.6.1, so a later start only has to keep the seeded records. */
+async function verifyUpgrade(databaseUrl, { backfilled = true } = {}) {
     const client = new Client({ connectionString: databaseUrl.toString() });
     await client.connect();
     try {
@@ -155,10 +159,10 @@ async function verifyUpgrade(databaseUrl) {
         if (
             row.ticket_count !== 1
             || row.assignment_count !== 1
-            || row.installation_count !== 1
+            || (backfilled && row.installation_count !== 1)
             || row.normalized_email !== 'owner@example.com'
             || row.ticket_version !== 1
-            || row.assignment_timestamp !== true
+            || (backfilled && row.assignment_timestamp !== true)
         ) {
             throw new Error(`Upgrade verification failed: ${JSON.stringify(row)}`);
         }
@@ -306,6 +310,7 @@ async function verifyLatestReleaseUpgrade(databaseUrl) {
 
 const scenarios = [
     { name: 'historical', boundary: HISTORICAL_RELEASE_MIGRATION, seed: seedRealisticPreviousData, verify: verifyUpgrade },
+    { name: 'beta.6.1', boundary: BETA_6_RELEASE_MIGRATION, seed: seedRealisticPreviousData, verify: (url) => verifyUpgrade(url, { backfilled: false }) },
     { name: 'latest release', boundary: LATEST_RELEASE_MIGRATION, seed: seedLatestReleaseData, verify: verifyLatestReleaseUpgrade },
 ];
 
