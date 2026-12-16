@@ -1,9 +1,12 @@
-import { AssignmentSource, Prisma, Role } from '@prisma/client';
+import { AssignmentSource, Prisma, Role, type TicketStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessQueue, canAccessTicket, isAgentRole } from '@/lib/permissions';
+import { canAccessTicket, canHandleTicketsAt, isAgentRole, type TicketLocation } from '@/lib/permissions';
+import { holdAccounts } from '@/lib/tickets/current-access';
+import { getStatusMode } from '@/lib/ticket-statuses-server';
+import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
 
 export interface AssignmentActor {
     id: string;
@@ -24,7 +27,7 @@ const assignmentInclude = {
 async function accessibleTicket(actor: AssignmentActor, ticketId: string) {
     const ticket = await prisma.ticket.findUnique({
         where: { id: ticketId },
-        select: { id: true, key: true, title: true, formSchemaSnapshot: true, queueId: true, requesterId: true, firstAssignedAt: true, version: true },
+        select: { id: true, key: true, title: true, formSchemaSnapshot: true, queueId: true, categoryId: true, requesterId: true, firstAssignedAt: true, version: true, status: true },
     });
     if (!ticket) throw new AssignmentServiceError('Ticket not found', 404);
     if (!(await canAccessTicket(actor.id, actor.role, ticket))) throw new AssignmentServiceError('Forbidden', 403);
@@ -36,7 +39,7 @@ async function authorizedTicket(actor: AssignmentActor, ticketId: string) {
     return accessibleTicket(actor, ticketId);
 }
 
-async function validateCandidate(userId: string, queueId: string) {
+async function validateCandidate(userId: string, location: TicketLocation) {
     const candidate = await prisma.user.findUnique({
         where: { id: userId },
         select: { id: true, name: true, email: true, image: true, role: true, isActive: true },
@@ -44,10 +47,20 @@ async function validateCandidate(userId: string, queueId: string) {
     if (!candidate || !candidate.isActive || !isAgentRole(candidate.role)) {
         throw new AssignmentServiceError('The assignee must be an active agent or administrator', 400);
     }
-    if (!(await canAccessQueue(candidate.id, candidate.role, queueId))) {
-        throw new AssignmentServiceError('The assignee does not have access to the ticket department', 400);
+    if (!(await canHandleTicketsAt(candidate.id, candidate.role, location))) {
+        throw new AssignmentServiceError('The assignee does not have access to the ticket department or category', 400);
     }
     return candidate;
+}
+
+/** Both checks again, in the transaction that saves the assignment: nobody is given a ticket they just lost access to. */
+export async function assertCanAssign(tx: Prisma.TransactionClient, actorId: string, addedUserIds: string[], location: TicketLocation) {
+    const roles = await holdAccounts(tx, [...new Set([actorId, ...addedUserIds])]);
+    const handles = async (id: string) => roles.has(id) && canHandleTicketsAt(id, roles.get(id)!, location, tx);
+    if (!(await handles(actorId))) throw new AssignmentServiceError('Forbidden', 403);
+    for (const id of addedUserIds) {
+        if (!(await handles(id))) throw new AssignmentServiceError('The assignee does not have access to the ticket department or category', 400);
+    }
 }
 
 async function assignmentIds(ticketId: string): Promise<string[]> {
@@ -65,16 +78,33 @@ async function claimMutationVersion(
     tx: Prisma.TransactionClient,
     ticketId: string,
     expectedVersion: number,
-    firstAssignedAt?: Date
+    firstAssignedAt?: Date,
+    starts = false
 ) {
     const changed = await tx.ticket.updateMany({
         where: { id: ticketId, version: expectedVersion },
         data: {
             version: { increment: 1 },
             ...(firstAssignedAt ? { firstAssignedAt } : {}),
+            ...(starts ? { status: 'OPEN' as const } : {}),
         },
     });
     if (changed.count !== 1) throw new AssignmentServiceError('Ticket changed since it was loaded. Refresh before changing assignments.', 409);
+}
+
+/** With the standard statuses, a new ticket is in progress as soon as someone has it. */
+async function startsWork(ticket: { status: TicketStatus }, addedUserIds: string[]): Promise<boolean> {
+    return ticket.status === 'NEW' && addedUserIds.length > 0 && await getStatusMode() === 'standard';
+}
+
+/** The same history entry and emails as a status changed by hand. New assignees already get their own email. */
+async function recordStart(tx: Prisma.TransactionClient, ticketId: string, actorId: string, addedUserIds: string[]) {
+    const event = await tx.timelineEvent.create({
+        data: { ticketId, userId: actorId, type: 'STATUS_CHANGE', content: 'Status changed from NEW to OPEN', metadata: { from: 'NEW', to: 'OPEN', reason: 'assigned' } },
+        select: { id: true },
+    });
+    const recipientIds = (await ticketNotificationRecipients(ticketId, actorId, tx)).filter((id) => !addedUserIds.includes(id));
+    await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_UPDATED', recipientIds, timelineIds: [event.id] });
 }
 
 async function recordAudit(actorId: string, ticketId: string, action: string, metadata: Record<string, unknown>) {
@@ -105,7 +135,7 @@ export async function addAssignee(
     const ticket = await authorizedTicket(actor, ticketId);
     requireCurrentVersion(ticket.version, expectedVersion);
     if (source === AssignmentSource.CLAIM && userId !== actor.id) throw new AssignmentServiceError('A claim can only assign the current user', 403);
-    const candidate = await validateCandidate(userId, ticket.queueId);
+    const candidate = await validateCandidate(userId, ticket);
     const previousAssignmentIds = await assignmentIds(ticketId);
     if (previousAssignmentIds.includes(userId)) {
         const assignment = await prisma.ticketAssignee.findUnique({ where: { ticketId_userId: { ticketId, userId } }, include: assignmentInclude });
@@ -113,8 +143,10 @@ export async function addAssignee(
     }
 
     const assignedAt = new Date();
+    const starts = await startsWork(ticket, [userId]);
     const assignment = await prisma.$transaction(async (tx) => {
-        await claimMutationVersion(tx, ticketId, expectedVersion, ticket.firstAssignedAt ? undefined : assignedAt);
+        await assertCanAssign(tx, actor.id, [userId], ticket);
+        await claimMutationVersion(tx, ticketId, expectedVersion, ticket.firstAssignedAt ? undefined : assignedAt, starts);
         const created = await tx.ticketAssignee.create({ data: { ticketId, userId, assignedById: actor.id, source }, include: assignmentInclude });
         const resultingAssignmentIds = [...previousAssignmentIds, userId];
         await tx.timelineEvent.create({
@@ -126,6 +158,7 @@ export async function addAssignee(
                 metadata: { action: 'added', addedUserId: userId, source, previousAssignmentIds, resultingAssignmentIds },
             },
         });
+        if (starts) await recordStart(tx, ticketId, actor.id, [userId]);
         await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_ASSIGNED', recipientIds: [userId] });
         return created;
     });
@@ -186,7 +219,7 @@ export async function replaceAssignmentSet(
     const ticket = await authorizedTicket(actor, ticketId);
     requireCurrentVersion(ticket.version, expectedVersion);
     const nextIds = [...new Set(requestedUserIds)];
-    const candidates = await Promise.all(nextIds.map((userId) => validateCandidate(userId, ticket.queueId)));
+    const candidates = await Promise.all(nextIds.map((userId) => validateCandidate(userId, ticket)));
     const candidateById = new Map(candidates.map((candidate) => [candidate.id, candidate]));
     const previousAssignmentIds = await assignmentIds(ticketId);
     const requestedAddedIds = nextIds.filter((id) => !previousAssignmentIds.includes(id));
@@ -195,8 +228,10 @@ export async function replaceAssignmentSet(
         return { previousAssignmentIds, resultingAssignmentIds: previousAssignmentIds, addedIds: [], removedIds: [], version: ticket.version };
     }
 
+    const starts = await startsWork(ticket, requestedAddedIds);
     const changed = await prisma.$transaction(async (tx) => {
-        await claimMutationVersion(tx, ticketId, expectedVersion, requestedAddedIds.length > 0 && !ticket.firstAssignedAt ? new Date() : undefined);
+        await assertCanAssign(tx, actor.id, requestedAddedIds, ticket);
+        await claimMutationVersion(tx, ticketId, expectedVersion, requestedAddedIds.length > 0 && !ticket.firstAssignedAt ? new Date() : undefined, starts);
         if (removedIds.length > 0) await tx.ticketAssignee.deleteMany({ where: { ticketId, userId: { in: removedIds } } });
         const created = requestedAddedIds.length > 0
             ? await tx.ticketAssignee.createManyAndReturn({ data: requestedAddedIds.map((userId) => ({ ticketId, userId, assignedById: actor.id, source })), skipDuplicates: true, select: { userId: true } })
@@ -209,6 +244,7 @@ export async function replaceAssignmentSet(
             ...createdIds.map((userId) => ({ ticketId, userId: actor.id, type: 'ASSIGNMENT_CHANGE' as const, content: `${candidateById.get(userId)?.name ?? 'User'} added by administrative replacement`, metadata: { action: 'added', addedUserId: userId, source, previousAssignmentIds, resultingAssignmentIds } })),
         ];
         if (timeline.length > 0) await tx.timelineEvent.createMany({ data: timeline });
+        if (starts) await recordStart(tx, ticketId, actor.id, createdIds);
         await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_ASSIGNED', recipientIds: createdIds });
         return { createdIds, resultingAssignmentIds };
     });

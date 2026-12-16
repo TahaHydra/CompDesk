@@ -95,19 +95,35 @@ describe('attachment security hardening', () => {
     it('uses database reservations and advisory locks to prevent concurrent quota bypass', () => {
         const upload = read('src', 'app', 'api', 'upload', 'route.ts');
         const creation = read('src', 'lib', 'tickets', 'create-ticket.ts');
+        const comments = read('src', 'app', 'api', 'tickets', '[id]', 'comments', 'route.ts');
+        const attachments = read('src', 'lib', 'tickets', 'commit-attachments.ts');
         expect(upload).toContain('temporaryAttachment.aggregate');
         expect(upload).toContain('pg_advisory_xact_lock');
         expect(upload).toContain('globalMaxBytes');
-        expect(creation).toContain('pg_advisory_xact_lock');
-        expect(creation).toContain('temporaryAttachment.findUnique');
-        expect(creation).toContain("createHash('sha256')");
+        for (const flow of [creation, comments]) {
+            expect(flow).toContain('prepareUploadedFiles(');
+            expect(flow).toContain('commitAttachments(tx,');
+            expect(flow).toContain('await restoreMovedFiles(movedFiles)');
+        }
+        expect(attachments).toContain('pg_advisory_xact_lock');
+        expect(attachments).toContain('temporaryAttachment.findUnique');
+        expect(attachments).toContain("createHash('sha256')");
     });
 
     it('serves only authorized, nondeleted, nonquarantined files as downloads', () => {
         const route = read('src', 'app', 'api', 'upload', '[id]', 'route.ts');
-        expect(route).toContain('canAccessTicket');
+        expect(route).toContain('ticketAccess');
         expect(route).toContain('attachment.deletedAt');
-        expect(route).toContain('isAttachmentDownloadable');
+        // Downloads and previews share one check, which refuses quarantined files.
+        const access = read('src', 'lib', 'attachment-access.ts');
+        expect(route).toContain('loadReadableAttachment');
+        expect(access).toContain('isAttachmentDownloadable');
+        expect(access).toContain('ticketAccess');
+        expect(access).toContain('attachment.deletedAt');
+        const preview = read('src', 'app', 'api', 'upload', '[id]', 'preview', 'route.ts');
+        expect(preview).toContain('loadReadableAttachment');
+        expect(preview).toContain("'X-Content-Type-Options': 'nosniff'");
+        expect(preview).toContain("default-src 'none'; sandbox");
         expect(route).toContain("'Content-Disposition': `attachment;");
         expect(route).toContain("'X-Content-Type-Options': 'nosniff'");
         expect(route).not.toContain("const disposition =");

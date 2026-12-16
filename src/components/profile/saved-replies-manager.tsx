@@ -65,7 +65,7 @@ export function SavedRepliesManager() {
         <Card id="saved-replies" className="scroll-mt-20 border shadow-sm">
             <CardHeader className="flex flex-row items-start justify-between gap-4 bg-muted/30 pb-4">
                 <div className="space-y-1.5">
-                    <CardTitle className="text-lg">{t('My saved replies')}</CardTitle>
+                    <CardTitle>{t('My saved replies')}</CardTitle>
                     <CardDescription>{t('Only you can see and use these. Insert them from the Saved replies button when answering a ticket.')}</CardDescription>
                 </div>
                 <Button size="sm" className="shrink-0 gap-1.5" onClick={() => setDraft({ title: '', content: '' })}>
@@ -76,7 +76,7 @@ export function SavedRepliesManager() {
                 {replies.length > 5 ? (
                     <div className="relative">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search saved replies…')} aria-label={t('Search saved replies…')} className="h-9 pl-8" />
+                        <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search saved replies…')} aria-label={t('Search saved replies…')} className="h-9 pl-8" />
                     </div>
                 ) : null}
                 {isLoading ? <p className="py-6 text-center text-sm text-muted-foreground">{t('Loading...')}</p> : null}
@@ -105,7 +105,7 @@ export function SavedRepliesManager() {
                         </li>
                     ))}
                 </ul>
-                {visible.length === 0 ? null : <p className="text-right text-[11px] text-muted-foreground">{t('{count} of {max}', { count: String(replies.length), max: '200' })}</p>}
+                {visible.length === 0 ? null : <p className="text-right text-xs text-muted-foreground">{t('{count} of {max}', { count: String(replies.length), max: '200' })}</p>}
             </CardContent>
 
             <Dialog open={draft !== null} onOpenChange={(open) => { if (!open) setDraft(null); }}>

@@ -1,23 +1,16 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
-import { Shield, Plus, Search, Copy, Check, RotateCcw, Trash2, Pencil, UserPlus, AlertTriangle } from 'lucide-react';
+import { Users, Plus, Copy, Check, KeyRound, RotateCcw, UserX, Pencil, UserPlus, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuCheckboxItem,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -33,8 +26,16 @@ import { ListPagination } from '@/components/ui/list-pagination';
 import { useSession } from 'next-auth/react';
 import { copyText } from '@/lib/browser-clipboard';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
+import { AdminNameCell, AdminSearch, AdminTable, type AdminColumn } from '@/components/admin/admin-table';
+import { DepartmentSelect } from '@/components/department-options';
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { EmptyState } from '@/components/ui/empty-state';
+import { RequestAccessMenu } from '@/components/admin/request-access-menu';
+import { StaffAccessDialog } from '@/components/admin/staff-access-dialog';
 import { useLanguage } from '@/components/providers/language-provider';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { activationLabel } from '@/lib/i18n';
+import { formatRole } from '@/lib/ticket-display';
 
 export default function AdminUsersPage() {
     const { toast } = useToast();
@@ -43,13 +44,14 @@ export default function AdminUsersPage() {
     const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN';
     const roleOptions = isSuperAdmin ? ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] : ['USER', 'AGENT', 'ADMIN'];
     const queryClient = useQueryClient();
-    const [searchQuery, setSearchQuery] = useState('');
+    const [searchQuery, setSearchQuery] = useRememberedState<string>('users-search', '');
     const [paging, setPaging] = useState({ page: 1, limit: 25, q: '' });
-    const [status, setStatus] = useState<'all' | 'active' | 'inactive'>('all');
+    const [status, setStatus] = useRememberedState<'all' | 'active' | 'inactive'>('users-status', 'all');
+    const [department, setDepartment] = useRememberedState<string>('users-department', 'all');
     const [selected, setSelected] = useState<string[]>([]);
     const [bulkConfirm, setBulkConfirm] = useState<{ isActive: boolean; mode: 'ids' | 'filter'; count: number } | null>(null);
     // A selection only applies to the rows currently shown.
-    useEffect(() => { setSelected([]); }, [paging, status]);
+    useEffect(() => { setSelected([]); }, [paging, status, department]);
     useEffect(() => {
         if (paging.q === searchQuery.trim()) return;
         const timer = setTimeout(() => setPaging((prev) => ({ ...prev, q: searchQuery.trim(), page: 1 })), 250);
@@ -58,6 +60,8 @@ export default function AdminUsersPage() {
     const [createOpen, setCreateOpen] = useState(false);
     const [editUser, setEditUser] = useState<any>(null);
     const [deleteUser, setDeleteUser] = useState<any>(null);
+    const [resetUser, setResetUser] = useState<any>(null);
+    const [accessUser, setAccessUser] = useState<{ id: string; name: string } | null>(null);
     const [generatedPassword, setGeneratedPassword] = useState('');
     const [passwordCopied, setPasswordCopied] = useState(false);
 
@@ -74,11 +78,11 @@ export default function AdminUsersPage() {
     const [editActive, setEditActive] = useState(true);
 
     const { data: directory, isLoading, isFetching, error: usersError, refetch: retryUsers } = useQuery({
-        queryKey: ['users', 'management', session?.user.id, paging, status],
+        queryKey: ['users', 'management', session?.user.id, paging, status, department],
         enabled: isSuperAdmin,
         gcTime: 0,
         queryFn: async ({ signal }) => {
-            const params = new URLSearchParams({ page: String(paging.page), limit: String(paging.limit), q: paging.q, status });
+            const params = new URLSearchParams({ page: String(paging.page), limit: String(paging.limit), q: paging.q, status, department });
             const res = await fetch('/api/users?' + params, { signal, cache: 'no-store' });
             const payload = await res.json();
             if (!res.ok) throw new Error(payload.error || 'Failed to load users');
@@ -114,7 +118,7 @@ export default function AdminUsersPage() {
             setGeneratedPassword(data.generatedPassword);
             toast({ title: t("User created successfully") });
         },
-        onError: (err: Error) => toast({ title: t("Error"), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t("Error"), description: t(err.message), variant: 'destructive' }),
     });
 
     const updateUser = useMutation({
@@ -134,7 +138,7 @@ export default function AdminUsersPage() {
             setEditUser(null);
             toast({ title: t("User updated") });
         },
-        onError: (err: Error) => toast({ title: t("Error"), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t("Error"), description: t(err.message), variant: 'destructive' }),
     });
 
     const deleteUserMutation = useMutation({
@@ -146,16 +150,16 @@ export default function AdminUsersPage() {
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ['users'] });
             setDeleteUser(null);
-            toast({ title: t("User deactivated"), description: data.message });
+            toast({ title: t("User deactivated"), description: t(data.message) });
         },
-        onError: (err: Error) => toast({ title: t("Error"), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t("Error"), description: t(err.message), variant: 'destructive' }),
     });
 
     const bulkActivation = useMutation({
         mutationFn: async ({ isActive, mode }: { isActive: boolean; mode: 'ids' | 'filter' }) => {
             const res = await fetch('/api/users/bulk-activation', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(mode === 'ids' ? { isActive, ids: selected } : { isActive, filter: { q: paging.q, status } }),
+                body: JSON.stringify(mode === 'ids' ? { isActive, ids: selected } : { isActive, filter: { q: paging.q, status, department } }),
             });
             const payload = await res.json();
             if (!res.ok) throw new Error(payload.error || t('Request failed'));
@@ -176,7 +180,7 @@ export default function AdminUsersPage() {
                 description: notes || undefined,
             });
         },
-        onError: (err: Error) => { setBulkConfirm(null); toast({ title: t('Error'), description: err.message, variant: 'destructive' }); },
+        onError: (err: Error) => { setBulkConfirm(null); toast({ title: t('Error'), description: t(err.message), variant: 'destructive' }); },
     });
 
     const resetPassword = useMutation({
@@ -192,14 +196,15 @@ export default function AdminUsersPage() {
             if (data.generatedPassword) setGeneratedPassword(data.generatedPassword);
             toast({ title: t("Password reset successfully") });
         },
-        onError: (err: Error) => toast({ title: t('Error'), description: err.message, variant: 'destructive' }),
+        onError: (err: Error) => toast({ title: t('Error'), description: t(err.message), variant: 'destructive' }),
+        onSettled: () => setResetUser(null),
     });
 
     const copyPassword = async () => {
         const copied = await copyText(generatedPassword);
         setPasswordCopied(copied);
         if (copied) setTimeout(() => setPasswordCopied(false), 2000);
-        else toast({ title: t("Copy unavailable"), description: 'Select the displayed password and copy it manually.', variant: 'destructive' });
+        else toast({ title: t("Copy unavailable"), description: t('Select the displayed password and copy it manually.'), variant: 'destructive' });
     };
 
     const total = directory?.total ?? 0;
@@ -217,196 +222,157 @@ export default function AdminUsersPage() {
         setEditActive(u.isActive);
     };
 
-    const roleBadge = (role: string) => {
-        const colors: Record<string, string> = {
-            SUPER_ADMIN: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-            ADMIN: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',
-            AGENT: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-            USER: 'bg-gray-100 text-gray-800 dark:bg-gray-800/30 dark:text-gray-400',
+    const people: any[] = directory?.users ?? [];
+    const mayManage = (u: any) => isSuperAdmin || u.role !== 'SUPER_ADMIN';
+    const isMe = (u: any) => u.id === session?.user?.id;
+    const queueName = (id: string): string => queues?.find((queue: any) => queue.id === id)?.name ?? t('Unknown');
+    const queueIds = (u: any, role: string): string[] => [...new Set<string>((u.queueMemberships ?? []).filter((membership: any) => membership.role === role).map((membership: any) => membership.queueId))];
+
+    /** What the person can open: departments, categories of other departments, and what they administer. */
+    const access = (u: any) => {
+        const departments = queueIds(u, 'agent');
+        const categories: Array<{ id: string; name: string; queueId: string }> = (u.categoryMemberships ?? []).map((membership: any) => membership.category).filter((category: any) => !departments.includes(category.queueId));
+        const administered = [...(u.organizationMemberships ?? []).map((membership: any) => membership.organization.name), ...queueIds(u, 'admin').map(queueName)];
+        return {
+            summary: [
+                departments.length ? t(departments.length === 1 ? '{count} department' : '{count} departments', { count: departments.length }) : null,
+                categories.length ? t(categories.length === 1 ? '{count} category' : '{count} categories', { count: categories.length }) : null,
+            ].filter(Boolean).join(', ') || t('No department'),
+            names: [
+                ...departments.map(queueName),
+                ...[...new Set(categories.map((category) => category.queueId))].map((queueId) => `${queueName(queueId)} · ${categories.filter((category) => category.queueId === queueId).map((category) => category.name).join(', ')}`),
+            ].join(', '),
+            administered: administered.length ? t('Administers {names}', { names: administered.join(', ') }) : '',
         };
-        return <Badge className={`text-xs font-medium ${colors[role] || ''}`}>{t(role.replace('_', ' '))}</Badge>;
     };
+
+    const columns: AdminColumn<any>[] = [
+        {
+            id: 'name', label: t('Name'), className: 'md:min-w-44',
+            render: (u) => mayManage(u)
+                ? <AdminNameCell name={u.name} description={[u.email, u.jobTitle].filter(Boolean).join(' · ')} editLabel={t('Edit user')} muted={!u.isActive} onEdit={() => openEditDialog(u)} />
+                : <div className="min-w-0"><p className="truncate font-medium">{u.name}</p><p className="truncate text-xs text-muted-foreground">{u.email}</p></div>,
+        },
+        {
+            id: 'role', label: t('Role'), plain: true,
+            render: (u) => (
+                <Select value={u.role} disabled={!mayManage(u) || isMe(u)} onValueChange={(role) => updateUser.mutate({ userId: u.id, role })}>
+                    <SelectTrigger aria-label={t('Role of {name}', { name: u.name })} className="h-8 w-40"><SelectValue /></SelectTrigger>
+                    <SelectContent>{roleOptions.map((role) => <SelectItem key={role} value={role}>{formatRole(role, language)}</SelectItem>)}</SelectContent>
+                </Select>
+            ),
+        },
+        {
+            id: 'access', label: t('Access'), plain: true,
+            render: (u) => {
+                if (u.role === 'USER') {
+                    return mayManage(u) ? (
+                        <RequestAccessMenu name={u.name} departments={queues ?? []} granted={queueIds(u, 'requester')} disabled={updateUser.isPending}
+                            onChange={(ids) => updateUser.mutate({ userId: u.id, requestQueueIds: ids })} />
+                    ) : null;
+                }
+                const { summary, names, administered } = access(u);
+                return (
+                    <div className="min-w-0 md:max-w-64">
+                        {mayManage(u) ? <Button variant="outline" size="sm" aria-label={t('Ticket access of {name}', { name: u.name })} onClick={() => setAccessUser({ id: u.id, name: u.name })}>{summary}</Button> : summary}
+                        {names || administered ? <p className="mt-1 truncate text-xs text-muted-foreground" title={[names, administered].filter(Boolean).join('\n')}>{[names, administered].filter(Boolean).join(' · ')}</p> : null}
+                    </div>
+                );
+            },
+        },
+        { id: 'status', label: t('Status'), plain: true, render: (u) => <Badge variant={u.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'account', u.isActive)}</Badge> },
+        { id: 'login', label: t('Signs in with'), className: 'md:hidden xl:table-cell', render: (u) => <span className="text-muted-foreground">{t(u.loginMethod === 'SSO' ? 'Single sign-on' : 'Password')}</span> },
+    ];
 
     const readError = usersError || queuesError;
 
     return (
         <div className="space-y-6">
-            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? readError.message : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => { void retryUsers(); void retryQueues(); }}>{t('Try again')}</Button></div> : null}
+            {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => { void retryUsers(); void retryQueues(); }}>{t('Try again')}</Button></div> : null}
             <PageHeader
-                icon={Shield}
-                title={t("User Management")}
+                icon={Users}
+                title={t('Users')}
                 description={t('{count} users · Create, edit, and manage user accounts', { count: total })}
             >
                 <Button onClick={() => setCreateOpen(true)} className="gap-2">
-                    <UserPlus className="h-4 w-4" /> {t("Create User")} </Button>
+                    <UserPlus className="h-4 w-4" /> {t('Create user')}</Button>
             </PageHeader>
 
             {/* Search and status */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="relative w-full max-w-md">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        placeholder={t("Search by name or email...")}
-                        value={searchQuery}
-                        maxLength={100}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-9"
-                    />
-                </div>
+                <AdminSearch label={t('Search by name or email...')} value={searchQuery} onChange={setSearchQuery} />
                 <Select value={status} onValueChange={(value) => { setStatus(value as typeof status); setPaging((prev) => ({ ...prev, page: 1 })); }}>
-                    <SelectTrigger className="w-full sm:w-[180px]" aria-label={t('Account status')}><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="sm:w-52" aria-label={t('Account status')}><SelectValue /></SelectTrigger>
                     <SelectContent>
                         <SelectItem value="all">{t('All accounts')}</SelectItem>
                         <SelectItem value="active">{t('Enabled accounts')}</SelectItem>
                         <SelectItem value="inactive">{t('Disabled accounts')}</SelectItem>
                     </SelectContent>
                 </Select>
+                <DepartmentSelect aria-label={t('Filter by department')} className="sm:w-56" value={department} departments={queues ?? []}
+                    onChange={(value) => { setDepartment(value); setPaging((prev) => ({ ...prev, page: 1 })); }}
+                    before={[{ value: 'all', label: t('All departments') }, { value: 'none', label: t('Without a department') }]} />
             </div>
 
-            {/* Bulk activation */}
-            {isSuperAdmin && total > 0 ? (() => {
-                const pageIds: string[] = (directory?.users ?? []).filter((u: any) => u.id !== session?.user?.id).map((u: any) => u.id);
-                const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
-                return (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
-                        <label className="flex items-center gap-2 font-medium">
-                            <input type="checkbox" className="h-4 w-4 accent-primary" checked={allOnPage} disabled={!pageIds.length}
-                                onChange={(e) => setSelected(e.target.checked ? pageIds : [])} />
-                            {selected.length ? t('{count} selected', { count: selected.length }) : t('Select this page')}
-                        </label>
-                        {selected.length ? (
-                            <>
-                                <Button size="sm" variant="outline" className="h-8" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: true, mode: 'ids', count: selected.length })}>{t('Enable')}</Button>
-                                <Button size="sm" variant="outline" className="h-8" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: false, mode: 'ids', count: selected.length })}>{t('Disable')}</Button>
-                                <Button size="sm" variant="ghost" className="h-8" onClick={() => setSelected([])}>{t('Clear selection')}</Button>
-                            </>
-                        ) : null}
-                        {status === 'inactive' ? (
-                            <Button size="sm" className="h-8 sm:ml-auto" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: true, mode: 'filter', count: total })}>
-                                {t(paging.q ? 'Enable all {count} matching accounts' : 'Enable all {count} disabled accounts', { count: total })}
-                            </Button>
-                        ) : (
-                            <span className="text-xs text-muted-foreground sm:ml-auto">{t('Show disabled accounts to enable them all at once.')}</span>
-                        )}
-                    </div>
-                );
-            })() : null}
+            {/* Enabling or disabling several accounts at once */}
+            {isSuperAdmin && total > 0 && (selected.length || status === 'inactive') ? (
+                <div role="region" aria-label={t('Bulk actions')} className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 pl-4">
+                    <p role="status" className="mr-auto text-sm font-medium">{selected.length ? t('{count} selected', { count: selected.length }) : null}</p>
+                    {selected.length ? (
+                        <>
+                            <Button size="sm" variant="outline" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: true, mode: 'ids', count: selected.length })}>{t('Enable')}</Button>
+                            <Button size="sm" variant="outline" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: false, mode: 'ids', count: selected.length })}>{t('Disable')}</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setSelected([])}>{t('Clear selection')}</Button>
+                        </>
+                    ) : null}
+                    {status === 'inactive' ? (
+                        <Button size="sm" variant="outline" disabled={bulkActivation.isPending} onClick={() => setBulkConfirm({ isActive: true, mode: 'filter', count: total })}>
+                            {t(paging.q || department !== 'all' ? 'Enable all {count} matching accounts' : 'Enable all {count} disabled accounts', { count: total })}
+                        </Button>
+                    ) : null}
+                </div>
+            ) : null}
 
-            {isLoading && <div role="status" className="p-8 text-center text-muted-foreground">{t("Loading users...")}</div>}
-            {!isLoading && !readError && !total && <p className="text-sm text-muted-foreground">{t('No matches')}</p>}
-            <div className="grid grid-cols-1 gap-3">
-                {(directory?.users ?? []).map((u: any) => {
-                    const canManageUser = isSuperAdmin || u.role !== 'SUPER_ADMIN';
-                    const assignedQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'agent').map((m: any) => m.queueId))];
-                    const adminQueueIds: string[] = [...new Set<string>((u.queueMemberships ?? []).filter((m: any) => m.role === 'admin').map((m: any) => m.queueId))];
-                    return (
-                        <Card key={u.id} className={`border shadow-sm transition-colors ${!u.isActive ? 'border-dashed' : ''}`}>
-                            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                {isSuperAdmin ? (
-                                    <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" aria-label={t('Select {name}', { name: u.name })}
-                                        checked={selected.includes(u.id)} disabled={u.id === session?.user?.id}
-                                        onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id))} />
-                                ) : null}
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <p className="font-semibold text-base truncate">{u.name}</p>
-                                        {roleBadge(u.role)}
-                                        <Badge variant={u.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'account', u.isActive)}</Badge>
-                                        <Badge variant="outline" className="text-xs">
-                                            {u.loginMethod === 'SSO' ? t("🔐 SSO") : t("🔑 Local")}
-                                        </Badge>
-                                    </div>
-                                    <p className="text-sm text-muted-foreground mt-0.5">{u.email}</p>
-                                    {adminQueueIds.length > 0 && <div className="mt-2 text-xs text-muted-foreground">{t('Administrator access')}: {adminQueueIds.map((id) => queues?.find((q: any) => q.id === id)?.name ?? id).join(', ')}</div>}
-                                    {assignedQueueIds.length > 0 && (
-                                        <div className="flex flex-wrap gap-1 mt-2">
-                                            {assignedQueueIds.map((qid: string) => {
-                                                const qName = queues?.find((q: any) => q.id === qid)?.name || t('Unknown');
-                                                return <Badge key={qid} variant="outline" className="text-xs bg-accent">{qName}</Badge>;
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                                    {/* Quick role change */}
-                                    <Select
-                                        value={u.role}
-                                        disabled={!canManageUser || u.id === session?.user?.id}
-                                        onValueChange={(role) => updateUser.mutate({ userId: u.id, role })}
-                                    >
-                                        <SelectTrigger className="w-[130px] h-8 text-xs">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {roleOptions.map((r) => (
-                                                <SelectItem key={r} value={r}>{t(r.replace('_', ' '))}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-
-                                    {/* Department assignment (for agents+) */}
-                                    {canManageUser && (u.role === 'AGENT' || u.role === 'ADMIN' || u.role === 'SUPER_ADMIN') && (
-                                        <DropdownMenu>
-                                            <DropdownMenuTrigger asChild>
-                                                <Button variant="outline" size="sm" className="h-8 text-xs">
-                                                    {assignedQueueIds.length === 0 ? t("No Dept") : t(assignedQueueIds.length === 1 ? '{count} department' : '{count} departments', { count: assignedQueueIds.length })}
-                                                </Button>
-                                            </DropdownMenuTrigger>
-                                            <DropdownMenuContent className="w-[200px]" align="end">
-                                                {(queues ?? []).filter((q: any) => q.isActive !== false || assignedQueueIds.includes(q.id)).map((q: any) => {
-                                                    const isAssigned = assignedQueueIds.includes(q.id);
-                                                    return (
-                                                        <DropdownMenuCheckboxItem
-                                                            key={q.id}
-                                                            checked={isAssigned}
-                                                            disabled={updateUser.isPending}
-                                                            onCheckedChange={(checked) => {
-                                                                const newIds = checked
-                                                                    ? [...new Set([...assignedQueueIds, q.id])]
-                                                                    : assignedQueueIds.filter((id: string) => id !== q.id);
-                                                                updateUser.mutate({ userId: u.id, queueIds: newIds });
-                                                            }}
-                                                        >
-                                                            {q.name}{q.isActive === false && <Badge variant="inactive" className="ml-2">{t('Inactive')}</Badge>}
-                                                        </DropdownMenuCheckboxItem>
-                                                    );
-                                                })}
-                                            </DropdownMenuContent>
-                                        </DropdownMenu>
-                                    )}
-
-                                    {/* Action buttons */}
-                                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditDialog(u)} disabled={!canManageUser} title={t("Edit user")}>
-                                        <Pencil className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <ConfirmDestructiveAction title={t('Reset password')} description={t('Reset the CompDesk password for {email}? Existing sessions will be revoked. This does not change their Microsoft password.', { email: u.email })} confirmLabel={t('Reset password')} cancelLabel={t('Cancel')} pendingLabel={t('Please wait…')} pending={resetPassword.isPending} disabled={!isSuperAdmin} onConfirm={() => resetPassword.mutate(u.id)} trigger={<Button variant="outline" size="sm" className="gap-2" disabled={!isSuperAdmin || resetPassword.isPending} title={!isSuperAdmin ? t('Super Admin privileges required') : t('Reset password')}>
-                                        <RotateCcw className="h-3.5 w-3.5" />{t('Reset password')}
-                                    </Button>} />
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeleteUser(u)} disabled={!canManageUser || u.id === session?.user?.id} title={t("Deactivate user")}>
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    );
-                })}
-            </div>
+            {isLoading ? <p role="status" className="p-8 text-center text-sm text-muted-foreground">{t('Loading users...')}</p> : null}
+            {!isLoading && !readError && !total ? <EmptyState icon={Users}>{t('No matches')}</EmptyState> : null}
+            {people.length ? (
+                <AdminTable name="users" rows={people} columns={columns}
+                    selection={isSuperAdmin ? { ids: selected, onChange: setSelected, disabled: isMe } : undefined}
+                    actions={(u) => (
+                        <>
+                            <DropdownMenuItem disabled={!mayManage(u)} onSelect={() => openEditDialog(u)}><Pencil className="mr-2 h-4 w-4" />{t('Edit user')}</DropdownMenuItem>
+                            {u.role === 'USER' ? null : <DropdownMenuItem disabled={!mayManage(u)} onSelect={() => setAccessUser({ id: u.id, name: u.name })}><KeyRound className="mr-2 h-4 w-4" />{t('Ticket access')}</DropdownMenuItem>}
+                            <DropdownMenuItem disabled={!isSuperAdmin || resetPassword.isPending} onSelect={() => setResetUser(u)}><RotateCcw className="mr-2 h-4 w-4" />{t('Reset password')}</DropdownMenuItem>
+                            {mayManage(u) && !isMe(u) ? (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onSelect={() => setDeleteUser(u)}><UserX className="mr-2 h-4 w-4" />{t('Deactivate user')}</DropdownMenuItem>
+                                </>
+                            ) : null}
+                        </>
+                    )} />
+            ) : null}
 
             <ListPagination page={paging.page} limit={paging.limit} total={total} busy={isFetching}
                 onChange={(page, limit) => setPaging({ ...paging, page, limit })} />
+
+            <ConfirmDestructiveAction open={Boolean(resetUser)} onOpenChange={(open) => { if (!open) setResetUser(null); }} title={t('Reset password')}
+                description={t('Reset the CompDesk password for {email}? Existing sessions will be revoked. This does not change their Microsoft password.', { email: resetUser?.email ?? '' })}
+                confirmLabel={t('Reset password')} cancelLabel={t('Cancel')} pendingLabel={t('Please wait…')} pending={resetPassword.isPending}
+                onConfirm={() => { if (resetUser) resetPassword.mutate(resetUser.id); }} />
+            {accessUser ? <StaffAccessDialog user={accessUser} departments={queues ?? []} onClose={() => setAccessUser(null)} /> : null}
 
             {/* Create User Dialog */}
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" /> {t("Create New User")}</DialogTitle>
+                        <DialogTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" /> {t('Create user')}</DialogTitle>
                         <DialogDescription>{t("Create a local account. A secure password will be auto-generated.")}</DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-2">
                         <div className="space-y-2">
                             <Label>{t("Full Name")}</Label>
-                            <Input placeholder="Jean Dupont" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                            <Input placeholder={t('Jean Dupont')} value={newName} onChange={(e) => setNewName(e.target.value)} />
                         </div>
                         <div className="space-y-2">
                             <Label>{t("Email")}</Label>
@@ -418,7 +384,7 @@ export default function AdminUsersPage() {
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     {roleOptions.map((r) => (
-                                        <SelectItem key={r} value={r}>{r.replace('_', ' ')}</SelectItem>
+                                        <SelectItem key={r} value={r}>{formatRole(r, language)}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
@@ -427,7 +393,7 @@ export default function AdminUsersPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setCreateOpen(false)}>{t("Cancel")}</Button>
                         <Button onClick={() => createUser.mutate()} disabled={!newName || !newEmail || createUser.isPending} className="gap-2">
-                            <Plus className="h-4 w-4" /> {t("Create")} </Button>
+                            <Plus className="h-4 w-4" /> {t('Create user')}</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -436,7 +402,7 @@ export default function AdminUsersPage() {
             <Dialog open={!!editUser} onOpenChange={() => setEditUser(null)}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2"><Pencil className="h-5 w-5" /> {t("Edit User")}</DialogTitle>
+                        <DialogTitle className="flex items-center gap-2"><Pencil className="h-5 w-5" /> {t('Edit user')}</DialogTitle>
                         <DialogDescription>{t("Modify user details.")}</DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-2">
@@ -458,7 +424,7 @@ export default function AdminUsersPage() {
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     {roleOptions.map((r) => (
-                                        <SelectItem key={r} value={r}>{r.replace('_', ' ')}</SelectItem>
+                                        <SelectItem key={r} value={r}>{formatRole(r, language)}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
@@ -468,7 +434,7 @@ export default function AdminUsersPage() {
                                 <Label htmlFor="account-active">{t("Active Account")}</Label>
                                 <p className="text-xs text-muted-foreground">{t("Deactivated users cannot log in")}</p>
                             </div>
-                            <Switch id="account-active" variant="activation" checked={editActive} onCheckedChange={setEditActive} />
+                            <Switch id="account-active" checked={editActive} onCheckedChange={setEditActive} />
                         </div>
                     </div>
                     <DialogFooter>
@@ -533,7 +499,7 @@ export default function AdminUsersPage() {
             <Dialog open={!!generatedPassword} onOpenChange={() => { setGeneratedPassword(''); setPasswordCopied(false); }}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">{t("🔑 Generated Password")}</DialogTitle>
+                        <DialogTitle className="flex items-center gap-2">{t('Generated password')}</DialogTitle>
                         <DialogDescription> {t("This password is shown only once. Copy it now and share it securely with the user.")} </DialogDescription>
                     </DialogHeader>
                     <div className="flex items-center gap-2 p-3 bg-muted rounded-lg border font-mono text-lg">

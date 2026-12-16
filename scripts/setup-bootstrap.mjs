@@ -14,7 +14,10 @@ import nodemailer from 'nodemailer';
 import pg from 'pg';
 import { PrismaClient } from '@prisma/client';
 import { installDemoDataInTransaction } from './demo-data.mjs';
-import { assertSetupLoginPolicy, normalizeSetupAuthentication, setupSsoEnvironment, ssoProviderLabel, testSetupSso, validateSetupSso } from './setup-sso.mjs';
+import { entraCredential, assertSetupLoginPolicy, normalizeSetupAuthentication, setupSsoEnvironment, ssoProviderLabel, testSetupSso, validateSetupSso } from './setup-sso.mjs';
+import { MicrosoftCredentialError, verifyMicrosoftCredentials } from './microsoft-credential.mjs';
+import { setupFrench, translateSetup } from './setup-french.mjs';
+import { setupMailProvider, setupMailSettings, smtpTransportOptions, testSetupGraph } from './setup-mail.mjs';
 import {
     SESSION_COOKIE,
     SESSION_TTL_MS,
@@ -147,10 +150,18 @@ function renderSetupPage(request) {
     const publicOrigin = originFromRequest(request) || explicitSetupOrigin || fallbackOrigin;
     return fs.readFileSync(uiPath, 'utf8')
         .replace('{{SETUP_PUBLIC_ORIGIN}}', escapeHtml(publicOrigin))
+        .replace('{{FRENCH_JSON}}', () => JSON.stringify(setupFrench).replace(/</g, '\\u003c'))
+        .replace('{{TRANSLATE_FUNCTION}}', () => translateSetup.toString())
         .replace('{{PASSWORD_POLICY_JSON}}', JSON.stringify(PASSWORD_POLICY).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/</g, '\\u003c'));
 }
 
-function renderInstalledPage() {
+/** Translates the texts between the tags of a page without scripts. Commands in <pre> are left alone. */
+function frenchPage(page) {
+    return page.replace('<html lang="en">', '<html lang="fr">').split(/(<style[\s\S]*?<\/style>|<pre[\s\S]*?<\/pre>)/).map((part, index) => index % 2 ? part
+        : part.replace(/>([^<]*[^<\s][^<]*)</g, (_, text) => `>${text.replace(/\S(?:[\s\S]*\S)?/, (english) => escapeHtml(translateSetup(english, setupFrench)))}<`)).join('');
+}
+
+function renderInstalledPage(request) {
     let receipt = null;
     try {
         receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
@@ -162,12 +173,13 @@ function renderInstalledPage() {
     const steps = deployment
         ? deployment.commands.map((step) => `<li>${escapeHtml(step.description)}<pre><code>${escapeHtml(step.command)}</code></pre></li>`).join('')
         : '<li>Start the application you configured during installation.</li>';
-    return template
+    const page = template
         .replace('{{SUMMARY}}', escapeHtml(deployment?.summary || 'CompDesk is installed and this setup server is permanently disabled.'))
         .replace('{{INSTALLED_AT}}', escapeHtml(receipt?.installedAt || 'an earlier session'))
         .replace('{{APPLICATION_URL}}', escapeHtml(receipt?.applicationUrl || 'the configured application URL'))
         .replace('{{STEPS}}', steps)
         .replace('{{LOGIN_URL}}', escapeHtml(deployment?.loginUrl || ''));
+    return String(request.headers['accept-language'] || '').trim().toLowerCase().startsWith('fr') ? frenchPage(page) : page;
 }
 
 async function readBody(request, limit = 128 * 1024) {
@@ -376,7 +388,8 @@ async function testDatabase(database) {
 async function diagnoseEntra(authentication, applicationUrl) {
     if (!authentication.microsoftEnabled) return;
     const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!guid.test(authentication.tenantId) || !guid.test(authentication.clientId) || !authentication.clientSecret) {
+    const credential = authentication.entraAuthMethod === 'certificate' ? entraCredential(authentication) : undefined;
+    if (!guid.test(authentication.tenantId) || !guid.test(authentication.clientId) || (!credential && !authentication.clientSecret)) {
         throw Object.assign(new Error('Microsoft Entra tenant ID, client ID, and client secret are required; both IDs must be GUIDs.'), { statusCode: 400 });
     }
     const metadataUrl = `https://login.microsoftonline.com/${encodeURIComponent(authentication.tenantId)}/v2.0/.well-known/openid-configuration`;
@@ -391,32 +404,17 @@ async function diagnoseEntra(authentication, applicationUrl) {
                 throw Object.assign(new Error(`Microsoft Entra metadata is missing a valid HTTPS ${key}.`), { statusCode: 400 });
             }
         }
+        if (credential) await verifyMicrosoftCredentials({ tenant: authentication.tenantId, clientId: authentication.clientId, credential });
     } catch (error) {
         if (error.statusCode) throw error;
+        if (error instanceof MicrosoftCredentialError) throw Object.assign(new Error(error.message), { statusCode: 400 });
         const safe = sanitizeSetupError(error);
         throw Object.assign(new Error(`Microsoft Entra metadata check failed at the ${safe.stage} stage: ${safe.message}`), { statusCode: 400 });
     }
     return `${applicationUrl}/api/auth/callback/microsoft-entra-id`;
 }
 
-function smtpTransport(smtp) {
-    if (!smtp.host || !Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535) {
-        throw Object.assign(new Error('Enter a valid SMTP host and port.'), { statusCode: 400 });
-    }
-    if (smtp.port === 465 && !smtp.secure) throw Object.assign(new Error('SMTP port 465 requires implicit TLS.'), { statusCode: 400 });
-    if (smtp.port === 587 && (smtp.secure || !smtp.requireTls)) throw Object.assign(new Error('SMTP port 587 requires STARTTLS with Require TLS enabled.'), { statusCode: 400 });
-    return nodemailer.createTransport({
-        host: smtp.host,
-        port: smtp.port,
-        secure: smtp.port === 465,
-        requireTLS: smtp.port === 465 ? false : smtp.port === 587 ? true : Boolean(smtp.requireTls),
-        auth: smtp.username ? { user: smtp.username, pass: smtp.password } : undefined,
-        tls: { rejectUnauthorized: true },
-        connectionTimeout: 8000,
-        greetingTimeout: 8000,
-        socketTimeout: 12000,
-    });
-}
+const smtpTransport = (smtp) => nodemailer.createTransport(smtpTransportOptions(smtp));
 
 // The unified single-container Docker deployment has no separate host-side
 // preparation step, so its bootstrap PostgreSQL credentials cannot arrive via
@@ -533,10 +531,9 @@ async function install(input) {
             const ssoTest = await testSetupSso(config.authentication, { diagnoseEntra, applicationUrl: config.identity.applicationUrl });
             if (!ssoTest.success) throw Object.assign(new Error(`Test SSO configuration failed: ${ssoTest.message}`), { statusCode: 400 });
         }
-        if (config.smtp?.enabled) {
-            const transporter = smtpTransport(config.smtp);
-            await transporter.verify();
-        }
+        const mailProvider = setupMailProvider(config);
+        if (mailProvider === 'smtp') await smtpTransport(config.smtp).verify();
+        if (mailProvider === 'graph') await testSetupGraph(config.mail.graph);
         const authSecret = randomSecret(48);
         const settingsEncryptionKey = randomSecret(32);
         const hasCustomCa = ['verify-ca', 'verify-full'].includes(config.database.sslMode) && Boolean(config.database.ca?.trim());
@@ -561,7 +558,7 @@ async function install(input) {
             settingsEncryptionKey,
             localEnabled: config.authentication.localEnabled,
             ssoEnabled: config.authentication.ssoEnabled,
-            ssoEnvironment: setupSsoEnvironment(config.authentication),
+            ssoEnvironment: setupSsoEnvironment(config.authentication, (value) => encryptEnvelope(value, settingsEncryptionKey)),
             trustProxy: Boolean(config.identity.reverseProxy),
             privateAttachmentDir,
             uploadMaxSizeMb: config.storage.uploadMaxSizeMb,
@@ -638,17 +635,9 @@ async function install(input) {
                     feature_external_api_enabled: 'false',
                     feature_webhooks_enabled: 'false',
                 };
-                if (config.smtp?.enabled) {
-                    Object.assign(settings, {
-                        smtp_host: config.smtp.host,
-                        smtp_port: String(config.smtp.port),
-                        smtp_user: config.smtp.username || '',
-                        smtp_password: encryptEnvelope(config.smtp.password || '', settingsEncryptionKey),
-                        smtp_from: config.smtp.from || '',
-                        smtp_secure: String(config.smtp.port === 465),
-                        smtp_require_tls: String(config.smtp.port === 465 ? false : config.smtp.port === 587 ? true : config.smtp.requireTls),
-                    });
-                }
+                // A database that already holds tickets keeps the statuses its people know.
+                if (!(await client.query('SELECT id FROM tickets LIMIT 1')).rowCount) settings.ticket_statuses = 'standard';
+                Object.assign(settings, setupMailSettings(config, (value) => encryptEnvelope(value, settingsEncryptionKey)));
                 for (const [key, value] of Object.entries(settings)) {
                     await client.query(
                         'INSERT INTO app_settings (id, key, value, updated_at) VALUES ($1,$2,$3,CURRENT_TIMESTAMP) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP',
@@ -701,7 +690,7 @@ async function handle(request, response) {
             && !requestUrl.pathname.startsWith('/setup/api/')
             && String(request.headers.accept || '').includes('text/html');
         if (isBrowserNavigation) {
-            html(response, renderInstalledPage(), status, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+            html(response, renderInstalledPage(request), status, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
             return;
         }
         json(response, status, { error: 'First-run setup is no longer available.' });
@@ -764,6 +753,10 @@ async function handle(request, response) {
     if (requestUrl.pathname === '/setup/api/database/test' && request.method === 'POST') {
         const body = await readBody(request);
         return json(response, 200, await testDatabase(resolveDatabase(body.database, body.deploymentMode)));
+    }
+    if (requestUrl.pathname === '/setup/api/graph/test' && request.method === 'POST') {
+        const body = await readBody(request);
+        return json(response, 200, await testSetupGraph(body.graph));
     }
     if (requestUrl.pathname === '/setup/api/smtp/test' && request.method === 'POST') {
         const body = await readBody(request);

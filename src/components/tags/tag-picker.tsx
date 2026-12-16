@@ -42,7 +42,7 @@ export function TagPicker({ options, selected, onChange, onOpenChange, label, em
     return (
         <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setSearch(''); onOpenChange?.(next); }}>
             <PopoverTrigger asChild>
-                <Button id={id} type="button" variant="outline" size="sm" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} className={cn('h-9 justify-between gap-2 font-normal', className)}>
+                <Button id={id} type="button" variant="outline" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} className={cn('justify-between gap-2 font-normal', className)}>
                     <span className="flex items-center gap-2"><TagIcon className="h-3.5 w-3.5 text-muted-foreground" />{label}</span>
                     {/* No count badge: the selected tags are always shown as chips next to this button. */}
                     <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
@@ -52,7 +52,7 @@ export function TagPicker({ options, selected, onChange, onOpenChange, label, em
                 <div className="relative border-b p-2">
                     <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                     {/* Focus search for mouse and keyboard users; on touch screens it would raise the keyboard over the list. */}
-                    <Input autoFocus={typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search tags…')} aria-label={t('Search tags…')} className="h-8 pl-8" />
+                    <Input type="search" autoFocus={typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search tags…')} aria-label={t('Search tags…')} className="h-8 pl-8" />
                 </div>
                 <div role="listbox" aria-multiselectable="true" aria-label={label} className="max-h-64 overflow-y-auto p-1">
                     {visible.length === 0 ? <p className="px-3 py-6 text-center text-xs text-muted-foreground">{search ? t('No matching tags') : emptyText ?? t('No tags available here')}</p> : visible.map((option) => {
@@ -72,7 +72,7 @@ export function TagPicker({ options, selected, onChange, onOpenChange, label, em
                                 <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: tagColor(option.color) }} />
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate">{option.name}</span>
-                                    {option.hint ? <span className="block truncate text-[11px] font-normal text-muted-foreground">{option.hint}</span> : null}
+                                    {option.hint ? <span className="block truncate text-xs font-normal text-muted-foreground">{option.hint}</span> : null}
                                 </span>
                             </button>
                         );

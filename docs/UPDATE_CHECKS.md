@@ -1,7 +1,8 @@
 # Update awareness and assisted recovery
 
-Administrators and Super Admins see updates in the existing sidebar version
-footer and About dialog. Users and agents cannot access update-management UI
+Administrators and Super Admins can check for updates in the About dialog.
+They also see update notices in the sidebar when project credits are visible.
+Users and agents cannot access update-management UI
 or update endpoints. About also contains a small administrator-only CompDesk
 services section; CompDesk remains free and open source to self-host.
 

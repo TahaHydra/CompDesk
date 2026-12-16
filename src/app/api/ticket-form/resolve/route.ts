@@ -2,10 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Role } from '@prisma/client';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
-import { canAccessQueue, isAdminRole } from '@/lib/permissions';
+import { canRequestAt, isAdminRole } from '@/lib/permissions';
 import { resolveTicketFormTemplate, TemplateResolutionError } from '@/lib/ticket-form/service';
 import logger from '@/lib/logger';
-import { prisma } from '@/lib/prisma';
 
 const querySchema = z.object({
     queueId: z.guid(),
@@ -29,16 +28,10 @@ export async function GET(req: NextRequest) {
         if (parsed.data.previewRole && !isAdminRole(session.user.role)) {
             return NextResponse.json({ error: 'Only administrators can preview another role' }, { status: 403 });
         }
-        if (session.user.role === 'USER') {
-            const publicDepartment = await prisma.queue.findFirst({
-                where: { id: parsed.data.queueId, isActive: true, isPublic: true },
-                select: { id: true },
-            });
-            if (!publicDepartment) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        } else if (session.user.role !== 'SUPER_ADMIN'
-            && !(await canAccessQueue(session.user.id, session.user.role, parsed.data.queueId))) {
+        if (!(await canRequestAt(session.user.id, session.user.role, { queueId: parsed.data.queueId, categoryId: parsed.data.categoryId ?? null }))) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        }        const role = parsed.data.previewRole ?? session.user.role;
+        }
+        const role = parsed.data.previewRole ?? session.user.role;
         const resolved = await resolveTicketFormTemplate(parsed.data.queueId, parsed.data.categoryId, role);
         return NextResponse.json({
             template: resolved.template,

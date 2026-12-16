@@ -7,7 +7,7 @@ export async function loadSettings(): Promise<SettingsMap> {
     return payload;
 }
 
-export async function updateSettings(data: Record<string, string>): Promise<{ success: boolean; restartRequired?: boolean; warning?: string }> {
+export async function updateSettings(data: Record<string, unknown>): Promise<{ success: boolean; restartRequired?: boolean; warning?: string }> {
     const response = await fetch('/api/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },

@@ -13,7 +13,7 @@ interface AssigneeSummaryProps {
 /** First two assignees as person names, then "+N"; the full list stays available as a tooltip. */
 export function AssigneeSummary({ assignees = [], ticketId, className = '' }: AssigneeSummaryProps) {
     const { t } = useLanguage();
-    if (assignees.length === 0) return <span className={`text-xs font-medium text-amber-700 dark:text-amber-300 ${className}`}>{t('Unassigned')}</span>;
+    if (assignees.length === 0) return <span className={`text-muted-foreground ${className}`}>{t('Unassigned')}</span>;
     const shown = assignees.slice(0, 2);
     const remainder = assignees.length - shown.length;
     return (

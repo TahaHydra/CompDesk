@@ -4,12 +4,12 @@ Authorization is enforced server-side by route guards and centralized department
 
 | Capability | USER | AGENT | department ADMIN | SUPER_ADMIN |
 |---|---|---|---|---|
-| View tickets | Own requested tickets | Tickets in assigned departments | Tickets in administered or agent-assigned departments | All tickets |
+| View tickets | Own requested tickets | Tickets in assigned departments and categories | Tickets in administered departments, and in departments and categories assigned as an agent | All tickets |
 | Statistics overview | Own requested tickets | Assigned departments | Administered or agent-assigned departments | All departments |
 | Compare department workload | No | Assigned departments | Administered or agent-assigned departments | All departments |
 | My performance | No | Own work in assigned departments | Own work in administered or agent-assigned departments | Own work across all departments |
 | Compare agents | No | No | Agents in administered departments only | All staff across all departments |
-| Create a ticket | Active public departments | Assigned departments | Administered or agent-assigned departments | Any active department |
+| Create a ticket | Active public departments, and private ones they were given access to | Assigned departments and categories | Administered departments, and departments and categories assigned as an agent | Any active department |
 | Public comments | Own visible tickets | Visible department tickets | Visible department tickets | All tickets |
 | Internal notes | No | Visible department tickets | Visible department tickets | All tickets |
 | Edit own reply or note | Own public replies, within 24 hours | Within 24 hours | Within 24 hours; any time in administered departments | Any time |
@@ -19,14 +19,65 @@ Authorization is enforced server-side by route guards and centralized department
 | Remove an attachment | Only files they uploaded on their own ticket | Visible department tickets | Visible department tickets | All tickets |
 | Assign/claim | No | Eligible tickets in assigned departments | Eligible tickets in visible departments | All eligible tickets |
 | Edit department configuration | No | No | Default form for administered departments | All department settings |
+| Assign ticket forms to categories, one or several at once | No | No | Categories in administered departments | All categories |
+| Create, rename, copy, archive, restore or delete categories | No | No | No | Yes |
 | Withdraw own unassigned ticket | Yes | Yes, when requester | Yes, when requester | Yes |
 | Permanently remove ticket | No | No | No | Yes, with confirmation and audit |
 | Add or remove tags on a ticket | At creation only, if the form shows Tags | Visible department tickets | Visible department tickets | All tickets |
 | Manage tags | No | No | Tags limited to administered departments | All tags |
-| Manage users, settings, API clients, webhooks | No | No | No | Yes |
+| Manage organizations, users, settings, API clients, webhooks | No | No | No | Yes |
 | View audit logs | No | No | No | Yes |
 
 Deleting a reply or note replaces it with a "Deleted" placeholder for everyone; staff also see who deleted it and when. The original text stays in the database for audit and only Super Admins can read it. Removing an attachment deletes the stored file from CompDesk; only its name, size, hash and who removed it are kept. Copies made earlier by your backups are not affected. Attachments recorded without an uploader (older rows) cannot be removed by requesters.
+
+## Departments, categories and organizations
+
+In the table above, "assigned" and "administered" departments come from these grants. They can be given to a person or to a group the person belongs to, and they add up.
+
+| Grant | Opens | Who can use it |
+|---|---|---|
+| Agent of a department | Every ticket of the department, with its future categories and its tickets without a category | Agents, department admins |
+| Agent of a category | Only tickets filed in that category. Not the department's other categories, and not its tickets without a category | Agents, department admins |
+| Administrator of a department | Every ticket of the department, plus its administration | Department admins |
+| Administrator of an organization | The same as administering each of its departments, including those added later | Department admins |
+
+- **The wider grant wins.** Adding a category to someone who already has the whole department changes nothing.
+- **Assignments and subscriptions are not grants.** When the last grant is removed, the person loses the ticket, its attachments, its notifications and its emails, even if they are still assigned to it or watching it.
+- **Archived categories** accept no new tickets. Their old tickets stay open to the people who have access to them.
+- **Requests made by staff** follow the same rules: an agent does not see their own request in a department they have no access to.
+- **Moving a ticket** to another department or category requires access to both. Assignees who cannot open it there must be removed first.
+- **Agents of different categories** of one department do not appear in each other's staff list or person cards.
+- **Changing someone's role** removes the direct grants the new role cannot use. They do not come back if the role changes again. A Super Admin's departments and categories only decide which new tickets they are told about; if the role is lowered to Agent or Admin, they become the tickets the person can open, as in earlier versions.
+
+Organizations are optional and group departments for administration only. They are not separate tenants: accounts, sign-in, branding, email and Super Admins are shared by the whole installation. Administering an organization gives no access to users, settings or the organization itself.
+
+## Where requesters can open tickets
+
+A requester can open tickets in every active **public** department, plus the private departments they were given access to. A Super Admin grants that access in **Admin → Users → Request access**, through a group linked to the department with the requester role, or through a team. The same rule decides which departments, categories, tags, ticket forms and article suggestions the person can read, in the interface and in the API.
+
+Request access grants nothing else: it never shows other people's tickets, never adds someone to the assignee list and never counts as working in the department. It applies to requesters only. An agent or administrator with a leftover requester membership gains nothing from it; staff use their department assignments.
+
+## Teams
+
+Teams are optional and off by default. They let requesters read, and if allowed answer, tickets their colleagues share. A team is not a grant for staff and never turns a requester into an agent.
+
+| Right in the team | Opens |
+|---|---|
+| Own tickets only | Nothing more than without a team |
+| Sees them | Reading a shared ticket, its public conversation and its public files; following it |
+| Sees and replies | The same, plus public replies under the person's own name, files for them, and correcting or deleting one's own reply |
+
+A colleague's ticket is open only while every one of these is true. They are checked on each request, in lists, on the ticket, for files, notifications and emails:
+
+1. Teams are turned on.
+2. The viewer is an active requester whose right in the team allows it.
+3. The ticket's requester is a member of the same team.
+4. The team covers the ticket's department.
+5. The ticket is shared with that team.
+
+Nothing else changes: status, priority, department, assignment, escalation, withdrawal, reminders, presence, internal notes and internal files keep the rules above. Only the requester changes the sharing of a ticket; support and Super Admins cannot. Personal statistics count personal tickets only. Contact details of colleagues follow the privacy policy below, and a search in the team list cannot match an email address.
+
+Only Super Admins manage teams. A member who could add people would open those people's tickets to the team.
 
 ## People details and privacy
 

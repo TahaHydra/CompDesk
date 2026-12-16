@@ -10,6 +10,7 @@ import { classifyNetworkError } from '@/lib/network-error';
 import { decryptSettingSecret, getEnvironmentSmtpPassword } from '@/lib/settings-secret';
 import { isValidSmtpFrom, validateSmtpSecurityCombination } from '@/lib/settings-validation';
 import { readPemSource } from '@/lib/tls-material';
+import { MicrosoftCredentialError } from '../../scripts/microsoft-credential.mjs';
 
 interface EmailOptions {
     to: string | string[];
@@ -47,12 +48,6 @@ function smtpTlsMaterial(config: Record<string, string>, env: NodeJS.ProcessEnv)
         : { cert: readPemSource(undefined, env.SMTP_CLIENT_CERT_FILE), key: readPemSource(undefined, env.SMTP_CLIENT_KEY_FILE) };
     const tls = { ...(ca ? { ca } : {}), ...(pair.cert && pair.key ? pair : {}) };
     return Object.keys(tls).length ? tls : undefined;
-}
-
-function escapeHtml(value: string): string {
-    return value.replace(/[&<>'"]/g, (character) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;',
-    })[character] ?? character);
 }
 
 function booleanSetting(value: string | undefined, fallback: boolean): boolean {
@@ -162,11 +157,12 @@ export async function getEmailDeliveryStatus(options: { smtpFrom?: string } = {}
             graphMailConfig(mailSettings);
             return { provider, ready: true };
         } catch (error) {
+            if (error instanceof MicrosoftCredentialError) return { provider, ready: false, issue: error.message };
             if (!(error instanceof ZodError)) return { provider, ready: false, issue: 'The saved Microsoft 365 client secret cannot be read. Check APP_SETTINGS_ENCRYPTION_KEY, then save the mail settings again.' };
             const senderInvalid = error.issues.some((issue) => issue.path[0] === 'sender');
             return { provider, ready: false, issue: senderInvalid
                 ? 'Configure a valid Microsoft 365 sender mailbox before enabling email notifications.'
-                : 'Complete the Microsoft 365 mail settings (tenant ID, application client ID and client secret) before enabling email notifications.' };
+                : 'Complete the Microsoft 365 mail settings (tenant ID, application client ID, and client secret or certificate) before enabling email notifications.' };
         }
     }
     let smtp: SmtpConfig;
@@ -222,29 +218,6 @@ export async function prepareEmailSender(): Promise<PreparedEmailSender> {
     } catch {
         return { provider, send: null };
     }
-}
-
-function absoluteAssetUrl(pathname: string): string {
-    if (!pathname) return '';
-    const baseUrl = (process.env.AUTH_URL || process.env.NEXTAUTH_URL || '').replace(/\/$/, '');
-    return baseUrl ? `${baseUrl}${pathname}` : '';
-}
-
-function brandedEmail(branding: BrandingConfig, heading: string, content: string): string {
-    const logoUrl = absoluteAssetUrl(branding.mainLogoUrl || branding.lightLogoUrl);
-    const identity = logoUrl
-        ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(branding.applicationName)}" style="display:block;max-height:48px;max-width:220px;object-fit:contain;" />`
-        : `<h1 style="color:white;margin:0;font-size:20px;">${escapeHtml(branding.applicationName)}</h1>`;
-    const footer = branding.footerText || (branding.supportEmail ? `Support: ${branding.supportEmail}` : '');
-    return `
-      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;">
-        <div style="background:linear-gradient(135deg,${branding.primaryColor},${branding.accentColor});padding:24px;border-radius:12px 12px 0 0;">${identity}</div>
-        <div style="padding:24px;background:#f8fafc;border-radius:0 0 12px 12px;">
-          <h2 style="color:#1e293b;margin-top:0;">${escapeHtml(heading)}</h2>
-          ${content}
-          ${footer ? `<p style="color:#64748b;font-size:12px;margin-top:20px;">${escapeHtml(footer)}</p>` : ''}
-        </div>
-      </div>`;
 }
 
 export async function sendEmail(options: EmailOptions): Promise<boolean> {
@@ -316,65 +289,4 @@ export async function sendEmail(options: EmailOptions): Promise<boolean> {
         });
         return false;
     }
-}
-
-export function ticketCreatedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string): EmailContent {
-    return {
-        subject: `[${ticketKey}] Ticket Created: ${ticketTitle}`,
-        html: brandedEmail(branding, 'Ticket Created', `
-          <p style="color:#475569;">Your ticket <strong>${escapeHtml(ticketKey)}</strong> has been created successfully.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;"><p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p></div>
-          <p style="color:#64748b;font-size:12px;margin-top:16px;">You will be notified of updates to this ticket.</p>`),
-    };
-}
-
-export function ticketAssignedEmail(branding: BrandingConfig, ticketKey: string, ticketTitle: string): EmailContent {
-    return {
-        subject: `[${ticketKey}] Ticket Assigned to You: ${ticketTitle}`,
-        html: brandedEmail(branding, 'Ticket Assigned', `
-          <p style="color:#475569;">Ticket <strong>${escapeHtml(ticketKey)}</strong> has been assigned to you.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;"><p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p></div>`),
-    };
-}
-
-export function ticketUpdatedEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, updateType: string, details: string
-): EmailContent {
-    return {
-        subject: `[${ticketKey}] ${updateType}: ${ticketTitle}`,
-        html: brandedEmail(branding, updateType, `
-          <p style="color:#475569;">Ticket <strong>${escapeHtml(ticketKey)}</strong> has been updated.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-            <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
-            <p style="margin:8px 0 0;color:#475569;">${escapeHtml(details)}</p>
-          </div>`),
-    };
-}
-
-export function newCommentEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, excerpt: string
-): EmailContent {
-    return {
-        subject: `[${ticketKey}] New Comment: ${ticketTitle}`,
-        html: brandedEmail(branding, 'New Comment', `
-          <p style="color:#475569;">A new public comment was added to ticket <strong>${escapeHtml(ticketKey)}</strong>.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-            <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
-            <p style="margin:8px 0 0;color:#475569;">${escapeHtml(excerpt)}</p>
-          </div>`),
-    };
-}
-export function newTicketForDepartmentEmail(
-    branding: BrandingConfig, ticketKey: string, ticketTitle: string, departmentName: string
-): EmailContent {
-    return {
-        subject: `[${ticketKey}] New Ticket in ${departmentName}: ${ticketTitle}`,
-        html: brandedEmail(branding, `New Ticket in ${departmentName}`, `
-          <p style="color:#475569;">A new ticket <strong>${escapeHtml(ticketKey)}</strong> needs attention.</p>
-          <div style="background:white;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-            <p style="margin:0;color:#1e293b;"><strong>Title:</strong> ${escapeHtml(ticketTitle)}</p>
-            <p style="margin:8px 0 0;color:#475569;"><strong>Department:</strong> ${escapeHtml(departmentName)}</p>
-          </div>
-          <p style="color:#64748b;font-size:12px;margin-top:16px;">Sign in to ${escapeHtml(branding.applicationName)} to claim this ticket.</p>`),
-    };
 }

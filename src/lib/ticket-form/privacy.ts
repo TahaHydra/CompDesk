@@ -18,6 +18,8 @@ export function projectTicketBuiltIns<T extends HistoricalTicket>(ticket: T, rol
             projected[alias] = alias === 'title' ? 'Support request' : alias === 'tags' || alias === 'attachments' ? [] : null;
         }
     }
+    // The formatted description follows the description's visibility.
+    if (Object.prototype.hasOwnProperty.call(ticket, 'descriptionRich') && !ticketBuiltInAllowed(ticket, BuiltInTicketField.DESCRIPTION, role)) projected.descriptionRich = null;
     return projected as T;
 }
 

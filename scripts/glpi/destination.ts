@@ -1,5 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { attachmentLimits } from '@/lib/attachment-security';
+import { getFeatureFlag } from '@/lib/feature-flags';
+import { lockOrganizations, ORGANIZATIONS_DISABLED } from '@/lib/organizations';
+import { IMPORTED_FORM_DESCRIPTION } from '@/lib/ticket-form/built-in-text';
 import { buildTicketFormSchemaSnapshot, serializeTemplate } from '@/lib/ticket-form/service';
 import { verifyDatabaseSchema } from '../database-schema.mjs';
 import { inspectGlpiFile, storedGlpiFileState, type AttachmentOutcome } from './files';
@@ -7,7 +11,7 @@ import {
     deletedIds, deletedUsers, ledgerTables, noDeletions, referenceIds, referenceKinds, referencesToWrite, reportNames, skippedReferences, ticketToWrite,
     type DeletedReferences, type LedgerKind,
 } from './ledger';
-import type { Migration, MigrationTicket, TicketPages } from './mapping';
+import { ticketKeyPrefix, type Migration, type MigrationTicket, type TicketPages } from './mapping';
 
 const batchSize = 250;
 const sourceSetting = (source: string) => `migration_glpi_source_${source}`;
@@ -74,27 +78,36 @@ export function deletedCounts(deleted: DeletedReferences, tickets: number) {
     return { ...Object.fromEntries(referenceKinds.map(kind => [reportNames[kind], deleted[kind].size])), tickets } as Record<string, number>;
 }
 
-export async function inspectDestination(db: PrismaClient, source: string) {
+export async function inspectDestination(db: PrismaClient, source: string, plainKeys = false) {
     await verifyDatabaseSchema(sql => db.$queryRawUnsafe(sql));
-    const [templateRecord, users, installation, existing, storage, binding] = await Promise.all([
+    const [templateRecord, users, installation, existing, storage, binding, departments, organizations, categories] = await Promise.all([
         db.ticketFormTemplate.findFirst({
             where: { isSystemDefault: true, isActive: true, archivedAt: null },
             include: { fields: true },
             orderBy: { id: 'asc' },
         }),
-        db.user.findMany({ select: { id: true, normalizedEmail: true } }),
+        db.user.findMany({ select: { id: true, normalizedEmail: true, entraObjectId: true } }),
         db.installationRecord.findUnique({ where: { id: 'primary' }, select: { applicationUrl: true } }),
-        db.$queryRaw<{ found: boolean }[]>`SELECT EXISTS (SELECT FROM tickets WHERE key ~ ${'^GLPI-' + source.toUpperCase() + '-[0-9]+$'}) AS found`,
+        db.$queryRaw<{ found: boolean }[]>`SELECT EXISTS (SELECT FROM tickets WHERE key ~ ${'^' + ticketKeyPrefix(source, plainKeys) + '[0-9]+$'}) AS found`,
         db.attachment.aggregate({ where: { blobRemovedAt: null }, _sum: { size: true } }),
         db.appSetting.findUnique({ where: { key: sourceSetting(source) }, select: { value: true } }),
+        db.queue.findMany({ select: { id: true, name: true } }),
+        db.organization.findMany({ select: { id: true, name: true } }),
+        db.category.findMany({ select: { id: true, name: true, queueId: true } }),
     ]);
     if (!templateRecord) throw new Error('CompDesk has no active system form template. Finish setup and apply its database migrations before importing.');
     const template = serializeTemplate(templateRecord);
     const snapshot = buildTicketFormSchemaSnapshot({ template, allFields: template.fields });
     const target = await db.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
+    // New records must avoid these names. A category name only has to be free within its department.
+    const categoryNames = new Map<string, Map<string, string>>();
+    for (const { id, name, queueId } of categories) categoryNames.set(queueId, (categoryNames.get(queueId) ?? new Map()).set(id, name));
     return {
-        template, snapshot, binding, source, target: installation?.applicationUrl ?? target[0].name,
+        names: { departments: new Map(departments.map(({ id, name }) => [id, name])),
+            organizations: new Map(organizations.map(({ id, name }) => [id, name])), categories: categoryNames },
+        template, snapshot, binding, source, plainKeys, target: installation?.applicationUrl ?? target[0].name,
         emails: new Map(users.map(user => [user.normalizedEmail, user.id])),
+        objectIds: new Map(users.flatMap(user => user.entraObjectId ? [[user.entraObjectId.toLowerCase(), user.id]] : [])),
         hasSourceKeys: existing[0].found,
         storageBytes: storage._sum.size ?? 0,
         userIds: new Set(users.map(user => user.id)),
@@ -129,10 +142,11 @@ export async function previewMigration(db: PrismaClient, pages: TicketPages, tar
     const deleted = { tickets: 0, orphanedTickets: 0, historyEntries: 0, attachments: 0, attachmentBytes: 0, issues: [] as AttachmentIssue[] };
     for await (const tickets of pages()) {
         const records = await db.ticket.findMany({
-            where: { key: { in: tickets.map(ticket => ticket.data.key) } },
+            where: { OR: [{ key: { in: tickets.map(ticket => ticket.data.key) } }, { id: { in: tickets.map(ticket => ticket.data.id) } }] },
             select: { id: true, key: true, attachments: { select: attachmentFields } },
         });
         const byKey = new Map(records.map(record => [record.key, record]));
+        const importedKeys = new Map(records.map(record => [record.id, record.key]));
         const recorded = await recordedIds(db, target.source, 'ticket', tickets.map(ticket => ticket.data.id));
         const queues = [...new Set(tickets.map(ticket => ticket.data.queueId))].filter(id => !removedDepartments.has(id));
         const gone = await deletedAmong(db, target.source, 'department', queues);
@@ -142,6 +156,12 @@ export async function previewMigration(db: PrismaClient, pages: TicketPages, tar
             const existing = byKey.get(ticket.data.key);
             if (existing && existing.id !== ticket.data.id) {
                 throw new Error(`The ticket key ${ticket.data.key} already belongs to a different CompDesk ticket. Use a different source label for this GLPI database.`);
+            }
+            // A ticket keeps its ID in both key formats. Under another key it would look new and be created twice.
+            const importedKey = importedKeys.get(ticket.data.id);
+            if (importedKey && importedKey !== ticket.data.key) {
+                throw new Error(`This label already imported ${importedKey}, so its keys cannot become ${ticket.data.key}. `
+                    + `A label keeps the key format of its first import. Run again ${target.plainKeys ? 'without' : 'with'} --plain-ticket-keys.`);
             }
             const deferred = !existing && (recorded.has(ticket.data.id) || Boolean(removedDepartments.get(ticket.data.queueId)));
             if (existing) {
@@ -204,7 +224,90 @@ export async function previewMigration(db: PrismaClient, pages: TicketPages, tar
     return { issues, hashes, existingTickets, attachmentBytes, attachmentsReady, totalTickets, historyEntries, existingHistoryEntries, deleted };
 }
 
-async function importReferences(db: PrismaClient, plan: Migration, source: string, fingerprint: string, restore: boolean) {
+export async function requireOrganizations(db: Client) {
+    if (!await getFeatureFlag('feature_organizations_enabled', db)) throw new Error(ORGANIZATIONS_DISABLED);
+}
+
+// Only create links when both sides are new. Linking an existing department or organization
+// could give administrators ticket history without CompDesk's department transfer review.
+export async function reviewOrganizations(db: Client, plan: Migration, source: string) {
+    const recorded = await recordedIds(db, source, 'department', plan.entityLinks.map(link => link.departmentId));
+    const departments = new Map<string, string | null>();
+    const organizations = new Map<string, string>();
+    const names = new Set<string>();
+    await batches(plan.entityLinks, async links => {
+        const queues = await db.queue.findMany({
+            where: { id: { in: links.map(link => link.departmentId) } }, select: { id: true, organizationId: true },
+        });
+        for (const queue of queues) departments.set(queue.id, queue.organizationId);
+        const existing = await db.organization.findMany({
+            where: { OR: [
+                { id: { in: links.flatMap(link => link.organizationId ? [link.organizationId] : []) } },
+                { name: { in: links.flatMap(link => link.organizationName ? [link.organizationName] : []) } },
+            ] }, select: { id: true, name: true },
+        });
+        for (const row of existing) {
+            organizations.set(row.id, row.name);
+            names.add(row.name);
+        }
+    });
+    // A branch may have hundreds of children. Only its top-level entity can create an organization.
+    const create = plan.entityLinks.flatMap(link => {
+        const { entityId, topLevelEntityId, organizationId: id, organizationName: name, departmentId } = link;
+        if (entityId !== topLevelEntityId || !id || !name || organizations.has(id) || names.has(name)
+            || departments.has(departmentId) || recorded.has(departmentId)) return [];
+        return [{ id, name }];
+    });
+    const newIds = new Set(create.map(item => item.id));
+    const links = plan.entityLinks.map(link => {
+        const current = departments.get(link.departmentId);
+        const id = link.organizationId;
+        const row = { ...link, currentOrganizationId: current ?? null };
+        if (!id) return { ...row, status: link.issue };
+        if (current === id) return { ...row, organizationName: organizations.get(id) ?? link.organizationName, status: 'linked' };
+        if (current !== undefined) return { ...row, status: 'existing-department' };
+        if (recorded.has(link.departmentId)) return { ...row, status: 'deleted-department' };
+        if (!newIds.has(id)) return { ...row, status: 'review-branch' };
+        return { ...row, status: 'create' };
+    });
+    return { create, links };
+}
+
+// The import form is created once and then belongs to CompDesk. Later runs read it back, so an
+// administrator's changes decide which imported fields a newly imported ticket shows.
+export async function reviewTicketForm(db: Client, plan: Migration) {
+    const record = plan.ticketForm && await db.ticketFormTemplate.findUnique({
+        where: { id: plan.ticketForm.id }, include: { fields: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] } },
+    });
+    if (!record) return undefined;
+    const template = serializeTemplate(record);
+    return { template, snapshot: buildTicketFormSchemaSnapshot({ template, allFields: template.fields }) };
+}
+
+// The same copy as cloning the system form in the administration, followed by the GLPI fields.
+async function createTicketForm(tx: Client, form: NonNullable<Migration['ticketForm']>, systemId: string) {
+    const system = await tx.ticketFormTemplateField.findMany({ where: { templateId: systemId } });
+    const last = Math.max(0, ...system.map(field => field.sortOrder));
+    await tx.ticketFormTemplate.create({ data: {
+        id: form.id, name: form.name, description: IMPORTED_FORM_DESCRIPTION,
+    } });
+    await tx.ticketFormTemplateField.createMany({ data: [
+        ...system.map(field => ({
+            ...field, id: undefined, templateId: form.id, createdAt: undefined, updatedAt: undefined,
+            defaultValue: field.defaultValue ?? undefined, options: field.options ?? undefined,
+            validationRules: field.validationRules ?? undefined, conditionalRules: field.conditionalRules ?? undefined,
+        })),
+        ...form.fields.map(field => ({ ...field, templateId: form.id, sortOrder: last + field.sortOrder })),
+    ] });
+}
+
+type ImportSource = {
+    label: string; fingerprint: string; organizationReview?: Awaited<ReturnType<typeof reviewOrganizations>>;
+    ticketForm?: Awaited<ReturnType<typeof reviewTicketForm>>;
+};
+
+async function importReferences(db: PrismaClient, plan: Migration, input: ImportSource, target: Destination, restore: boolean) {
+    const { label: source, fingerprint, organizationReview } = input;
     // These records are insert-only. A later run leaves edits made by CompDesk admins intact.
     return db.$transaction(async tx => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1537706910)`;
@@ -215,11 +318,35 @@ async function importReferences(db: PrismaClient, plan: Migration, source: strin
         const deleted = await deletedReferences(tx, plan, source);
         const skip = skippedReferences(deleted, restore);
         const write = referencesToWrite(plan, skip);
+        let form = await reviewTicketForm(tx, plan);
+        if (!isDeepStrictEqual(form, input.ticketForm)) throw new Error('The imported ticket form changed after preview. Run the preview again.');
+        if (plan.ticketForm && !form && !skip['ticket-form'].has(plan.ticketForm.id)) {
+            await createTicketForm(tx, plan.ticketForm, target.template.id);
+            form = await reviewTicketForm(tx, plan);
+        }
+        // Only departments created by this run get the form. An archived form is never offered for new tickets.
+        const defaultTemplateId = form?.template.isActive && !form.template.archivedAt ? form.template.id : undefined;
+        if (defaultTemplateId) write.queues = write.queues.map(queue => ({ ...queue, defaultTemplateId }));
+        if (organizationReview) {
+            await lockOrganizations(tx);
+            await requireOrganizations(tx);
+            const reviewed = await reviewOrganizations(tx, plan, source);
+            if (!isDeepStrictEqual(reviewed, organizationReview)) {
+                throw new Error('Organization or department assignments changed after preview. Run the preview again.');
+            }
+            const parents = new Map(reviewed.links.filter(link => link.status === 'create').map(link => [link.departmentId, link.organizationId!]));
+            await batches(reviewed.create, data => tx.organization.createMany({ data }));
+            const linked = write.queues.filter(queue => parents.has(queue.id!));
+            await batches(linked, queues => tx.queue.createMany({
+                data: queues.map(queue => ({ ...queue, organizationId: parents.get(queue.id!) })),
+            }));
+            write.queues = write.queues.filter(queue => !parents.has(queue.id!));
+        }
         await batches(write.users, async users => {
             await tx.user.createMany({ data: users, skipDuplicates: true });
             const ids = users.map(user => user.id!);
             if (await tx.user.count({ where: { id: { in: ids } } }) !== ids.length) {
-                throw new Error('A CompDesk email changed after preview. Run the preview again to resolve the conflict.');
+                throw new Error('A CompDesk email or Microsoft object ID changed after preview. Run the preview again to resolve the conflict.');
             }
         });
         await batches(write.groups, data => tx.group.createMany({ data, skipDuplicates: true }));
@@ -227,21 +354,28 @@ async function importReferences(db: PrismaClient, plan: Migration, source: strin
         if (!marker) await batches(write.groupMembers, data => tx.groupMember.createMany({ data, skipDuplicates: true }));
         await batches(write.queues, data => tx.queue.createMany({ data, skipDuplicates: true }));
         await batches(write.categories, data => tx.category.createMany({ data, skipDuplicates: true }));
+        // skipDuplicates also skips a record whose name was taken after the preview. Its tickets would then have no parent.
+        if ((await presentIds(tx, 'department', write.queues.map(queue => queue.id!))).size !== write.queues.length
+            || (await presentIds(tx, 'category', write.categories.map(category => category.id!))).size !== write.categories.length) {
+            throw new Error('A CompDesk department or category name changed after preview. Run the preview again.');
+        }
         await batches(write.collections, data => tx.helpCollection.createMany({ data, skipDuplicates: true }));
         await batches(write.articles, data => tx.helpArticle.createMany({ data, skipDuplicates: true }));
         const ids = referenceIds(plan);
         for (const kind of referenceKinds) await recordExisting(tx, source, kind, ids[kind]);
-        return { deleted, skip, orphaned: write.orphaned };
+        return { deleted, skip, orphaned: write.orphaned, form };
     }, { timeout: 180_000 });
 }
 
 async function createTicket(tx: Prisma.TransactionClient, ticket: MigrationTicket, target: Destination) {
-    const { title, description, priority, severity } = ticket.data;
+    const { title, description, priority } = ticket.data;
+    // Severity is optional. GLPI's impact only fills it where the form shows it.
+    const severity = target.snapshot.fields.some(field => field.builtIn === 'SEVERITY' && field.isActive) ? ticket.data.severity : null;
     const builtIns: Record<string, string | null> = { TITLE: title, DESCRIPTION: description, PRIORITY: priority, SEVERITY: severity };
-    const submittedFormValues: Prisma.InputJsonObject = Object.fromEntries(target.snapshot.fields.flatMap(field =>
-        field.builtIn && builtIns[field.builtIn] != null ? [[field.fieldKey, builtIns[field.builtIn]]] : []));
+    const submittedFormValues: Prisma.InputJsonObject = { ...Object.fromEntries(target.snapshot.fields.flatMap(field =>
+        field.builtIn && builtIns[field.builtIn] != null ? [[field.fieldKey, builtIns[field.builtIn]]] : [])), ...ticket.fieldValues };
     await tx.ticket.create({ data: {
-        ...ticket.data, resolvedTemplateId: target.template.id, resolvedTemplateVersion: target.template.version,
+        ...ticket.data, severity, resolvedTemplateId: target.template.id, resolvedTemplateVersion: target.template.version,
         formSchemaSnapshot: target.snapshot as unknown as Prisma.InputJsonValue, submittedFormValues,
     } });
     await tx.glpiImportRecord.createMany({ data: [{ source: target.source, kind: 'ticket', targetId: ticket.data.id }], skipDuplicates: true });
@@ -261,10 +395,12 @@ export type ImportResult = ReturnType<typeof startImport>;
 
 // Updates `result` as it goes, so a failed run can still report what was written.
 export async function applyMigration(db: PrismaClient, plan: Migration, pages: TicketPages, target: Destination, sourceFiles: string | undefined,
-    preview: Awaited<ReturnType<typeof previewMigration>>, source: { label: string; fingerprint: string },
+    preview: Awaited<ReturnType<typeof previewMigration>>, source: ImportSource,
     result: ImportResult, progress: (message: string) => void) {
     const restore = result.restoreDeleted;
-    const references = await importReferences(db, plan, source.label, source.fingerprint, restore);
+    const references = await importReferences(db, plan, source, target, restore);
+    // Imported tickets record the form with the GLPI fields when CompDesk has it, and the system form otherwise.
+    const destination = { ...target, ...references.form };
     result.referencesImported = true;
     result.deletedInCompDesk = deletedCounts(references.deleted, preview.deleted.tickets);
     if (!restore) Object.assign(result.skippedDeleted, references.orphaned);
@@ -307,7 +443,7 @@ export async function applyMigration(db: PrismaClient, plan: Migration, pages: T
                 if (existing && existing.id !== ticket.data.id) throw new Error(`Ticket key collision on ${ticket.data.key}. Review the destination and rerun.`);
                 const restored = !existing && (await recordedIds(tx, source.label, 'ticket', [ticket.data.id])).size > 0;
                 if (restored && !restore) return { created: false, restored: false, skipped: true, copied: 0 };
-                if (!existing) await createTicket(tx, ticket, target);
+                if (!existing) await createTicket(tx, ticket, destination);
                 let copied = 0;
                 if (attach.length) {
                     // Coordinate with ordinary uploads so concurrent writes cannot overrun the quotas.

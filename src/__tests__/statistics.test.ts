@@ -1,9 +1,9 @@
 const mockAuth = jest.fn();
 const mockPrisma = {
     queue: { findMany: jest.fn() },
-    queueGroup: { findMany: jest.fn() },
-    queueMember: { findMany: jest.fn() },
+    category: { findMany: jest.fn() },
     ticket: { groupBy: jest.fn() },
+    appSetting: { findUnique: jest.fn() },
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
     $transaction: jest.fn((queries) => Promise.all(queries)),
@@ -16,6 +16,7 @@ jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn()
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/statistics/route';
+import { fakeDepartments } from './helpers/staff-scope';
 import { auditLog } from '@/lib/audit';
 import { strFromU8, unzipSync } from 'fflate';
 import { activityBuckets, durationLabel, statisticsStart, statisticsWindow, ticketListHref } from '@/lib/statistics';
@@ -23,6 +24,8 @@ import { activityBuckets, durationLabel, statisticsStart, statisticsWindow, tick
 function request(query = '') {
     return GET(new NextRequest('http://localhost/api/statistics?' + query));
 }
+
+const grants = (options: Parameters<typeof fakeDepartments>[0]) => mockPrisma.queue.findMany.mockImplementation(fakeDepartments(options));
 
 function signIn(role: string) {
     mockAuth.mockResolvedValue({ user: { id: 'alice', role } });
@@ -32,9 +35,9 @@ describe('statistics access', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         signIn('USER');
-        mockPrisma.queueMember.findMany.mockResolvedValue([]);
-        mockPrisma.queueGroup.findMany.mockResolvedValue([]);
-        mockPrisma.queue.findMany.mockResolvedValue([]);
+        mockPrisma.category.findMany.mockResolvedValue([]);
+        mockPrisma.appSetting.findUnique.mockResolvedValue({ value: 'true' });
+        grants({});
         mockPrisma.ticket.groupBy.mockResolvedValue([]);
         mockPrisma.$queryRaw.mockResolvedValue([]);
     });
@@ -45,6 +48,16 @@ describe('statistics access', () => {
         signIn('UNKNOWN');
         expect((await request()).status).toBe(403);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('refuses requesters until a Super Admin shows them statistics, and never asks for staff', async () => {
+        for (const setting of [null, { value: 'false' }]) {
+            mockPrisma.appSetting.findUnique.mockResolvedValue(setting);
+            expect((await request('days=7')).status).toBe(403);
+        }
+        expect(mockPrisma.ticket.groupBy).not.toHaveBeenCalled();
+        signIn('AGENT');
+        expect((await request('days=7')).status).toBe(200);
     });
 
     it.each(['AGENT', 'USER'])('blocks comparison exports for %s before querying the report', async (role) => {
@@ -59,8 +72,7 @@ describe('statistics access', () => {
 
     it('rechecks managed departments, keeps the selected cohort and exports all matching pages', async () => {
         signIn('ADMIN');
-        mockPrisma.queueMember.findMany.mockResolvedValue([{ queueId: 'it' }]);
-        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'it', name: 'Support' }]);
+        grants({ admin: ['it'], departments: [{ id: 'it', name: 'Support' }] });
         expect((await request('report=agents&format=xlsx&queueId=finance')).status).toBe(403);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
         const agents = Array.from({ length: 32 }, (_, i) => ({
@@ -113,21 +125,20 @@ describe('statistics access', () => {
 
     it('rechecks management access after a group change even if the viewer remains an agent there', async () => {
         signIn('ADMIN');
-        mockPrisma.queueMember.findMany.mockImplementation(({ where }) => where.role === 'agent' ? [{ queueId: 'ops' }] : []);
-        mockPrisma.queueGroup.findMany.mockResolvedValueOnce([{ queueId: 'ops' }]).mockResolvedValue([]);
-        mockPrisma.queue.findMany.mockResolvedValueOnce([{ id: 'ops', name: 'Facilities' }]);
+        const departments = [{ id: 'ops', name: 'Facilities' }];
+        grants({ agent: ['ops'], admin: ['ops'], departments });
         const query = 'report=agents&queueId=ops';
         expect((await request(query)).status).toBe(200);
+        grants({ agent: ['ops'], departments });
         const denied = await request(query);
         expect(denied.status).toBe(403);
         expect(await denied.json()).toEqual({ error: 'Forbidden' });
         expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
-        expect(mockPrisma.queueGroup.findMany).toHaveBeenCalledTimes(2);
     });
 
     it('does not disclose query details if the membership lookup fails', async () => {
         signIn('ADMIN');
-        mockPrisma.queueMember.findMany.mockRejectedValueOnce(new Error('sensitive database error'));
+        mockPrisma.category.findMany.mockRejectedValueOnce(new Error('sensitive database error'));
         const response = await request('report=agents');
         expect(response.status).toBe(500);
         expect(await response.json()).toEqual({ error: 'Unable to load statistics' });
@@ -137,8 +148,7 @@ describe('statistics access', () => {
 
     it('binds personal performance to the signed-in agent and refuses attempts to compare or impersonate', async () => {
         signIn('AGENT');
-        mockPrisma.queueMember.findMany.mockResolvedValue([{ queueId: 'tech' }]);
-        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }]);
+        grants({ agent: ['tech'], departments: [{ id: 'tech', name: 'IT' }] });
         expect((await request('report=agents')).status).toBe(403);
         expect((await request('report=personal&userId=bob')).status).toBe(400);
         expect((await request('report=personal&agentId=bob')).status).toBe(400);
@@ -152,14 +162,12 @@ describe('statistics access', () => {
 
     it('limits comparison to managed departments even if the manager is an agent elsewhere', async () => {
         signIn('ADMIN');
-        mockPrisma.queueGroup.findMany.mockImplementation(({ where }) => where.role === 'admin' ? [{ queueId: 'ops' }] : []);
-        mockPrisma.queueMember.findMany.mockImplementation(({ where }) => [{ queueId: where.role === 'agent' ? 'tech' : 'hr' }]);
-        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'ops', name: 'Ops' }, { id: 'hr', name: 'HR' }]);
+        grants({ admin: ['ops', 'hr'], agent: ['tech'], departments: [{ id: 'ops', name: 'Ops' }, { id: 'hr', name: 'HR' }] });
         expect((await request('report=agents&queueId=tech')).status).toBe(403);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
         const result = await (await request('report=agents')).json();
         expect(result).toMatchObject({ report: 'agents', agents: [] });
-        expect(mockPrisma.queue.findMany.mock.calls[0][0].where.id.in.sort()).toEqual(['hr', 'ops']);
+        expect(mockPrisma.queue.findMany.mock.lastCall![0].where.id.in.sort()).toEqual(['hr', 'ops']);
         const values = mockPrisma.$queryRaw.mock.calls[0][0].values;
         expect(values).toEqual(expect.arrayContaining(['ops', 'hr']));
         expect(values).not.toContain('tech');
@@ -172,7 +180,7 @@ describe('statistics access', () => {
         expect(await (await request('report=agents')).json()).toMatchObject({ departments: [], agents: [] });
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
         signIn('SUPER_ADMIN');
-        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }]);
+        grants({ departments: [{ id: 'tech', name: 'IT' }] });
         expect((await request('report=agents')).status).toBe(200);
         expect(mockPrisma.queue.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: {} }));
         expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
@@ -219,7 +227,7 @@ describe('statistics access', () => {
 
     it('refuses a department outside agent membership, even when other queues are available', async () => {
         signIn('AGENT');
-        mockPrisma.queueGroup.findMany.mockResolvedValue([{ queueId: 'tech' }]);
+        grants({ agent: ['tech'] });
         expect((await request('queueId=finance')).status).toBe(403);
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
         expect(mockPrisma.ticket.groupBy).not.toHaveBeenCalled();
@@ -235,12 +243,10 @@ describe('statistics access', () => {
 
     it('combines direct, group and administered departments and restricts a filtered overview', async () => {
         signIn('ADMIN');
-        mockPrisma.queueGroup.findMany.mockImplementation(({ where }) => where.role === 'admin' ? [{ queueId: 'ops' }] : []);
-        mockPrisma.queueMember.findMany.mockImplementation(({ where }) => where.role === 'agent' ? [{ queueId: 'tech' }] : []);
-        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }, { id: 'ops', name: 'Ops' }]);
+        grants({ admin: ['ops'], agent: ['tech'], departments: [{ id: 'tech', name: 'IT' }, { id: 'ops', name: 'Ops' }] });
         const data = await (await request('queueId=tech')).json();
         expect(data.view).toBe('all');
-        expect(mockPrisma.queue.findMany.mock.calls[0][0].where.id.in.sort()).toEqual(['ops', 'tech']);
+        expect(mockPrisma.queue.findMany.mock.lastCall![0].where.id.in.sort()).toEqual(['ops', 'tech']);
         expect(mockPrisma.ticket.groupBy.mock.calls[0][0].where.queueId.in).toEqual(['tech']);
         const sql = mockPrisma.$queryRaw.mock.calls[0][0];
         expect(sql.values).toContain('tech');
@@ -249,8 +255,7 @@ describe('statistics access', () => {
 
     it('keeps every department workload count within agent scope, including unassigned work', async () => {
         signIn('AGENT');
-        mockPrisma.queueGroup.findMany.mockResolvedValue([{ queueId: 'tech' }]);
-        mockPrisma.queue.findMany.mockResolvedValue([{ id: 'tech', name: 'IT' }]);
+        grants({ agent: ['tech'], departments: [{ id: 'tech', name: 'IT' }] });
         mockPrisma.ticket.groupBy
             .mockResolvedValueOnce([{ queueId: 'tech', status: 'OPEN', _count: { _all: 4 } }])
             .mockResolvedValueOnce([{ queueId: 'tech', _count: { _all: 1 } }])
@@ -271,7 +276,7 @@ describe('statistics access', () => {
         const data = await (await request()).json();
         expect(data).toMatchObject({ view: 'all', received: 3, resolved: 1, responseSeconds: 0 });
         expect(mockPrisma.ticket.groupBy.mock.calls[0][0].where.queueId).toBeUndefined();
-        expect(mockPrisma.queueMember.findMany).not.toHaveBeenCalled();
+        expect(mockPrisma.category.findMany).not.toHaveBeenCalled();
     });
 });
 

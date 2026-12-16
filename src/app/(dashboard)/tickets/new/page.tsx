@@ -1,25 +1,32 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Loader2, Route, Send, Sparkles } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { ArrowLeft, ClipboardList, Loader2, Plus, Route, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageHeader } from '@/components/layout/page-header';
+import { ChoiceSelect } from '@/components/ui/choice-select';
+import { EmptyState } from '@/components/ui/empty-state';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { useToast } from '@/components/ui/use-toast';
+import { BackToListLink } from '@/components/tickets/back-to-list';
 import { DynamicTicketForm } from '@/components/ticket-form/dynamic-ticket-form';
+import type { RichDocument } from '@/lib/rich-text';
 import { HelpSuggestionsPanel } from '@/components/help/help-suggestions-panel';
+import { defaultSharing, NewTicketSharing, useMyTeams } from '@/components/tickets/team-sharing';
+import { DepartmentSelect } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { createBrowserUuid } from '@/lib/browser-uuid';
+import { localizedFieldText, localizedTemplateText } from '@/lib/ticket-form/built-in-text';
+import type { FieldIssue } from '@/lib/ticket-form/validation';
 import { missingRequiredTicketFields, ticketFormSubmissionValues } from '@/lib/ticket-form/client-submission';
 import type { Role } from '@prisma/client';
 import type { TicketFormFieldDefinition, TicketFormTemplateDefinition, TemplateResolutionSource } from '@/lib/ticket-form/types';
 
-interface Department { id: string; name: string; description?: string | null }
+interface Department { id: string; name: string; description?: string | null; organization?: { id: string; name: string } | null; /** False when only some of its categories are open to this person. */ wholeDepartment?: boolean }
 interface Category { id: string; name: string; description?: string | null }
 interface TagOption { id: string; name: string; color?: string }
 interface ResolvedResponse {
@@ -68,15 +75,17 @@ export default function NewTicketPage() {
     const [queueId, setQueueId] = useState('');
     const [categoryId, setCategoryId] = useState('');
     const [values, setValues] = useState<Record<string, unknown>>({});
+    const [descriptionRich, setDescriptionRich] = useState<RichDocument | null>(null);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [filesUploading, setFilesUploading] = useState(false);
     const [routingMessage, setRoutingMessage] = useState('');
+    const [sharedTeamIds, setSharedTeamIds] = useState<string[]>();
     const requestedQueueId = searchParams.get('queueId')?.trim() ?? '';
     const requestedCategoryId = searchParams.get('categoryId')?.trim() ?? '';
 
     const departmentsQuery = useQuery<Department[]>({
         queryKey: ['queues', 'ticket-routing'],
-        queryFn: async () => { const response = await fetch('/api/queues'); if (!response.ok) throw new Error('Failed to load departments'); return response.json(); },
+        queryFn: async () => { const response = await fetch('/api/queues?accessible=true'); if (!response.ok) throw new Error('Failed to load departments'); return response.json(); },
     });
     const categoriesQuery = useQuery<Category[]>({
         queryKey: ['categories', queueId], enabled: Boolean(queueId),
@@ -87,6 +96,8 @@ export default function NewTicketPage() {
         routingApplied.current = true;
         if (!requestedQueueId) {
             if (requestedCategoryId) setRoutingMessage('A category preselection requires a valid department. Please choose the routing below.');
+            // Nothing to choose when only one department accepts this person's requests.
+            if (departmentsQuery.data.length === 1) setQueueId(departmentsQuery.data[0].id);
             return;
         }
         const department = departmentsQuery.data.find((item) => item.id === requestedQueueId);
@@ -107,7 +118,12 @@ export default function NewTicketPage() {
         }
         setCategoryId(category.id);
     }, [categoriesQuery.data, queueId, requestedCategoryId]);
-    const routeComplete = Boolean(queueId && categoriesQuery.data && (categoriesQuery.data.length === 0 || categoryId));
+    const myTeams = useMyTeams(Boolean(queueId), queueId).data?.teams ?? [];
+    // What the form shows is what is sent: teams that could not be loaded are not shared with.
+    const sharedIds = sharedTeamIds ?? defaultSharing(myTeams);
+    const department = departmentsQuery.data?.find((item) => item.id === queueId);
+    const noUsableCategory = categoriesQuery.data?.length === 0 && department?.wholeDepartment === false;
+    const routeComplete = Boolean(queueId && categoriesQuery.data && !noUsableCategory && (categoriesQuery.data.length === 0 || categoryId));
     // Only tags that fit the chosen department and category are offered (the server enforces the same rule).
     const tagsQuery = useQuery<TagOption[]>({
         queryKey: ['tags', 'new-ticket', queueId, categoryId], enabled: routeComplete,
@@ -129,6 +145,8 @@ export default function NewTicketPage() {
         const fields = templateQuery.data?.fields;
         if (!fields) return;
         setValues((current) => compatibleValues(current, previousFields.current, fields));
+        // The formatted description goes with its field, like any other value the new form does not have.
+        if (!fields.some((field) => field.builtIn === 'DESCRIPTION')) setDescriptionRich(null);
         setErrors({});
         previousFields.current = fields;
     }, [templateQuery.data?.template.id, templateQuery.data?.template.version, templateQuery.data?.fields]);
@@ -150,7 +168,7 @@ export default function NewTicketPage() {
         const resolved = templateQuery.data;
         if (!resolved) return next;
         for (const field of missingRequiredTicketFields(resolved.fields, values, resolved.role)) {
-            next[field.fieldKey] = t('{field} is required', { field: field.label });
+            next[field.fieldKey] = t('{field} is required', { field: localizedFieldText(field, t).label });
         }
         return next;
     }, [t, templateQuery.data, values]);
@@ -158,7 +176,8 @@ export default function NewTicketPage() {
     const confirmRoutingChange = () => !hasMeaningfulValues(values, templateQuery.data?.fields) || window.confirm(t('Changing the department or category can change the ticket form. Compatible values will be kept, but other entered values may be removed. Continue?'));
     const changeDepartment = (nextQueueId: string) => {
         if (nextQueueId === queueId || !confirmRoutingChange()) return;
-        setQueueId(nextQueueId); setCategoryId(''); setErrors({});
+        // Another department has its own teams and defaults.
+        setQueueId(nextQueueId); setCategoryId(''); setErrors({}); setSharedTeamIds(undefined);
     };
     const changeCategory = (nextCategoryId: string) => {
         if (nextCategoryId === categoryId || !confirmRoutingChange()) return;
@@ -177,14 +196,16 @@ export default function NewTicketPage() {
             const resolved = templateQuery.data;
             if (!resolved) throw new Error('The ticket form is not loaded');
             const submittedValues = ticketFormSubmissionValues(resolved.fields, values, resolved.role);
+            // A description hidden by a condition is not submitted, so neither is its formatted version.
+            const formatted = descriptionRich && typeof submittedValues.description === 'string' ? { descriptionRich } : {};
             const response = await fetch('/api/tickets', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues }),
+                body: JSON.stringify({ idempotencyKey, queueId, categoryId: categoryId || undefined, values: submittedValues, ...formatted, sharedTeamIds: sharedIds }),
             });
             const payload = await response.json();
             if (!response.ok) {
-                const error = new Error(payload.error || 'Failed to create ticket') as Error & { details?: Record<string, string> };
-                if (payload.details && typeof payload.details === 'object') error.details = payload.details;
+                const error = new Error(payload.error || 'Failed to create ticket') as Error & { issues?: Record<string, FieldIssue> };
+                if (payload.issues && typeof payload.issues === 'object') error.issues = payload.issues;
                 throw error;
             }
             return payload;
@@ -195,9 +216,15 @@ export default function NewTicketPage() {
             toast({ title: t('Ticket created'), description: t('{key} was submitted successfully.', { key: ticket.key }) });
             router.push(`/tickets/${ticket.id}`);
         },
-        onError: (error: Error & { details?: Record<string, string> }) => {
-            if (error.details) setErrors(error.details);
-            toast({ title: t('Ticket could not be created'), description: error.message, variant: 'destructive' });
+        onError: (error: Error & { issues?: Record<string, FieldIssue> }) => {
+            if (error.issues) {
+                const labels = new Map((templateQuery.data?.fields ?? []).map((field) => [field.fieldKey, localizedFieldText(field, t).label]));
+                setErrors(Object.fromEntries(Object.entries(error.issues).map(([key, issue]) => [
+                    key,
+                    t(issue.message, { ...issue.values, ...(labels.has(key) ? { field: labels.get(key)! } : {}) }),
+                ])));
+            }
+            toast({ title: t('Ticket could not be created'), description: t(error.message), variant: 'destructive' });
         },
     });
 
@@ -208,25 +235,29 @@ export default function NewTicketPage() {
     };
 
     return (
-        <div className="mx-auto max-w-3xl space-y-6">
-            <div className="flex items-start gap-3">
-                <Button asChild variant="ghost" size="icon"><Link href="/tickets" aria-label={t('Back to tickets')}><ArrowLeft className="h-4 w-4" /></Link></Button>
-                <div><h1 className="text-3xl font-bold tracking-tight">{t('New Ticket')}</h1><p className="mt-1 text-muted-foreground">{t('Choose where the request belongs, then complete the resolved form.')}</p></div>
-            </div>
+        <div className="space-y-6">
+            <PageHeader icon={Plus} title={t('New Ticket')} description={t('Choose where the request belongs, then fill in the form.')}>
+                <Button asChild variant="outline" className="gap-2"><BackToListLink><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('Back to tickets')}</BackToListLink></Button>
+            </PageHeader>
+            {/* Same left edge as every page, but no wider than is comfortable to fill in. */}
+            <div className="max-w-4xl space-y-6">
 
             {departmentsQuery.isError || categoriesQuery.isError ? <div role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">{t('Routing options could not be loaded')} <Button variant="outline" onClick={() => { void departmentsQuery.refetch(); if (queueId) void categoriesQuery.refetch(); }}>{t('Retry')}</Button></div> : null}
-            {routingMessage ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{routingMessage}</div> : null}
+            {routingMessage ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{t(routingMessage)}</div> : null}
+            {departmentsQuery.data?.length === 0 ? <div role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">{t('No department accepts requests from your account yet. Ask an administrator for access.')}</div> : null}
             <Card className="border shadow-sm">
-                <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Route className="h-5 w-5 text-primary" />{t('1. Route the request')}</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Route className="h-4 w-4 text-primary" aria-hidden="true" />{t('1. Where the request goes')}</CardTitle></CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                        <Label>{t('Department')} <span className="text-destructive">*</span></Label>
-                        <Select value={queueId} onValueChange={changeDepartment} disabled={departmentsQuery.isLoading}><SelectTrigger><SelectValue placeholder={t('Select a department')} /></SelectTrigger><SelectContent>{(departmentsQuery.data ?? []).map((department) => <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>)}</SelectContent></Select>
+                        <Label htmlFor="ticket-department">{t('Department')}<RequiredMark /></Label>
+                        <DepartmentSelect id="ticket-department" value={queueId} departments={departmentsQuery.data ?? []} onChange={changeDepartment} disabled={departmentsQuery.isLoading} placeholder={t('Select a department')} />
                     </div>
                     <div className="space-y-2">
-                        <Label>{t('Category')}{(categoriesQuery.data?.length ?? 0) > 0 ? <span className="text-destructive"> *</span> : null}</Label>
-                        <Select value={categoryId} onValueChange={changeCategory} disabled={!queueId || categoriesQuery.isLoading || categoriesQuery.data?.length === 0}><SelectTrigger><SelectValue placeholder={!queueId ? t('Select a department first') : categoriesQuery.data?.length === 0 ? t('No categories in this department') : t('Select a category')} /></SelectTrigger><SelectContent>{(categoriesQuery.data ?? []).map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}</SelectContent></Select>
-                        {queueId && categoriesQuery.data?.length === 0 ? <p className="text-xs text-muted-foreground">{t('This department has no active categories. Its default ticket template will be used.')}</p> : null}
+                        <Label htmlFor="ticket-category">{t('Category')}{(categoriesQuery.data?.length ?? 0) > 0 ? <RequiredMark /> : null}</Label>
+                        <ChoiceSelect id="ticket-category" value={categoryId} onChange={changeCategory} disabled={!queueId || categoriesQuery.isLoading || categoriesQuery.data?.length === 0}
+                            placeholder={t(!queueId ? 'Select a department first' : categoriesQuery.data?.length === 0 ? 'No categories in this department' : 'Select a category')}
+                            options={(categoriesQuery.data ?? []).map((category) => ({ value: category.id, label: category.name }))} />
+                        {queueId && categoriesQuery.data?.length === 0 ? <p className="text-xs text-muted-foreground">{t(noUsableCategory ? 'None of your categories in this department accepts new tickets.' : 'This department has no active categories. Its usual form will be used.')}</p> : null}
                     </div>
                 </CardContent>
             </Card>
@@ -235,17 +266,23 @@ export default function NewTicketPage() {
 
             {routeComplete ? (
                 <Card className="border shadow-sm">
-                    <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle className="flex items-center gap-2 text-lg"><Sparkles className="h-5 w-5 text-primary" />{t('2. Complete the form')}</CardTitle>{templateQuery.data ? <Badge variant="outline" className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />{templateQuery.data.template.name} · {t(templateQuery.data.source === 'category' ? 'Category override' : templateQuery.data.source === 'department' ? 'Department default' : 'System default')}</Badge> : null}</div></CardHeader>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2"><ClipboardList className="h-4 w-4 text-primary" aria-hidden="true" />{t('2. Complete the form')}</CardTitle>
+                        {/* Which form this is only matters to the people who set them up. */}
+                        {templateQuery.data && (templateQuery.data.role === 'ADMIN' || templateQuery.data.role === 'SUPER_ADMIN') ? <CardDescription>{t('Form used: {name}', { name: localizedTemplateText(templateQuery.data.template, t).name })}</CardDescription> : null}
+                    </CardHeader>
                     <CardContent className="space-y-6">
                         {templateQuery.isLoading ? <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />{t('Loading ticket form…')}</div> : null}
-                        {templateQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{templateQuery.error.message}</div> : null}
-                        {templateQuery.data ? <DynamicTicketForm fields={templateQuery.data.fields} values={values} role={templateQuery.data.role} errors={errors} tags={tagsQuery.data ?? []} disabled={createTicket.isPending} onUploadingChange={setFilesUploading} onChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setErrors((current) => { const next = { ...current }; delete next[key]; return next; }); }} /> : null}
-                        <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:justify-end"><Button asChild variant="outline"><Link href="/tickets">{t('Cancel')}</Link></Button><Button onClick={submit} disabled={!templateQuery.data || createTicket.isPending || filesUploading}>{createTicket.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{t('Submit Ticket')}</Button></div>
+                        {templateQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{t(templateQuery.error.message)}</div> : null}
+                        {templateQuery.data ? <DynamicTicketForm fields={templateQuery.data.fields} values={values} role={templateQuery.data.role} errors={errors} tags={tagsQuery.data ?? []} disabled={createTicket.isPending} onUploadingChange={setFilesUploading} descriptionRich={descriptionRich} onDescriptionRichChange={setDescriptionRich} onChange={(key, value) => { setValues((current) => ({ ...current, [key]: value })); setErrors((current) => { const next = { ...current }; delete next[key]; return next; }); }} /> : null}
+                        {templateQuery.data ? <NewTicketSharing teams={myTeams} selected={sharedIds} onChange={setSharedTeamIds} /> : null}
+                        <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:justify-end"><Button asChild variant="outline"><BackToListLink>{t('Cancel')}</BackToListLink></Button><Button onClick={submit} disabled={!templateQuery.data || createTicket.isPending || filesUploading}>{createTicket.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{t('Submit Ticket')}</Button></div>
                     </CardContent>
                 </Card>
             ) : (
-                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t((categoriesQuery.data?.length ?? 0) > 0 ? 'Select a department and category to load the correct ticket form.' : 'Select a department to load the correct ticket form.')}</div>
+                <EmptyState icon={ClipboardList}>{t((categoriesQuery.data?.length ?? 0) > 0 ? 'Choose a department and a category to see the form.' : 'Choose a department to see the form.')}</EmptyState>
             )}
+            </div>
         </div>
     );
 }

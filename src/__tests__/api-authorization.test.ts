@@ -3,7 +3,7 @@ const mockPrisma = {
     queue: { findFirst: jest.fn(), findUnique: jest.fn() },
     category: { findMany: jest.fn(), create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), delete: jest.fn() },
     ticketFormTemplate: { findFirst: jest.fn(), findUnique: jest.fn() },
-    appSetting: { findMany: jest.fn(), upsert: jest.fn() },
+    appSetting: { findMany: jest.fn(), findUnique: jest.fn(), upsert: jest.fn() },
     $transaction: jest.fn(),
 };
 

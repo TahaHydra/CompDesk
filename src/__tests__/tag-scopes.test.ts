@@ -10,22 +10,23 @@ const mockPrisma = {
     tagScope: { deleteMany: jest.fn(), createMany: jest.fn() },
     ticketTag: { count: jest.fn(), findMany: jest.fn(), deleteMany: jest.fn(), createMany: jest.fn() },
     queue: { findMany: jest.fn() },
-    category: { findMany: jest.fn(), findUnique: jest.fn() },
+    category: { findMany: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn() },
     ticket: { findUnique: jest.fn(), updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
-    ticketAssignee: { findMany: jest.fn() },
+    ticketAssignee: { count: jest.fn() },
     slaPolicy: { findUnique: jest.fn() },
     timelineEvent: { createMany: jest.fn() },
     $transaction: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('@/lib/tickets/current-access', () => ({ holdAccounts: async (_tx: unknown, ids: string[]) => { const { user } = await mockAuth(); return new Map(ids.map((id) => [id, user.role])); } }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.mock('@/lib/permissions', () => ({
     ...jest.requireActual('@/lib/permissions'),
     getAdministeredQueueIds: (...args: unknown[]) => mockAdministered(...args),
     canAccessTicket: (...args: unknown[]) => mockCanAccessTicket(...args),
-    canAccessQueue: jest.fn().mockResolvedValue(true),
+    canHandleTicketsAt: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('@/lib/email', () => ({ sendTicketUpdatedEmail: jest.fn() }));
 jest.mock('@/lib/webhooks', () => ({ fireWebhook: jest.fn() }));
@@ -278,7 +279,8 @@ describe('ticket tag updates', () => {
 
     it('checks added tags against the department and category the ticket moves to', async () => {
         mockPrisma.category.findUnique.mockResolvedValue({ queueId: IT, isActive: true, archivedAt: null });
-        mockPrisma.ticketAssignee.findMany.mockResolvedValue([]);
+        mockPrisma.category.findFirst.mockResolvedValue({ id: NETWORK });
+        mockPrisma.ticketAssignee.count.mockResolvedValue(0);
         mockPrisma.slaPolicy.findUnique.mockResolvedValue(null);
         mockPrisma.tag.count.mockResolvedValue(1);
         const response = await patch({ queueId: IT, categoryId: NETWORK, tagIds: [TAG, OTHER_TAG] });

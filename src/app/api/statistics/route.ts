@@ -4,6 +4,7 @@ import { auditLog } from '@/lib/audit';
 import { agentExport } from '@/lib/agent-export';
 import { translate } from '@/lib/i18n';
 import { performanceReport } from '@/lib/agent-performance';
+import { getFeatureFlag } from '@/lib/feature-flags';
 import logger from '@/lib/logger';
 import { isAgentRole } from '@/lib/permissions';
 import { MAX_AGENT_EXPORT, parseAgentPage, reportPeriod } from '@/lib/statistics';
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
             || (report === 'agents' && !paging)) {
             return statisticsJson({ error: 'Invalid statistics filters' }, 400);
         }
-        if (!isAgentRole(role) && (role !== 'USER' || report !== 'overview' || queueId)) {
+        if (!isAgentRole(role) && (role !== 'USER' || report !== 'overview' || queueId || !await getFeatureFlag('feature_requester_statistics_enabled'))) {
             return statisticsJson({ error: 'Forbidden' }, 403);
         }
         if (format && report === 'agents' && paging) {

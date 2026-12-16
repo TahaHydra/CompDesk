@@ -11,11 +11,12 @@ import { normalizeEmail } from '@/lib/email-identity';
 import { clearLoginFailures } from '@/lib/login-throttle';
 import { createUserSchema, deactivateUserSchema, updateUserSchema } from '@/lib/user-validation';
 import { requestSourceIp } from '@/lib/request-ip';
-import { getAgentAccessibleQueueIds, getQueueInboxQueueIds, isAgentRole } from '@/lib/permissions';
+import { colleaguesWhere, isAgentRole, loadStaffScope, navigableQueueIds, type StaffScope } from '@/lib/permissions';
 import { redactPerson } from '@/lib/people-privacy';
 import { loadPrivacyContext, staffDepartmentsByUser } from '@/lib/people-privacy-server';
 import { parsePage } from '@/lib/list-pagination';
-import { parseUserStatus, userListWhere } from '@/lib/user-list-filter';
+import { dropUnusableGrants } from '@/lib/staff-access';
+import { parseUserStatus, userDepartmentSchema, userListWhere } from '@/lib/user-list-filter';
 
 function generatePassword(length = 20): string {
     const charset = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
@@ -27,6 +28,22 @@ function generatePassword(length = 20): string {
 
 async function lockSuperAdminInvariant(tx: Prisma.TransactionClient) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(1937824631)`;
+}
+
+type MembershipRole = 'agent' | 'requester';
+
+/** Existing memberships in inactive departments may stay; new ones must target active departments. */
+async function assertNewMemberships(tx: Prisma.TransactionClient, userId: string, role: MembershipRole, queueIds: string[]) {
+    const existing = await tx.queueMember.findMany({ where: { userId, role }, select: { queueId: true } });
+    const existingIds = new Set(existing.map((member) => member.queueId));
+    const addedIds = queueIds.filter((id) => !existingIds.has(id));
+    const active = addedIds.length ? await tx.queue.count({ where: { id: { in: addedIds }, isActive: true } }) : 0;
+    if (active !== addedIds.length) throw new Error('INVALID_QUEUE');
+}
+
+async function replaceMemberships(tx: Prisma.TransactionClient, userId: string, role: MembershipRole, queueIds: string[]) {
+    await tx.queueMember.deleteMany({ where: { userId, role } });
+    if (queueIds.length > 0) await tx.queueMember.createMany({ data: queueIds.map((queueId) => ({ userId, queueId, role })) });
 }
 
 function prismaConflict(error: unknown) {
@@ -51,21 +68,25 @@ export async function GET(request: NextRequest) {
             entraObjectId: true,
             passwordHash: true,
             queueMemberships: { select: { queueId: true, role: true } },
+            categoryMemberships: { select: { category: { select: { id: true, name: true, queueId: true } } } },
+            organizationMemberships: { select: { organization: { select: { id: true, name: true } } } },
         } as const;
         let users;
         let total: number | undefined;
+        let viewerScope: StaffScope | null = null;
         const params = request.nextUrl.searchParams;
         // Keep the existing directory contract for assignment pickers. Only the
         // management page can search by email or obtain a count of all accounts.
-        if (['page', 'limit', 'q', 'status'].some((key) => params.has(key))) {
+        if (['page', 'limit', 'q', 'status', 'department'].some((key) => params.has(key))) {
             if (session.user.role !== 'SUPER_ADMIN') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             const paging = parsePage(params);
             const status = parseUserStatus(params.get('status'));
-            if (!paging || !status || [...params.keys()].some((key) => params.getAll(key).length !== 1)) {
+            const department = userDepartmentSchema.safeParse(params.get('department') ?? 'all');
+            if (!paging || !status || !department.success || [...params.keys()].some((key) => params.getAll(key).length !== 1)) {
                 return NextResponse.json({ error: 'Invalid pagination' }, { status: 400 });
             }
             const { page, limit, q } = paging;
-            const where = userListWhere(q, status);
+            const where = userListWhere(q, status, department.data);
             [users, total] = await prisma.$transaction(async (tx) => Promise.all([
                 tx.user.findMany({ where, select: userSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
                 tx.user.count({ where }),
@@ -73,32 +94,12 @@ export async function GET(request: NextRequest) {
         } else if (session.user.role === 'SUPER_ADMIN') {
             users = await prisma.user.findMany({ select: userSelect, orderBy: { name: 'asc' } });
         } else {
-            const accessibleQueueIds = session.user.role === 'ADMIN'
-                ? await getQueueInboxQueueIds(session.user.id, session.user.role) ?? []
-                : await getAgentAccessibleQueueIds(session.user.id);
+            viewerScope = await loadStaffScope(session.user.id, session.user.role);
             users = await prisma.user.findMany({
-                where: {
-                    OR: [
-                        { id: session.user.id },
-                        {
-                            queueMemberships: {
-                                some: { queueId: { in: accessibleQueueIds }, role: { in: ['agent', 'admin'] } },
-                            },
-                        },
-                        {
-                            groupMemberships: {
-                                some: {
-                                    group: {
-                                        queueAssignments: {
-                                            some: { queueId: { in: accessibleQueueIds }, role: { in: ['agent', 'admin'] } },
-                                        },
-                                    },
-                                },
-                            },
-                        },
-                        { role: 'SUPER_ADMIN', isActive: true },
-                    ],
-                },
+                where: { OR: [
+                    { id: session.user.id },
+                    { AND: [colleaguesWhere(viewerScope), { NOT: { role: 'SUPER_ADMIN', isActive: false } }] },
+                ] },
                 select: userSelect,
                 orderBy: { name: 'asc' },
             });
@@ -115,8 +116,15 @@ export async function GET(request: NextRequest) {
                 hasPassword: Boolean(passwordHash),
             };
             if (!privacy) return listed;
+            // How access is granted concerns Super Admins only.
+            const visible: Omit<typeof listed, 'categoryMemberships' | 'organizationMemberships'> & Partial<typeof listed> = { ...listed };
+            delete visible.categoryMemberships;
+            delete visible.organizationMemberships;
+            // Only memberships in departments the viewer can reach, never the rest of a colleague's grants.
+            const reachable = viewerScope ? navigableQueueIds(viewerScope) : [];
+            visible.queueMemberships = user.queueMemberships.filter((membership) => user.id === session.user.id || reachable.includes(membership.queueId));
             const context = (departments?.get(user.id) ?? []).map((department) => department.id);
-            return redactPerson(listed, privacy.policy, privacy.viewer, context);
+            return redactPerson(visible, privacy.policy, privacy.viewer, context);
         });
         return NextResponse.json(assertApiResponseSafe(total === undefined ? directory : { users: directory, total }),
             { headers: { 'Cache-Control': 'private, no-store' } });
@@ -179,7 +187,7 @@ export async function PATCH(req: NextRequest) {
         }
         const parsed = updateUserSchema.safeParse(await req.json());
         if (!parsed.success) return NextResponse.json({ error: 'User validation failed', details: parsed.error.flatten() }, { status: 400 });
-        const { userId, role, name, email: rawEmail, isActive, jobTitle, queueIds, resetPassword, password } = parsed.data;
+        const { userId, role, name, email: rawEmail, isActive, jobTitle, queueIds, requestQueueIds, resetPassword, password } = parsed.data;
         const normalizedEmail = rawEmail === undefined ? undefined : normalizeEmail(rawEmail);
         const generatedPassword = resetPassword ? generatePassword() : undefined;
         const nextPassword = password ?? generatedPassword;
@@ -204,17 +212,16 @@ export async function PATCH(req: NextRequest) {
                 const duplicate = await tx.user.findUnique({ where: { normalizedEmail }, select: { id: true } });
                 if (duplicate && duplicate.id !== userId) throw new Error('DUPLICATE_EMAIL');
             }
-            if (queueIds) {
-                const uniqueQueueIds = [...new Set(queueIds)];
-                if (uniqueQueueIds.length !== queueIds.length) throw new Error('DUPLICATE_QUEUE');
-                // Existing inactive agent memberships may be retained or removed.
-                // Only new assignments must target active departments.
-                const existing = await tx.queueMember.findMany({ where: { userId, role: 'agent' }, select: { queueId: true } });
-                const existingIds = new Set(existing.map((member) => member.queueId));
-                const addedIds = uniqueQueueIds.filter((id) => !existingIds.has(id));
-                const queueCount = addedIds.length ? await tx.queue.count({ where: { id: { in: addedIds }, isActive: true } }) : 0;
-                if (queueCount !== addedIds.length) throw new Error('INVALID_QUEUE');
+            const nextRole = role ?? target.role;
+            if (requestQueueIds?.length && nextRole !== Role.USER) throw new Error('REQUESTERS_ONLY');
+            if (queueIds?.length && nextRole === Role.USER) throw new Error('STAFF_ONLY');
+            if (queueIds) await assertNewMemberships(tx, userId, 'agent', queueIds);
+            // Kept for older clients. The access editor is the main path; this one must not create
+            // a whole-department grant beside selected categories of the same department.
+            if (queueIds?.length && await tx.categoryMember.count({ where: { userId, category: { queueId: { in: queueIds } } } })) {
+                throw new Error('DEPARTMENT_AND_CATEGORIES');
             }
+            if (requestQueueIds) await assertNewMemberships(tx, userId, 'requester', requestQueueIds);
 
             const revokesSessions = Boolean(
                 passwordHash
@@ -236,15 +243,9 @@ export async function PATCH(req: NextRequest) {
                 data: updateData,
                 select: { id: true, name: true, email: true, role: true, isActive: true, normalizedEmail: true, sessionVersion: true },
             });
-            if (queueIds) {
-                await tx.queueMember.deleteMany({ where: { userId, role: 'agent' } });
-                if (queueIds.length > 0) {
-                    await tx.queueMember.createMany({ data: queueIds.map((queueId) => ({ userId, queueId, role: 'agent' })) });
-                }
-            }
-            if (role === Role.USER) {
-                await tx.queueMember.deleteMany({ where: { userId, role: { in: ['agent', 'admin'] } } });
-            }
+            if (queueIds) await replaceMemberships(tx, userId, 'agent', queueIds);
+            if (requestQueueIds) await replaceMemberships(tx, userId, 'requester', requestQueueIds);
+            if (role) await dropUnusableGrants(tx, userId, role);
             return updated;
         });
 
@@ -261,8 +262,11 @@ export async function PATCH(req: NextRequest) {
                     normalizedEmail !== undefined && 'email',
                     isActive !== undefined && 'isActive',
                     queueIds !== undefined && 'queueIds',
+                    requestQueueIds !== undefined && 'requestQueueIds',
                     passwordHash && 'passwordHash',
                 ].filter(Boolean),
+                ...(queueIds ? { queueIds } : {}),
+                ...(requestQueueIds ? { requestQueueIds } : {}),
                 sessionsRevoked: Boolean(passwordHash || normalizedEmail !== undefined || role !== undefined || isActive !== undefined),
             },
             ipAddress: requestSourceIp(req),
@@ -283,8 +287,10 @@ export async function PATCH(req: NextRequest) {
                 SELF_SECURITY_CHANGE: ['You cannot demote or deactivate your own account', 400],
                 LAST_SUPER_ADMIN: ['At least one active super administrator is required', 409],
                 DUPLICATE_EMAIL: ['A user with this email already exists', 409],
-                DUPLICATE_QUEUE: ['Department assignments contain duplicate IDs', 400],
+                REQUESTERS_ONLY: ['Request access applies to requesters only; staff use their department assignments', 400],
+                STAFF_ONLY: ['Department assignments apply to staff only; requesters use request access', 400],
                 INVALID_QUEUE: ['One or more departments do not exist or are inactive', 400],
+                DEPARTMENT_AND_CATEGORIES: ['Choose either a whole department or some of its categories', 400],
             };
             if (expected[error.message]) return NextResponse.json({ error: expected[error.message][0] }, { status: expected[error.message][1] });
         }

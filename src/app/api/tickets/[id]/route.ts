@@ -5,19 +5,26 @@ import { prisma } from '@/lib/prisma';
 import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, assertApiResponseSafe, projectTicketFormForRole } from '@/lib/api-dto';
 import { updateTicketSchema } from '@/lib/validations';
 import { canTransition, isAgentOrAbove } from '@/lib/utils';
+import { getStatusMode } from '@/lib/ticket-statuses-server';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
-import { canAccessQueue, canAccessTicket, canDeleteTicket } from '@/lib/permissions';
+import { activeViewers, PRESENCE_SECONDS } from '@/lib/ticket-presence';
+import { canAccessTicket, canDeleteTicket, canHandleTicketsAt, staffAtWhere } from '@/lib/permissions';
 import { fieldsVisibleToRoleFromSnapshot, parseTicketFormSchemaSnapshot } from '@/lib/ticket-form/validation';
 import { authenticatedAttachmentUrl } from '@/lib/attachment-storage';
 import { restartedSlaDueAt, statusTimestampChanges } from '@/lib/tickets/lifecycle';
 import { isAttachmentDownloadable } from '@/lib/attachment-security';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
 import { projectFormFileValues, projectTicketBuiltIns, projectTicketTimelineEvent, ticketAttachmentVisibleToRole, ticketBuiltInAllowed } from '@/lib/ticket-form/privacy';
-import { BuiltInTicketField } from '@prisma/client';
+import { BuiltInTicketField, Prisma } from '@prisma/client';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
+import { canReply, describeTicketTeams, ticketAccess } from '@/lib/teams';
+import { TemplateResolutionError } from '@/lib/ticket-form/service';
+import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
+import { holdAccounts } from '@/lib/tickets/current-access';
+import { canFollowTicket } from '@/lib/tickets/following';
 import { canDeleteTicketAttachment, canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversation } from '@/lib/ticket-moderation';
 import { loadPrivacyContext, redactTicketPeople, sameNameHints } from '@/lib/people-privacy-server';
 
@@ -52,6 +59,7 @@ export async function GET(
                     orderBy: { createdAt: 'asc' },
                 },
                 attachments: true,
+                resolvedTemplate: { select: { isSystemDefault: true, fields: { where: { showInDetails: true }, select: { fieldKey: true } } } },
             },
         });
 
@@ -59,8 +67,8 @@ export async function GET(
             return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
         }
 
-        const hasAccess = await canAccessTicket(session.user.id, session.user.role, ticket);
-        if (!hasAccess) {
+        const access = await ticketAccess(session.user, ticket);
+        if (!access) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
@@ -69,6 +77,7 @@ export async function GET(
         const actor = { id: session.user.id, role: session.user.role };
         const isStaffViewer = isAgentOrAbove(session.user.role);
         const canModerate = await canModerateTicketConversation(actor, ticket);
+        const canLeaveUncategorized = isStaffViewer && await canHandleTicketsAt(actor.id, actor.role, { queueId: ticket.queueId, categoryId: null });
         const deleterIds = isStaffViewer
             ? [...new Set(ticket.timeline.flatMap((event) => event.deletedAt && event.deletedById ? [event.deletedById] : []))]
             : [];
@@ -81,8 +90,8 @@ export async function GET(
             const entry = { ...event, authorRole: event.user?.role ?? null };
             return [event.id, {
                 permissions: {
-                    canEdit: canEditTimelineEntry(actor, entry, canModerate),
-                    canDelete: canDeleteTimelineEntry(actor, entry, canModerate),
+                    canEdit: canReply(access) && canEditTimelineEntry(actor, entry, canModerate),
+                    canDelete: canReply(access) && canDeleteTimelineEntry(actor, entry, canModerate),
                 },
                 // Staff see who removed an entry; requesters only see that it was removed.
                 deletedBy: event.deletedAt && isStaffViewer && event.deletedById
@@ -104,6 +113,7 @@ export async function GET(
         ticket.timeline = ticket.timeline.map((event) => projectTicketTimelineEvent(ticket, event, session.user.role));
         const snapshot = parseTicketFormSchemaSnapshot(ticket.formSchemaSnapshot);
         const historicalFields = fieldsVisibleToRoleFromSnapshot(ticket.formSchemaSnapshot, session.user.role);
+        const detailFields = new Set(ticket.resolvedTemplate?.fields.map((field) => field.fieldKey));
         const storedValues = ticket.submittedFormValues && typeof ticket.submittedFormValues === 'object' && !Array.isArray(ticket.submittedFormValues)
             ? ticket.submittedFormValues as Record<string, unknown>
             : {};
@@ -157,22 +167,12 @@ export async function GET(
         // Read-only, non-exclusive viewer presence. Heartbeats use the dedicated
         // presence endpoint and never mutate ticket business timestamps. Never used for authorization.
         const activePresence = isAgentOrAbove(session.user.role)
-            ? await prisma.ticketPresence.findMany({
-                where: {
-                    ticketId: id,
-                    lastSeenAt: { gte: new Date(Date.now() - 90_000) },
-                },
-                select: {
-                    lastSeenAt: true,
-                    user: { select: { id: true, name: true, image: true } },
-                },
-                orderBy: { lastSeenAt: 'desc' },
-            })
+            ? await activeViewers(id)
             : [];
         const presenceInfo = {
-            viewers: activePresence.map((entry) => ({ ...entry.user, lastSeenAt: entry.lastSeenAt })),
+            viewers: activePresence,
             exclusive: false,
-            expiresAfterSeconds: 90,
+            expiresAfterSeconds: PRESENCE_SECONDS,
         };
 
         const projectedTicket = projectTicketBuiltIns(ticket, session.user.role);
@@ -206,7 +206,10 @@ export async function GET(
                 deletedById: isStaffViewer ? event.deletedById : null,
                 ...timelineExtras.get(event.id),
             })),
-            conversationPermissions: { canModerate },
+            conversationPermissions: { canModerate, canReply: canReply(access) },
+            // Null when the ticket is the viewer's own: its requester is always told. Staff and team members choose.
+            following: canFollowTicket(actor, ticket, access) ? ticket.watchers.some((watcher) => watcher.userId === actor.id) : null,
+            teams: await describeTicketTeams(actor, ticket),
             attachments: ticket.attachments.filter((attachment) => ticketAttachmentVisibleToRole(ticket, attachment, session.user.role)).map((attachment) => ({
                 id: attachment.id,
                 isInternal: attachment.isInternal,
@@ -219,10 +222,11 @@ export async function GET(
                 path: !attachment.deletedAt && isAttachmentDownloadable(attachment.scanStatus)
                     ? authenticatedAttachmentUrl(attachment.id)
                     : null,
-                canDelete: ticketAttachmentVisibleToRole(ticket, attachment, session.user.role, true) && canDeleteTicketAttachment(actor, attachment, hasAccess),
+                canDelete: ticketAttachmentVisibleToRole(ticket, attachment, session.user.role, true) && canDeleteTicketAttachment(actor, attachment, canReply(access)),
             })),
             formSchemaSnapshot: undefined,
             submittedFormValues: undefined,
+            resolvedTemplate: undefined,
         };
         // Contact details follow the organisation's people privacy policy (Admin → Settings → Privacy).
         const safeTicket = redactTicketPeople(unredactedTicket, privacy);
@@ -242,11 +246,14 @@ export async function GET(
                 visible: ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, session.user.role),
                 editable: isAgentOrAbove(session.user.role) && ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, session.user.role, true),
             },
+            ...(isStaffViewer ? { canLeaveUncategorized } : {}),
             historicalForm: snapshot ? {
                 templateId: snapshot.templateId,
                 templateName: snapshot.templateName,
                 version: snapshot.version,
-                fields: historicalFields,
+                isSystemDefault: Boolean(ticket.resolvedTemplate?.isSystemDefault),
+                // Where an answer is shown is a choice of the form as it is today.
+                fields: historicalFields.map((field) => ({ ...field, showInDetails: detailFields.has(field.fieldKey) })),
                 values: historicalValues,
             } : null,
         }));
@@ -292,20 +299,11 @@ export async function PATCH(
                 return NextResponse.json({ error: 'Requesters may only use their documented limited status transitions; other ticket fields require an agent' }, { status: 403 });
             }
         }
-        if ((session.user.role === 'AGENT' || session.user.role === 'ADMIN') && changes.queueId && changes.queueId !== existingTicket.queueId && !(await canAccessQueue(session.user.id, session.user.role, changes.queueId))) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        }
 
         const targetQueueId = changes.queueId ?? existingTicket.queueId;
-        if (changes.queueId && changes.queueId !== existingTicket.queueId) {
-            const currentAssignees = await prisma.ticketAssignee.findMany({ where: { ticketId: id }, include: { user: { select: { id: true, role: true, isActive: true } } } });
-            for (const assignment of currentAssignees) {
-                if (!assignment.user.isActive || !(await canAccessQueue(assignment.user.id, assignment.user.role, targetQueueId))) {
-                    return NextResponse.json({ error: 'Remove assignees who cannot access the destination department before moving this ticket' }, { status: 409 });
-                }
-            }
-        }
         const targetCategoryId = changes.categoryId !== undefined ? changes.categoryId : existingTicket.categoryId;
+        const destination = { queueId: targetQueueId, categoryId: targetCategoryId };
+        const moves = targetQueueId !== existingTicket.queueId || targetCategoryId !== existingTicket.categoryId;
         if (targetCategoryId && (changes.categoryId !== undefined || changes.queueId !== undefined)) {
             const category = await prisma.category.findUnique({ where: { id: targetCategoryId }, select: { queueId: true, isActive: true, archivedAt: true } });
             if (!category) return NextResponse.json({ error: 'Category not found' }, { status: 404 });
@@ -314,12 +312,21 @@ export async function PATCH(
                 return NextResponse.json({ error: 'Archived categories cannot be newly assigned' }, { status: 400 });
             }
         }
+        // A new category can change who sees the ticket as much as a new department does.
+        if (moves && !(await canHandleTicketsAt(session.user.id, session.user.role, destination))) {
+            return NextResponse.json({ error: 'You can only move a ticket to a department or category you handle' }, { status: 403 });
+        }
+        if (moves && await prisma.ticketAssignee.count({ where: { ticketId: id, user: { NOT: staffAtWhere(destination) } } }) > 0) {
+            return NextResponse.json({ error: 'Remove assignees who cannot access the destination department or category before moving this ticket' }, { status: 409 });
+        }
 
         const timelineEvents: Array<{ type: string; content: string; metadata?: Record<string, unknown> }> = [];
         const mutationTime = new Date();
         const updateData: Record<string, unknown> = { ...changes };
+        // A description edited as plain text replaces its formatted version, so the two never disagree.
+        if (changes.description !== undefined) updateData.descriptionRich = Prisma.DbNull;
         if (changes.status && changes.status !== existingTicket.status) {
-            if (!canTransition(existingTicket.status, changes.status, session.user.role)) {
+            if (!canTransition(existingTicket.status, changes.status, session.user.role, await getStatusMode())) {
                 return NextResponse.json({ error: `Cannot transition from ${existingTicket.status} to ${changes.status}` }, { status: 400 });
             }
             Object.assign(updateData, statusTimestampChanges(existingTicket.status, changes.status, mutationTime));
@@ -353,8 +360,14 @@ export async function PATCH(
         let updatedTicket;
         try {
             updatedTicket = await prisma.$transaction(async (tx) => {
+                // The checks above may be out of date by now.
+                const { id: actorId, role } = session.user;
+                if ((await holdAccounts(tx, [actorId])).get(actorId) !== role
+                    || !(await canAccessTicket(actorId, role, existingTicket, tx))
+                    || moves && !(await canHandleTicketsAt(actorId, role, destination, tx))) throw new Error('ACCESS_REMOVED');
                 const changed = await tx.ticket.updateMany({ where: { id, version: expectedVersion }, data: { ...updateData, version: { increment: 1 } } as never });
                 if (changed.count !== 1) throw new Error('TICKET_VERSION_CONFLICT');
+                if (moves) await assertCategoryInDepartment(tx, destination);
                 if (uniqueTagIds) {
                     await tx.ticketTag.deleteMany({ where: { ticketId: id } });
                     if (uniqueTagIds.length > 0) await tx.ticketTag.createMany({ data: uniqueTagIds.map((tagId) => ({ ticketId: id, tagId })) });
@@ -374,6 +387,8 @@ export async function PATCH(
                 const current = await prisma.ticket.findUnique({ where: { id }, select: { id: true, key: true, version: true, status: true, priority: true, queueId: true, categoryId: true, updatedAt: true } });
                 return NextResponse.json({ error: 'Ticket changed since it was loaded. Refresh and review the latest values.', currentTicket: current, currentVersion: current?.version }, { status: 409 });
             }
+            if (error instanceof Error && error.message === 'ACCESS_REMOVED') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            if (error instanceof TemplateResolutionError) return NextResponse.json({ error: error.message }, { status: error.status });
             throw error;
         }
 

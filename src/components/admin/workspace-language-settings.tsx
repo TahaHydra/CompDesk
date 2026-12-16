@@ -48,7 +48,7 @@ export function WorkspaceLanguageSettings() {
             });
             router.refresh();
         },
-        onError: (error: Error) => toast({ title: t('Could not save the workspace language'), description: error.message, variant: 'destructive' }),
+        onError: (error: Error) => toast({ title: t('Could not save the workspace language'), description: t(error.message), variant: 'destructive' }),
     });
 
     if (isLoading || !data || !selected) {
@@ -58,7 +58,7 @@ export function WorkspaceLanguageSettings() {
     return (
         <Card className="mt-4 border-0 shadow-sm">
             <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base"><Globe2 className="h-4 w-4 text-primary" />{t('Workspace language')}</CardTitle>
+                <CardTitle className="flex items-center gap-2"><Globe2 className="h-4 w-4 text-primary" />{t('Workspace language')}</CardTitle>
                 <p className="text-sm text-muted-foreground">
                     {t('Used on the sign-in page, for new accounts, and for everyone who has not picked a language in their profile. People who picked their own language keep it.')}
                 </p>

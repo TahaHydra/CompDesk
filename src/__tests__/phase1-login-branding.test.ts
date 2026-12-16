@@ -84,7 +84,7 @@ describe('Phase 1 sign-in behavior', () => {
     it('preserves multiline login descriptions as text rather than HTML', () => {
         const signInPage = source('src/app/auth/signin/page.tsx');
         expect(signInPage).toContain('whitespace-pre-line');
-        expect(signInPage).toContain('{branding.loginDescription}');
+        expect(signInPage).toContain("{localizedBrandingText('loginDescription', branding.loginDescription, t)}");
         expect(signInPage).not.toContain('dangerouslySetInnerHTML');
     });
 });
@@ -95,7 +95,7 @@ describe('Phase 1 branding behavior', () => {
         expect(brandingSettings.indexOf('if (query.isError)')).toBeLessThan(
             brandingSettings.indexOf('if (query.isLoading || !form)')
         );
-        expect(brandingSettings).toContain("query.error instanceof Error ? query.error.message");
+        expect(brandingSettings).toContain("query.error instanceof Error ? t(query.error.message)");
         expect(brandingSettings).toContain('query.refetch()');
         expect(brandingSettings).toContain("'Retry'");
     });

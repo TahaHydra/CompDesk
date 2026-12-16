@@ -7,11 +7,12 @@ const mockPrisma = {
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
-jest.mock('@/lib/permissions', () => ({ getQueueInboxQueueIds: jest.fn().mockResolvedValue(null), getAgentAccessibleQueueIds: jest.fn().mockResolvedValue([]) }));
+jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), loadStaffScope: jest.fn().mockResolvedValue(jest.requireActual('./helpers/staff-scope').GLOBAL_SCOPE) }));
 
 import { readFileSync } from 'fs';
 import path from 'path';
 import { GET as getNotifications } from '@/app/api/notifications/route';
+import { translate } from '@/lib/i18n';
 import { notificationText } from '@/lib/notification-text';
 import { scopesFromSelection } from '@/lib/tag-scope';
 
@@ -60,8 +61,10 @@ describe('notification wording', () => {
         expect(notificationText({ type, content: '  Please retry after the update  ' }, t)).toEqual({ title, detail: 'Please retry after the update' });
     });
 
-    it('uses a change sentence as the title', () => {
-        expect(notificationText({ type: 'STATUS_CHANGE', content: 'Status changed from NEW to OPEN' }, t)).toEqual({ title: 'Status changed from NEW to OPEN' });
+    it('uses a change sentence as the title, in the reader’s language', () => {
+        const change = { type: 'STATUS_CHANGE', content: 'Status changed from NEW to PENDING_USER' };
+        expect(notificationText(change, (key, values) => translate('en', key, values), 'en')).toEqual({ title: 'Status changed from New to Pending User' });
+        expect(notificationText(change, (key, values) => translate('fr', key, values), 'fr')).toEqual({ title: 'Statut modifié : Nouveau → En attente de l’utilisateur' });
         expect(notificationText({ type: 'ESCALATED', content: null }, t)).toEqual({ title: 'escalated' });
     });
 });
@@ -95,7 +98,7 @@ describe('UI wiring', () => {
         const panel = shell.slice(shell.indexOf('<PopoverContent align="end"'), shell.indexOf('</PopoverContent>'));
         expect(panel).not.toContain('<ScrollArea');
         expect(panel).toContain('collisionPadding');
-        expect(panel).toContain('notificationText(n, t)');
+        expect(panel).toContain('notificationText(n, t, language, statusMode)');
     });
 
     it('edits tag availability with department and grouped category lists', () => {

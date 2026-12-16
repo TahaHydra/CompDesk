@@ -7,7 +7,7 @@ CompDesk exposes authenticated internal routes and an API-key-protected `/api/v1
 - Internal authentication: Auth.js session cookie.
 - External authentication: `X-API-Key` with the required client scope.
 - IDs: UUID strings.
-- Validation errors: HTTP `400` with `{ "error": "...", "details": { ... } }`.
+- Validation errors: HTTP `400` with `{ "error": "...", "details": { ... } }`. Messages are in English; ticket form errors also return `issues`, described under `POST /api/tickets`.
 - Authorization failures: `401` when unauthenticated, `403` when authenticated but forbidden.
 - Conflicts that would damage history: `409`.
 - Archived departments, categories, and templates are not offered for new tickets.
@@ -69,7 +69,21 @@ Super Admin only. `GET` returns `{ language, following, chosen }`: the workspace
 
 ### `POST /api/users/bulk-activation`
 
-Super Admin only. Send `{ "isActive": true, "ids": [uuid, …] }` (up to 1,000) or `{ "isActive": true, "filter": { "q": "", "status": "inactive" } }` to use the Admin → Users search. A filter may match at most 10,000 accounts. Enabling skips addresses ending in `.invalid`; disabling skips your own account, refuses to remove the last active Super Admin and revokes sessions. Returns `{ updated, skippedPlaceholderEmail, skippedSelf }`. `GET /api/users` accepts `status=all|active|inactive` with the paging parameters.
+Super Admin only. Send `{ "isActive": true, "ids": [uuid, …] }` (up to 1,000) or `{ "isActive": true, "filter": { "q": "", "status": "inactive" } }` to use the Admin → Users search. A filter may match at most 10,000 accounts. Enabling skips addresses ending in `.invalid`; disabling skips your own account, refuses to remove the last active Super Admin and revokes sessions. Returns `{ updated, skippedPlaceholderEmail, skippedSelf }`. `GET /api/users` accepts `status=all|active|inactive` and `department=all|none|uuid` (`none` finds accounts without any department) with the paging parameters, and the bulk filter accepts the same `department`.
+
+### `PATCH /api/users`
+
+Super Admin only. `queueIds` replaces a staff member's whole-department agent assignments; it is kept for older clients, and `PUT /api/users/[id]/access` is the preferred way to change them. A department where the person already has selected categories is refused with 400. `requestQueueIds` replaces the private departments where a requester can open tickets; it is refused with 400 for any other role. New assignments must target active departments. Each change is audited.
+
+### `GET` / `PUT /api/users/[id]/access`
+
+Super Admin only. `GET` returns the direct agent `grants` (`departmentIds`, `categoryIds`), what comes from groups and administrator roles, and the `effective` access they add up to (`null` for a Super Admin).
+
+`PUT { "grants": { "departmentIds": [], "categoryIds": [] }, "expected": { … } }` replaces the direct agent grants in one transaction; administrator, requester and group grants are not touched. `expected` is the `grants` value you read: if it no longer matches, the answer is 409. Optionally, `categoryDepartments` maps each chosen category id to the department it had when you read it; if one has moved since, the answer is 409 and nothing is saved. When sent, it must name every chosen category (400 otherwise). A category of a department that is also listed is refused with 400, as are new grants on inactive departments or archived categories. Returns `{ unreachableAssignments }`, the number of open tickets still assigned to the person that they can no longer open.
+
+### `GET /api/users/search`
+
+Finds people for pickers: `kind=requester|assignee`, `q`, `limit`, and optionally `queueId`. With `kind=assignee`, `queueId` and `categoryId` (empty for a ticket without a category), it returns only people who can take such a ticket.
 
 ### `GET` / `PUT /api/settings/people-privacy`
 
@@ -150,7 +164,9 @@ Super Admin only. Removes an unreferenced uploaded icon. Deletion returns `409` 
 
 ### `GET /api/queues`
 
-Returns departments scoped to the requester: public departments for users, assigned departments for agents, explicitly administered departments for department admins, and all departments for Super Admins. Department admins and Super Admins can add `includeInactive=true` within their scope.
+Returns departments scoped to the requester: for users, public departments and the private ones they were given [request access](PERMISSIONS.md#where-requesters-can-open-tickets) to; for agents, assigned departments and those containing an assigned category; explicitly administered departments for department admins, and all departments for Super Admins. Department admins and Super Admins can add `includeInactive=true` within their scope.
+
+Each department includes `organization`: `{ id, name }` or `null`. For requesters and agents, and for department admins with `accessible=true`, it also has `wholeDepartment`. `false` means that only some categories are open to the caller, so a ticket needs one of them.
 
 ### `POST /api/queues`
 
@@ -181,7 +197,7 @@ Super Admin only. Permanent deletion is allowed only when no categories or ticke
 
 ### `GET /api/categories?queueId=uuid`
 
-Returns active categories belonging to exactly that department. `queueId` is mandatory for users and agents. A department admin may list only categories in administered departments and may add `includeInactive=true`; a Super Admin may list all departments.
+Returns active categories belonging to exactly that department. `queueId` is mandatory for users and agents. An agent of selected categories receives only those. A department admin may list only categories in departments they can access, and may add `includeInactive=true` for administered ones; a Super Admin may list all departments.
 
 ### `POST /api/categories`
 
@@ -201,13 +217,59 @@ Names are unique within one department, so different departments may both use `N
 
 ### `PATCH /api/categories`
 
-A Super Admin can rename, activate/archive, move an unused category, and set its template override. Moving is rejected when tickets already reference the category.
+A Super Admin can rename, activate/archive, move an unused category, and set its template override. Moving is rejected with 409 when tickets already reference the category or when agents are assigned to it.
 
 Both roles can also send `suggestedArticleIds`: up to three distinct published Help Center article ids, in display order (an empty array removes the suggestions). Unpublished articles, or articles in an unpublished collection, are rejected with 400. A department admin can patch only `id`, `templateId` and `suggestedArticleIds`, and only for a category in an administered department. The override may use any active template in the shared library; `null` inherits the department default. The server rejects category edits and assignments outside that scope.
+
+### `POST /api/categories/bulk`
+
+`{ "action": "archive" | "restore", "ids": [uuid, …] }` is for Super Admins. `{ "action": "assign_template", "ids": [uuid, …], "templateId": "uuid-or-null" }` is also open to department admins; the whole request is refused with 403 if one category is outside the departments they administer. Up to 500 categories per request. Returns `{ updated, unchanged, missing }`.
+
+### `POST /api/categories/copy`
+
+Super Admin only. `{ "categoryIds": [uuid, …], "queueIds": [uuid, …], "preview": false }` creates an independent copy of each category in each department. A department that already has a category with the same name is reported and left unchanged. `preview: true` returns the same report without creating anything.
 
 ### `DELETE /api/categories?id=uuid`
 
 Super Admin only. Archives by default. Add `mode=hard` only for an unreferenced category. Referenced categories are never detached from historical tickets.
+
+## Organizations
+
+Super Admin only. Creating one requires `feature_organizations_enabled`.
+
+- `GET /api/organizations` lists organizations with their departments, administrators and groups.
+- `POST /api/organizations` takes `{ "name": "North branch", "description": "Optional" }`.
+- `PATCH /api/organizations` takes `id` and any of `name`, `description`, `administratorIds` and `departmentIds`. The two lists replace the current ones. Administrators must be active users with the `ADMIN` role. While Organizations is turned off, only requests that empty `administratorIds` or `departmentIds` are accepted; anything else answers 409.
+- `DELETE /api/organizations?id=uuid` answers 409 while the organization has departments, administrators or groups.
+
+If `departmentIds` moves departments, the first answer is 409 with `code: "REVIEW_REQUIRED"` and a `review`: for each department its ticket count, its old and new organization, and the administrators who gain or lose its administration, including those who could already open its tickets as agents. Nothing is saved. Repeat the request with `reviewToken` set to `review.token` to confirm it. If the outcome changed in between, a new review is returned.
+
+Turning `feature_organizations_enabled` off through `PATCH /api/settings` answers 409 while an organization is in use.
+
+## Teams
+
+`feature_teams_enabled` must be on. While it is off, teams are kept, nothing is shared, and creating or changing one answers 409.
+
+Super Admin only:
+
+- `GET /api/teams` lists teams with their members and departments.
+- `POST /api/teams` takes `name`, `sharing` (`ALWAYS`, `DEFAULT_ON` or `DEFAULT_OFF`), `members` as `[{ "userId": "uuid", "access": "OWN" | "READ" | "REPLY" }]`, `sharedDepartmentIds`, `openDepartmentIds` and optionally `shareExisting`. New members must be active requesters.
+- `PATCH /api/teams` takes the same fields with `id` and the `version` that was read, and replaces the whole team. It answers 409 when someone else changed the team.
+- `DELETE /api/teams?id=uuid` ends the sharing. Tickets and accounts stay.
+- `GET /api/teams/people?q=` finds active requesters.
+
+Requesters:
+
+- `GET /api/teams/mine?queueId=uuid` returns `seesTickets` and the teams a new ticket in that department can be shared with, with the names of those who would see it.
+- `GET /api/tickets?view=team` lists the tickets colleagues share. Every other `view` keeps returning the caller's own tickets.
+- `POST /api/tickets` accepts `sharedTeamIds`. Without it, each team's `sharing` decides. Teams the requester is not in are ignored.
+- `PUT /api/tickets/[id]/teams` takes `{ "teamId": "uuid", "shared": true }`, from the ticket's requester only.
+
+`PUT /api/tickets/[id]/follow` takes `{ "following": true }` to follow or `{ "following": false }` to unfollow. Staff and team members can follow tickets they can open unless they are the requester.
+
+`GET /api/tickets/[id]` adds `teams`, `following` (null when the caller cannot follow) and `conversationPermissions.canReply`.
+
+In `GET /api/tickets`, requester and assignee email fields match searches only when the caller can see the address. Team searches exclude both email fields. Requester and team lists exclude internal notes from `_count.timeline`. These rules also apply when filtering and paging through results.
 
 ## Ticket Templates
 
@@ -235,7 +297,7 @@ Admin only. Returns a template and usage. `previewRole=USER|AGENT|ADMIN|SUPER_AD
 
 ### `PATCH /api/ticket-form-templates/[id]`
 
-Admin only. Replaces the editable definition and increments `version`. Each field contains a stable key, label, type, built-in identifier when applicable, placeholder/help text, required/default/options/validation/condition rules, role visibility/editability, order, width, and active state.
+Admin only. Replaces the editable definition and increments `version`. Each field contains a stable key, label, type, built-in identifier when applicable, placeholder/help text, required/default/options/validation/condition rules, role visibility/editability, order, width, active state, and the optional `showInDetails`.
 
 Supported types: `TEXT`, `TEXTAREA`, `DROPDOWN`, `MULTISELECT`, `CHECKBOX`, `DATE`, `FILE`.
 
@@ -261,7 +323,7 @@ The route verifies that the category belongs to the department and returns only 
 
 ### `GET /api/tickets`
 
-Lists tickets with role scoping and filters including `view`, `status`, `priority`, `queueId`, `search`, `assigneeId`, `sortBy`, `sortOrder`, `page`, and `limit`.
+Lists tickets with role scoping. Filters: `view`, `search`, `title`, `ticketKey`, `ticketId`, `status` and `priority` (comma-separated values), `queueId`, `categoryId`, `requesterId`, `assigneeId` (or `unassigned`), `tagIds`, and `createdFrom` / `createdBefore` (ISO 8601 in UTC, such as `2026-12-14T00:00:00Z`). Order with `sort` (`key`, `title`, `department`, `requester`, `assignee`, `status`, `priority`, `createdAt`, `updatedAt`) and `direction` (`asc` or `desc`); the default is the newest first. Tickets whose title or priority is hidden from the caller's role come last when ordered by that field. Page with `page` and `limit` (at most 50).
 
 ### `POST /api/tickets`
 
@@ -283,6 +345,8 @@ Creates a ticket from the server-resolved effective form.
 
 Do not send a template ID. The server independently resolves it, rejects cross-department categories, unknown/hidden/inaccessible fields, wrong types, invalid options, failed conditions, and missing required values. Compatibility fields (`title`, `description`, `priority`, `severity`, `tagIds`, `formData`, `attachments`) remain accepted for existing API clients but are mapped into the same resolved validation path.
 
+When values are invalid, the response keeps the English sentences in `details` and adds `issues`: for each field, the message key and its values, so a client can show the error in its own language. Priorities (`LOW`, `NORMAL`, `HIGH`, `URGENT`), severities (`S1`–`S4`), statuses and roles keep the same values in every language.
+
 At creation, CompDesk stores the resolved template ID/version, an immutable schema snapshot, and sanitized values. If a visible Title field is absent, the server generates a deterministic internal title from the category or template name.
 
 ### `GET /api/tickets/[id]`
@@ -290,6 +354,8 @@ At creation, CompDesk stores the resolved template ID/version, an immutable sche
 Returns the accessible ticket, conversation, category history, SLA/lock data, attachments, and role-filtered `historicalForm`. Raw schema snapshots and inaccessible stored fields are not exposed.
 
 ### `PATCH /api/tickets/[id]`
+
+Staff can change `queueId` or `categoryId` only to a place whose tickets they can open (403 otherwise). The answer is 409 while an assignee cannot open the ticket there.
 
 Updates permitted ticket columns. Routing changes independently verify that the category belongs to the target department. End users cannot change routing, assignment, priority, severity, or tags.
 
@@ -303,18 +369,34 @@ Updates permitted ticket columns. Routing changes independently verify that the 
 
 ### Comments and escalation
 
-- `POST /api/tickets/[id]/comments`
+- `POST /api/tickets/[id]/comments` takes `{ "content": "text", "isInternal": false }`. It may also take `rich`, a formatted document (below); the stored `content` is then its plain text and `content` may be left out. `PATCH` takes `eventId` with `content` and/or `rich`; an edit without `rich` removes the earlier formatting.
+- For a reply with files, upload each file without `ticketId` when the user sends. Include the returned UUIDs in `temporaryAttachmentIds` on the comment and explicitly set `isInternal` to `true` for a staff note or `false` for a public reply. Use the same UUIDs in `image.attrs.attachmentId` for inline screenshots. The server accepts only the caller's unexpired uploads. It saves the message and files together with the same visibility. A rejected comment leaves the temporary uploads available until expiry.
 - `POST /api/tickets/[id]/escalate` (agent/admin)
+
+### Formatted text
+
+`rich` on comments and `descriptionRich` on `POST /api/tickets` are documents shaped like `{ "type": "doc", "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "Hello", "marks": [ { "type": "bold" } ] } ] } ] }`.
+
+- Blocks: `paragraph`, `heading` (`level` 2 or 3), `bulletList` and `orderedList` of `listItem`, `blockquote`, `codeBlock`, `horizontalRule`, and `image` with `attrs: { attachmentId, alt }`. Inline: `text` and `hardBreak`.
+- Marks: `bold`, `italic`, `underline`, `strike`, `code`, `link` (`https:`, `http:` or a single `mailto:` address), `textStyle` with a preset `color` or `fontSize`, and `highlight` with a preset `color` (see `src/lib/rich-text.ts`).
+- Unknown blocks are refused with 400. Unknown marks, colors outside the presets and unsafe links are dropped and their text kept. Limits: 5,000 nodes, 12 levels of nesting, 256 KB of JSON and the usual 10,000 characters of text.
+- Text is cleaned like a plain message: markup such as `<b>` or `<!--` is removed, so the document says exactly what the plain text says.
+- An `image` must be an image attachment of the same ticket, not removed or quarantined, that every reader can open: requesters and staff for a public comment. A new ticket's description cannot contain images.
+- Responses keep returning the plain `content` and `description`. The formatted version is in a comment's `metadata.rich` and, only from `GET /api/tickets/[id]` and when the Description field is visible to the caller, in `descriptionRich`. Display it only while its plain text equals the stored text.
 
 ## Uploads
 
 ### `POST /api/upload`
 
-Authenticated multipart upload for ticket form files. Optional `ticketId` attaches directly to an accessible ticket; without it, the file is placed in temporary storage until ticket creation. Maximum 10 MB. Stored extensions are derived from the accepted MIME type, image/PDF signatures are checked, SVG is rejected, paths are randomized, and access is verified before any ticket-directory write.
+Authenticated multipart upload. Omit `ticketId` for a temporary upload. The response includes `temporaryId` and `expiresAt` for replies, along with the existing `url` for ticket forms. Passing `ticketId` immediately attaches the file to the ticket, so reserve that option for standalone uploads. Maximum 10 MB. Stored extensions are derived from the accepted MIME type, image/PDF signatures are checked, SVG is rejected, paths are randomized, and access is verified before any ticket-directory write.
 
 ### `GET` / `DELETE /api/upload/[id]`
 
 Download or remove an attachment subject to ticket authorization.
+
+### `GET /api/upload/[id]/preview`
+
+The same checks as a download on every request: ticket access, attachment visibility, not removed, not quarantined. PNG, JPEG, WebP and GIF (first frame) return a WebP image re-encoded without metadata, at most 320 pixels (`size=thumb`, the default) or 1,600 pixels (`size=large`) on the longest side. Text returns `{ "kind": "text", "text", "truncated" }` (first 256 KB) and CSV `{ "kind": "table", "rows", "truncated" }` (200 rows, 30 columns). Any other type answers 415. Responses are `private, no-store` and sandboxed. Making a new image preview is limited to 120 per 10 minutes per person (429); previews already made are not counted. A busy server answers 503.
 
 ## Other internal routes
 
@@ -326,7 +408,7 @@ Download or remove an attachment subject to ticket authorization.
 - `/api/groups`
 - `/api/audit-logs`
 - `/api/email-activity` (Super Admin only)
-- `/api/settings`, `/api/settings/test-email`, and `/api/settings/quick-link-icons`
+- `/api/settings`, `/api/settings/mail`, `/api/settings/test-email`, and `/api/settings/quick-link-icons`
 - `/api/api-clients`
 - `/api/webhooks` and `/api/webhooks/[id]/deliveries` (Super Admin only)
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canAccessQueue } from '@/lib/permissions';
+import { canRequestAt } from '@/lib/permissions';
 import { localizedHelpFields } from '@/lib/help-center';
 import { normalizeLanguage } from '@/lib/i18n';
 import { PUBLISHED_ARTICLE_WHERE } from '@/lib/help-suggestions';
@@ -21,13 +21,10 @@ export async function GET(req: NextRequest) {
 
         const category = await prisma.category.findFirst({
             where: { id: categoryId.data, isActive: true, archivedAt: null },
-            select: { queueId: true, queue: { select: { isActive: true, isPublic: true } } },
+            select: { queueId: true },
         });
         if (!category) return NextResponse.json([]);
-        const role = session.user.role;
-        const allowed = role === 'SUPER_ADMIN'
-            || (role === 'USER' ? category.queue.isActive && category.queue.isPublic : await canAccessQueue(session.user.id, role, category.queueId));
-        if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        if (!(await canRequestAt(session.user.id, session.user.role, { queueId: category.queueId, categoryId: categoryId.data }))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
         const [links, user] = await Promise.all([
             prisma.categoryHelpArticle.findMany({

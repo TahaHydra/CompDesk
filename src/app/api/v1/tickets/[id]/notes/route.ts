@@ -6,7 +6,7 @@ import logger from '@/lib/logger';
 import { apiClientCanAccessQueue, auditExternalApiRequest, authenticateApiRequest } from '@/lib/api-clients';
 import { consumeDatabaseRateLimit } from '@/lib/database-rate-limit';
 import { getFeatureFlag } from '@/lib/feature-flags';
-import { canAccessQueue, isAgentRole } from '@/lib/permissions';
+import { canHandleTicketsAt, isAgentRole } from '@/lib/permissions';
 import { normalizeEmail } from '@/lib/email-identity';
 import { assertApiResponseSafe } from '@/lib/api-dto';
 
@@ -66,13 +66,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (!author && !authorEmail) {
             const administrators = await prisma.user.findMany({ where: { role: 'ADMIN', isActive: true }, orderBy: { createdAt: 'asc' } });
             for (const candidate of administrators) {
-                if (await canAccessQueue(candidate.id, candidate.role, ticket.queueId)) {
+                if (await canHandleTicketsAt(candidate.id, candidate.role, ticket)) {
                     author = candidate;
                     break;
                 }
             }
         }
-        if (author && !(await canAccessQueue(author.id, author.role, ticket.queueId))) {
+        if (author && !(await canHandleTicketsAt(author.id, author.role, ticket))) {
             await auditExternalApiRequest({ req, client, scope: 'tickets:write', queueId, result: 'invalid_author_scope', target: id });
             return NextResponse.json({ error: 'The note author cannot access this department' }, { status: 400 });
         }

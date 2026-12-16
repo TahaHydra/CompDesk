@@ -1,19 +1,11 @@
 'use client';
 
-import {
-    createContext,
-    useCallback,
-    useContext,
-    useEffect,
-    useMemo,
-    useState,
-} from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-type Theme = 'light' | 'dark' | 'system';
+type Theme = 'light' | 'dark';
 
 interface ThemeContextValue {
     theme: Theme;
-    resolvedTheme: 'light' | 'dark';
     setTheme: (theme: Theme) => void;
 }
 
@@ -21,58 +13,29 @@ const THEME_STORAGE_KEY = 'compdesk-theme';
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function getSystemTheme(): 'light' | 'dark' {
-    if (typeof window === 'undefined') return 'light';
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
 function applyThemeClass(theme: Theme) {
     const root = document.documentElement;
-    const resolvedTheme = theme === 'system' ? getSystemTheme() : theme;
-    root.classList.toggle('dark', resolvedTheme === 'dark');
-    root.style.colorScheme = resolvedTheme;
+    root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-    const [theme, setThemeState] = useState<Theme>('system');
-    const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+    const [theme, setThemeState] = useState<Theme>('light');
 
     const setTheme = useCallback((nextTheme: Theme) => {
         setThemeState(nextTheme);
         localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
         applyThemeClass(nextTheme);
-        setResolvedTheme(nextTheme === 'system' ? getSystemTheme() : nextTheme);
     }, []);
 
+    // Light unless this browser chose dark. The script in the root layout applies the same rule before the first paint.
     useEffect(() => {
-        const storedTheme = localStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
-        const initialTheme = storedTheme ?? 'system';
+        const initialTheme: Theme = localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
         setThemeState(initialTheme);
         applyThemeClass(initialTheme);
-        setResolvedTheme(initialTheme === 'system' ? getSystemTheme() : initialTheme);
     }, []);
 
-    useEffect(() => {
-        const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-        const handler = () => {
-            if (theme === 'system') {
-                applyThemeClass('system');
-                setResolvedTheme(getSystemTheme());
-            }
-        };
-
-        mediaQuery.addEventListener('change', handler);
-        return () => mediaQuery.removeEventListener('change', handler);
-    }, [theme]);
-
-    const value = useMemo(
-        () => ({
-            theme,
-            resolvedTheme,
-            setTheme,
-        }),
-        [theme, resolvedTheme, setTheme]
-    );
+    const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
 
     return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
@@ -84,4 +47,3 @@ export function useTheme() {
     }
     return context;
 }
-

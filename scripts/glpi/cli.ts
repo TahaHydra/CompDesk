@@ -10,10 +10,12 @@ import { parseEnvFile } from '../orchestrator-core.mjs';
 import { resolveRuntimeEnvFiles } from '@/lib/runtime-paths';
 import { verifyFileRoots } from './files';
 import {
-    applyMigration, deletedCounts, deletedReferences, inspectDestination, previewMigration, startImport, verifySourceBinding,
+    applyMigration, deletedCounts, deletedReferences, inspectDestination, previewMigration, requireOrganizations, reviewOrganizations,
+    reviewTicketForm, startImport, verifySourceBinding,
     type AttachmentIssue,
 } from './destination';
-import { createMigrationMapper } from './mapping';
+import { backfillFormatting } from './formatting';
+import { createMigrationMapper, nativeKeyLabel, planTicketFields } from './mapping';
 import { readGlpi, validTimeZone } from './source';
 
 const help = `GLPI 11 → CompDesk
@@ -29,7 +31,14 @@ The guided command reads GLPI, shows a preview and asks before importing.
   --files PATH            Read-only snapshot of the GLPI files directory.
   --report PATH           Save a JSON summary and every unresolved attachment ID.
   --env-file PATH         Load GLPI connection settings from a private file.
+  --entity-organizations  Group private departments by top-level GLPI entity. Root stays separate.
+  --entra-object-ids      Set the Microsoft Entra object ID of new users from the GLPI singlesignon plugin.
+  --ticket-fields         Import custom ticket fields and their values from the GLPI Fields plugin.
+  --plain-ticket-keys     Use ticket keys like HEAD-OFFICE-123, without GLPI- in front. Keep it on every retry.
+  --technical-history     Add one internal note per ticket with its GLPI change log and related records.
   --restore-deleted       Recreate records deleted in CompDesk after an earlier import.
+  --backfill-formatting   Import nothing. Give tickets and follow-ups imported earlier their formatting back.
+  --ticket KEY            With --backfill-formatting: only this CompDesk ticket, shown before and after.
   --source-timezone ZONE  GLPI server time zone for dates stored without one, such as Europe/Paris.
   --assume-utc            Read GLPI dates stored without a time zone as UTC.
   --help                  Show this help.
@@ -73,7 +82,7 @@ async function loadRuntime() {
 
 const deletedLabels: Record<string, string> = {
     users: 'Users', groups: 'Groups', departments: 'Departments', categories: 'Categories',
-    helpCollections: 'Knowledge base collections', knowledgeArticles: 'Knowledge articles', tickets: 'Tickets',
+    helpCollections: 'Knowledge base collections', knowledgeArticles: 'Knowledge articles', ticketForms: 'Ticket forms', tickets: 'Tickets',
 };
 
 function printIssues(issues: AttachmentIssue[]) {
@@ -90,7 +99,10 @@ async function main() {
     const { values } = parseArgs({ options: {
         help: { type: 'boolean', short: 'h' }, 'dry-run': { type: 'boolean' }, apply: { type: 'boolean' }, yes: { type: 'boolean' },
         source: { type: 'string' }, files: { type: 'string' }, 'env-file': { type: 'string' }, report: { type: 'string' },
-        'restore-deleted': { type: 'boolean' }, 'source-timezone': { type: 'string' }, 'assume-utc': { type: 'boolean' },
+        'entity-organizations': { type: 'boolean' }, 'entra-object-ids': { type: 'boolean' }, 'ticket-fields': { type: 'boolean' },
+        'plain-ticket-keys': { type: 'boolean' }, 'technical-history': { type: 'boolean' }, 'restore-deleted': { type: 'boolean' },
+        'source-timezone': { type: 'string' }, 'assume-utc': { type: 'boolean' },
+        'backfill-formatting': { type: 'boolean' }, ticket: { type: 'string' },
     } });
     if (values.help) {
         console.log(help);
@@ -99,6 +111,8 @@ async function main() {
     if ((values['dry-run'] && values.apply) || (values.yes && !values.apply)) {
         throw new Error('Use --dry-run for preview only, or --apply --yes for unattended import.');
     }
+    const backfill = Boolean(values['backfill-formatting']);
+    if (values.ticket !== undefined && !backfill) throw new Error('--ticket is only used with --backfill-formatting.');
     const zone = values['source-timezone'];
     if (zone !== undefined && values['assume-utc']) throw new Error('Use either --source-timezone or --assume-utc.');
     if (zone !== undefined && !validTimeZone(zone)) throw new Error('Use an IANA time zone such as Europe/Paris with --source-timezone.');
@@ -153,8 +167,12 @@ async function main() {
         if (caFile && tls !== 'required') throw new Error('A GLPI CA file requires TLS.');
         const source = await ask('Source label', values.source ?? get('GLPI_SOURCE'), 'glpi');
         if (!/^[a-z0-9][a-z0-9-]{0,22}[a-z0-9]$/.test(source)) throw new Error('Use a source label of 2–24 lowercase letters, numbers or hyphens, with a letter or number at each end.');
+        const plainTicketKeys = Boolean(values['plain-ticket-keys']);
+        if (plainTicketKeys && nativeKeyLabel(source)) {
+            throw new Error('With --plain-ticket-keys this label would give imported tickets keys like those CompDesk issues itself. Choose another label.');
+        }
         const secret = await password();
-        const fileInput = await ask('GLPI files directory (leave blank for tickets and history only)', values.files ?? get('GLPI_FILES_DIR'));
+        const fileInput = backfill ? '' : await ask('GLPI files directory (leave blank for tickets and history only)', values.files ?? get('GLPI_FILES_DIR'));
         const files = fileInput ? await realpath(fileInput).catch(() => { throw new Error('The GLPI files directory could not be opened. Check its path and permissions.'); }) : undefined;
         if (files && !(await stat(files)).isDirectory()) throw new Error('The GLPI files path must be a directory.');
         await verifyFileRoots(files);
@@ -174,34 +192,84 @@ async function main() {
                 ca: caFile ? await readFile(caFile, 'utf8') : undefined } : undefined,
         };
         console.log('\nChecking the CompDesk destination and reading the GLPI snapshot.');
-        const target = await inspectDestination(db, source);
+        const target = await inspectDestination(db, source, plainTicketKeys);
+        const entityOrganizations = Boolean(values['entity-organizations']);
+        if (entityOrganizations) await requireOrganizations(db);
+        const entraObjectIds = Boolean(values['entra-object-ids']);
+        const technicalHistory = Boolean(values['technical-history']);
         const progress = (message: string) => console.log(`  ${message}`);
-        snapshot = await readGlpi(mysql, progress, zone);
+        snapshot = await readGlpi(mysql, progress, zone, { enabled: entityOrganizations, binding: target.binding?.value },
+            { entraObjectIds, ticketFields: values['ticket-fields'] });
         verifySourceBinding(target, snapshot.fingerprint);
-        const mapper = createMigrationMapper(snapshot.data, source, target.emails);
+        if (backfill) {
+            if (!target.binding) throw new Error('Nothing was imported under this label. Use the label of the earlier import.');
+            const confirm = async (changes: number) => Boolean(values.yes || (ui
+                && (await ui.question(`\nConfirm you have a CompDesk database backup. Type FORMAT to update ${changes.toLocaleString()} record(s). `, { signal: interrupt.signal })) === 'FORMAT'));
+            const result = await backfillFormatting(db, snapshot.pages, { source, ticket: values.ticket, log: message => console.log(message), confirm: values['dry-run'] ? undefined : confirm });
+            if (!result.written) console.log('\nNothing was changed.');
+            return;
+        }
+        const ticketFields = values['ticket-fields'] ? planTicketFields(snapshot.data, source, snapshot.schema) : undefined;
+        const mapper = createMigrationMapper(snapshot.data, source, target.emails, entityOrganizations,
+            { ticketFields, heldObjectIds: entraObjectIds ? target.objectIds : undefined, plainTicketKeys, technicalHistory, existingNames: target.names });
         const sourcePages = snapshot.pages;
         async function* pages() {
-            for await (const batch of sourcePages()) yield mapper.mapTickets(batch);
+            for await (const batch of sourcePages(ticketFields?.tables)) yield mapper.mapTickets(batch);
         }
         const preview = await previewMigration(db, pages, target, files, progress);
         const plan = mapper.finishPreview();
+        const ticketForm = await reviewTicketForm(db, plan);
+        const formFields = new Set(ticketForm?.template.fields.filter(field => field.isActive).map(field => field.fieldKey));
+        const fieldRowsWithoutTicket = ticketFields && await snapshot.unmatchedFieldRows(ticketFields.tables);
+        const organizationReview = entityOrganizations ? await reviewOrganizations(db, plan, source) : undefined;
+        const newOrganizations = organizationReview?.create.length ?? 0;
+        const newLinks = organizationReview?.links.filter(link => link.status === 'create').length ?? 0;
+        const existingLinks = organizationReview?.links.filter(link => link.status === 'linked').length ?? 0;
+        const needsReview = (organizationReview?.links.length ?? 0) - newLinks - existingLinks;
+        // An organization only takes its planned name when this run creates it.
+        const renamedRecords = plan.renamed.filter(record => record.kind !== 'organization'
+            || organizationReview?.create.some(item => item.id === record.compDeskId));
         const deleted = await deletedReferences(db, plan, source);
         const deletedInCompDesk = deletedCounts(deleted, preview.deleted.tickets);
         const deletedTotal = Object.values(deletedInCompDesk).reduce((total, count) => total + count, 0) + preview.deleted.orphanedTickets;
         const localTimeColumns = snapshot.localTimeColumns;
         const timeZoneMissing = localTimeColumns.length > 0 && zone === undefined && !values['assume-utc'];
+        const createdUsers = (restore: boolean) => plan.users.filter(user => user.id && !target.userIds.has(user.id)
+            && (restore || !deleted.user.has(user.id)));
         const summarize = (restore: boolean) => {
             const waiting = restore ? preview.deleted : { tickets: 0, orphanedTickets: 0, historyEntries: 0, attachments: 0, attachmentBytes: 0, issues: [] };
-            const newUsers = plan.users.filter(user => user.id && !target.userIds.has(user.id) && (restore || !deleted.user.has(user.id))).length;
+            const created = createdUsers(restore);
+            const formStatus = !plan.ticketForm ? 'none' : ticketForm ? 'existing'
+                : !deleted['ticket-form'].size ? 'create' : restore ? 'restore' : 'deleted';
             return {
                 source, glpiVersion: snapshot!.version,
-                newUsers, existingUsers: plan.users.filter(user => user.id && target.userIds.has(user.id)).length,
+                newUsers: created.length, existingUsers: plan.users.filter(user => user.id && target.userIds.has(user.id)).length,
+                // Object IDs are written only with a new user. A user imported earlier keeps what CompDesk has.
+                ...(entraObjectIds && {
+                    entraObjectIdsToSet: created.filter(user => user.entraObjectId).length,
+                    entraObjectIdsNotUpdated: plan.users.filter(user => user.entraObjectId && target.userIds.has(user.id!)
+                        && target.objectIds.get(user.entraObjectId) !== user.id).length,
+                    entraObjectIdReview: plan.entraReview,
+                }),
                 newTickets: preview.totalTickets - preview.existingTickets - preview.deleted.tickets - preview.deleted.orphanedTickets
                     + waiting.tickets + waiting.orphanedTickets,
-                existingTickets: preview.existingTickets,
-                departments: plan.queues.length, categories: plan.categories.length,
+                existingTickets: preview.existingTickets, plainTicketKeys, ticketKeyExample: plan.ticketKeyExample,
+                // An existing form decides which fields imported tickets show. A deleted one leaves them on the system form.
+                ...(ticketFields && {
+                    ticketForm: { id: ticketFields.id, name: ticketFields.name, status: formStatus },
+                    ticketFields: ticketFields.fields.map(({ data, ...field }) => ({
+                        ...field, fieldKey: data.fieldKey, label: data.label, type: data.type, required: data.required,
+                        ticketsWithValue: plan.fieldValueCounts[data.fieldKey] ?? 0,
+                        onForm: ticketForm ? formFields.has(data.fieldKey) : formStatus !== 'deleted',
+                    })),
+                    ticketFieldsNotImported: ticketFields.notImported, ticketFieldRowsWithoutTicket: fieldRowsWithoutTicket,
+                }),
+                departments: plan.queues.length, categories: plan.categories.length, renamedRecords,
+                ...(organizationReview && { newOrganizations, newLinks, existingLinks, linksNeedingReview: needsReview, organizationReview: organizationReview.links }),
                 groups: plan.groups.length, knowledgeArticles: plan.articles.length,
                 historyEntries: preview.historyEntries + waiting.historyEntries, existingHistoryEntries: preview.existingHistoryEntries,
+                // GLPI's change log and related records are not timeline entries. With the option each new ticket gets them in one note.
+                technicalHistory: { written: technicalHistory, sourceRecords: plan.technicalRecords, ...(technicalHistory && { truncatedNotes: plan.truncatedNotes }) },
                 initialMemberships: target.binding ? 0 : plan.groupMembers.length,
                 attachmentsReady: preview.attachmentsReady + waiting.attachments,
                 attachmentsNeedingAttention: preview.issues.length + waiting.issues.length,
@@ -217,15 +285,78 @@ async function main() {
         console.log(`\nMigration preview for ${target.target.replace(/[\x00-\x1f\x7f]/g, '')} · GLPI ${snapshot.version}\n`);
         for (const [label, count] of Object.entries({
             'New users (disabled pending review)': summary.newUsers, 'Previously imported users': summary.existingUsers,
+            ...(entraObjectIds && {
+                'Microsoft Entra object IDs to set on new users': summary.entraObjectIdsToSet ?? 0,
+                'Previously imported users not given their GLPI object ID': summary.entraObjectIdsNotUpdated ?? 0,
+            }),
             'Initial group memberships': summary.initialMemberships,
             'New tickets': summary.newTickets, 'Previously imported tickets': summary.existingTickets,
+            ...(ticketFields && {
+                'Custom ticket fields': ticketFields.fields.length, 'Custom ticket fields not imported': ticketFields.notImported.length,
+                'Custom field rows without a GLPI ticket': Object.values(fieldRowsWithoutTicket ?? {}).reduce((total, count) => total + count, 0),
+            }),
             'Departments': summary.departments, 'Categories': summary.categories, 'Groups': summary.groups,
+            'Names changed to stay unique': renamedRecords.length,
+            ...(organizationReview && {
+                'New organizations': newOrganizations, 'New department links': newLinks, 'Already linked': existingLinks, 'Entity links needing review': needsReview,
+            }),
             'Knowledge articles (drafts)': summary.knowledgeArticles, 'Source timeline entries': summary.historyEntries,
             'Attachments ready to copy': summary.attachmentsReady,
             'Attachment data to copy (bytes)': summary.attachmentBytes,
         })) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
         for (const [label, count] of Object.entries(plan.warnings)) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
         for (const warning of snapshot.warnings) console.log(`  ${warning}`);
+        const clean = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+        for (const record of renamedRecords.slice(0, 10)) {
+            console.log(`  The ${record.kind} ${clean(record.glpiName)} becomes ${clean(record.name)} (${record.reason}).`);
+        }
+        if (renamedRecords.length > 10) console.log('  Use --report for every changed name in renamedRecords.');
+        console.log(technicalHistory ? '  GLPI records gathered in one internal note per ticket:'
+            : '  GLPI records left out of ticket timelines. Add --technical-history to keep them in one internal note per ticket:');
+        for (const [label, count] of Object.entries(plan.technicalRecords)) console.log(`  ${count.toLocaleString().padStart(8)}  ${label}`);
+        if (plan.truncatedNotes) console.log(`  ${plan.truncatedNotes.toLocaleString()} of these notes are shortened to fit. The GLPI backup has the rest.`);
+        if (organizationReview) {
+            console.log('  Each top-level GLPI entity groups its own department and descendants. Root stays separate. No administrator grants are imported.');
+            console.log('  Organization administrators can access every ticket in their branch. Review this grouping before granting access.');
+            const sizes = new Map<string, number>();
+            for (const link of organizationReview.links) {
+                if (link.status === 'create' && link.organizationId) sizes.set(link.organizationId, (sizes.get(link.organizationId) ?? 0) + 1);
+            }
+            for (const { id, name } of organizationReview.create.slice(0, 10)) {
+                console.log(`  ${clean(name)} → ${sizes.get(id)} private department(s)`);
+            }
+            if (needsReview) console.log('  Some links need manual review in Admin → Organizations. Existing assignments stay in place.');
+            if (needsReview || sizes.size > 10) console.log('  Use --report for the complete entity map in organizationReview.');
+        } else {
+            console.log('  Entities map to private departments. To also create organizations for new entities, preview with --entity-organizations.');
+        }
+        console.log('  New departments are private: nobody can open a ticket in them until you make one public in Departments, or give people access in Users.');
+        if (plan.ticketKeyExample) {
+            console.log(`  Ticket keys look like ${plan.ticketKeyExample}.` + (plainTicketKeys ? ' Keep --plain-ticket-keys on every retry of this label.'
+                : target.binding ? '' : ' To leave out GLPI-, preview with --plain-ticket-keys.'));
+        }
+        if (entraObjectIds) {
+            console.log('  CompDesk can match a user to their Microsoft account by this object ID at sign-in. Accounts stay disabled until you enable them.');
+            if (summary.entraObjectIdsNotUpdated) console.log('  Users imported earlier are never updated, so this run gives them no object ID.');
+            if (plan.entraReview.length) console.log('  Some users got no object ID. Use --report for the list in entraObjectIdReview.');
+        }
+        if (ticketFields) {
+            for (const field of (summary.ticketFields ?? []).slice(0, 10)) {
+                console.log(`  ${clean(field.label)} (${field.type}${field.required ? ', required' : ''}) → ${field.ticketsWithValue.toLocaleString()} ticket(s) with a value`
+                    + (field.onForm ? '' : ' · not on the form in CompDesk, so not shown'));
+            }
+            for (const field of ticketFields.notImported.slice(0, 10)) {
+                console.log(`  Not imported: ${clean(field.label)} (${clean(field.type)}, ${field.reason})`);
+            }
+            console.log({
+                none: '  No custom ticket field can be imported, so no form is created.',
+                create: '  These fields are added to a new ticket form, the default form of departments created by this import.',
+                restore: '  The imported ticket form was deleted in CompDesk and will be created again.',
+                existing: '  The imported ticket form already exists and stays as it is in CompDesk.',
+                deleted: '  The imported ticket form was deleted in CompDesk, so tickets imported now record the system form without these fields. Use --restore-deleted to create it again.',
+            }[summary.ticketForm?.status ?? 'none']);
+            if (ticketFields.fields.length > 10 || ticketFields.notImported.length > 10) console.log('  Use --report for every field in ticketFields and ticketFieldsNotImported.');
+        }
         if (target.binding) console.log('  Retry with existing source label. Group memberships and removals will be preserved.');
         if (deletedTotal) {
             console.log(`\nDeleted in CompDesk after an earlier import (${restore ? 'will be restored' : 'will be skipped'}):`);
@@ -258,12 +389,15 @@ async function main() {
             && (await ui.question('\nConfirm you have a CompDesk database and attachment backup. Type IMPORT to write the records. ',
                 { signal: interrupt.signal })) === 'IMPORT'));
         ui?.close();
-        const identityReview = plan.identities;
+        const newObjectIds = new Map(createdUsers(restore).flatMap(user => user.entraObjectId ? [[user.id, user.entraObjectId]] : []));
+        const identityReview = plan.identities.map(person => newObjectIds.has(person.compDeskUserId)
+            ? { ...person, entraObjectId: newObjectIds.get(person.compDeskUserId) } : person);
         if (apply) {
             const outcome = summarize(restore);
             const result = startImport(preview, restore);
             try {
-                await applyMigration(db, plan, pages, target, files, preview, { label: source, fingerprint: snapshot.fingerprint }, result, progress);
+                await applyMigration(db, plan, pages, target, files, preview,
+                    { label: source, fingerprint: snapshot.fingerprint, organizationReview, ticketForm }, result, progress);
             } catch (error) {
                 // Keep a record of what was written before the failure.
                 if (report) {

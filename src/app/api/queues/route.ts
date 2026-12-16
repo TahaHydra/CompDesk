@@ -5,9 +5,11 @@ import { auditLog } from '@/lib/audit';
 import {
     canAdministerQueue,
     getAdministeredQueueIds,
-    getAgentAccessibleQueueIds,
-    getQueueInboxQueueIds,
     isAdminRole,
+    loadStaffScope,
+    navigableQueueWhere,
+    scopeCovers,
+    requestableQueueWhere,
 } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { redactPerson } from '@/lib/people-privacy';
@@ -23,6 +25,7 @@ const queueInclude = {
         select: { id: true, role: true, user: { select: { id: true, name: true, email: true, role: true, isActive: true } } },
     },
     defaultTemplate: { select: { id: true, name: true, isActive: true, archivedAt: true } },
+    organization: { select: { id: true, name: true } },
 } satisfies Prisma.QueueInclude;
 
 async function activeTemplateExists(id: string | null | undefined) {
@@ -41,21 +44,17 @@ export async function GET(req: NextRequest) {
         const includeInactive = url.searchParams.get('includeInactive') === 'true';
         const accessible = url.searchParams.get('accessible') === 'true';
         const where: Prisma.QueueWhereInput = {};
+        const scope = await loadStaffScope(session.user.id, session.user.role);
 
         if (session.user.role === 'SUPER_ADMIN') {
             if (!includeInactive) where.isActive = true;
         } else if (session.user.role === 'ADMIN') {
-            const queueIds = accessible
-                ? await getQueueInboxQueueIds(session.user.id, session.user.role) ?? []
-                : await getAdministeredQueueIds(session.user.id);
-            where.id = { in: queueIds };
+            Object.assign(where, accessible ? navigableQueueWhere(scope) : { id: { in: await getAdministeredQueueIds(session.user.id) } });
             if (!includeInactive) where.isActive = true;
         } else if (session.user.role === 'AGENT') {
-            where.id = { in: await getAgentAccessibleQueueIds(session.user.id) };
-            where.isActive = true;
+            Object.assign(where, navigableQueueWhere(scope), { isActive: true });
         } else {
-            where.isPublic = true;
-            where.isActive = true;
+            Object.assign(where, await requestableQueueWhere(session.user.id));
         }
 
         const queues = await prisma.queue.findMany({ where, include: queueInclude, orderBy: { name: 'asc' } });
@@ -76,6 +75,9 @@ export async function GET(req: NextRequest) {
             description: queue.description,
             isActive: queue.isActive,
             isPublic: queue.isPublic,
+            organization: queue.organization,
+            // False for an agent of selected categories, who cannot file a ticket without one of them.
+            wholeDepartment: session.user.role === 'USER' || scopeCovers(scope, { queueId: queue.id, categoryId: null }),
         })));
     } catch (error) {
         logger.error('Failed to fetch departments', { error });

@@ -152,9 +152,9 @@ function PersonCardBody({ personId, ticketId, fallbackName }: { personId: string
                     <p className="break-words font-semibold leading-tight">{data.name}</p>
                     {data.jobTitle ? <p className="break-words text-xs text-muted-foreground">{data.jobTitle}</p> : null}
                     <div className="mt-1.5 flex flex-wrap gap-1">
-                        {data.isSelf ? <Badge variant="outline" className="text-[11px]">{t('You')}</Badge> : null}
-                        {label ? <Badge variant="secondary" className="text-[11px]">{t(label)}</Badge> : null}
-                        {data.isActive === false ? <Badge variant="inactive" className="text-[11px]">{t('Inactive account')}</Badge> : null}
+                        {data.isSelf ? <Badge variant="outline" className="text-xs">{t('You')}</Badge> : null}
+                        {label ? <Badge variant="secondary" className="text-xs">{t(label)}</Badge> : null}
+                        {data.isActive === false ? <Badge variant="inactive" className="text-xs">{t('Inactive account')}</Badge> : null}
                     </div>
                 </div>
             </div>

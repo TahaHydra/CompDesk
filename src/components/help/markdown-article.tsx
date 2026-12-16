@@ -55,9 +55,9 @@ export function MarkdownArticle({ content, className }: { content: string; class
             const level = heading[1].length;
             const text = heading[2];
             const id = headingId(text);
-            if (level === 1) nodes.push(<h1 key={index} id={id} className="mt-10 scroll-mt-24 text-3xl font-semibold">{renderInline(text)}</h1>);
-            if (level === 2) nodes.push(<h2 key={index} id={id} className="mt-10 scroll-mt-24 border-t pt-8 text-2xl font-semibold">{renderInline(text)}</h2>);
-            if (level === 3) nodes.push(<h3 key={index} id={id} className="mt-7 scroll-mt-24 text-lg font-semibold">{renderInline(text)}</h3>);
+            if (level === 1) nodes.push(<h1 key={index} id={id} className="mt-8 scroll-mt-24 text-2xl font-semibold">{renderInline(text)}</h1>);
+            if (level === 2) nodes.push(<h2 key={index} id={id} className="mt-10 scroll-mt-24 border-t pt-8 text-lg font-semibold">{renderInline(text)}</h2>);
+            if (level === 3) nodes.push(<h3 key={index} id={id} className="mt-6 scroll-mt-24 text-base font-semibold">{renderInline(text)}</h3>);
             index += 1;
             continue;
         }
@@ -68,7 +68,7 @@ export function MarkdownArticle({ content, className }: { content: string; class
                 items.push(lines[index].trim().replace(/^[-*]\s+/, ''));
                 index += 1;
             }
-            nodes.push(<ul key={`ul-${index}`} className="my-4 list-disc space-y-2 pl-6 text-[15px] leading-7 text-foreground/90">{items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item)}</li>)}</ul>);
+            nodes.push(<ul key={`ul-${index}`} className="my-4 list-disc space-y-2 pl-6 text-base leading-7 text-foreground/90">{items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item)}</li>)}</ul>);
             continue;
         }
 
@@ -78,12 +78,12 @@ export function MarkdownArticle({ content, className }: { content: string; class
                 items.push(lines[index].trim().replace(/^\d+\.\s+/, ''));
                 index += 1;
             }
-            nodes.push(<ol key={`ol-${index}`} className="my-4 list-decimal space-y-2 pl-6 text-[15px] leading-7 text-foreground/90">{items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item)}</li>)}</ol>);
+            nodes.push(<ol key={`ol-${index}`} className="my-4 list-decimal space-y-2 pl-6 text-base leading-7 text-foreground/90">{items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item)}</li>)}</ol>);
             continue;
         }
 
         if (line.startsWith('> ')) {
-            nodes.push(<blockquote key={index} className="my-5 border-l-2 border-primary/50 bg-muted/35 px-4 py-3 text-[15px] leading-7 text-muted-foreground">{renderInline(line.slice(2))}</blockquote>);
+            nodes.push(<blockquote key={index} className="my-5 border-l-2 border-primary/50 bg-muted/35 px-4 py-3 text-base leading-7 text-muted-foreground">{renderInline(line.slice(2))}</blockquote>);
             index += 1;
             continue;
         }
@@ -94,7 +94,7 @@ export function MarkdownArticle({ content, className }: { content: string; class
             paragraph.push(lines[index].trim());
             index += 1;
         }
-        nodes.push(<p key={`p-${index}`} className="my-4 text-[15px] leading-7 text-foreground/88">{renderInline(paragraph.join(' '))}</p>);
+        nodes.push(<p key={`p-${index}`} className="my-4 text-base leading-7 text-foreground/88">{renderInline(paragraph.join(' '))}</p>);
     }
 
     return <div className={cn('help-article', className)}>{nodes}</div>;

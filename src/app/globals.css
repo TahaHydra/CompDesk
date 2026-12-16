@@ -24,7 +24,7 @@
     --border: 220 15% 87%;
     --input: 220 15% 84%;
     --ring: var(--brand-primary, 243 75% 59%);
-    --radius: 0.7rem;
+    --radius: 12px;
 
     --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
@@ -64,8 +64,7 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
-  h1,
-  h2 {
+  h1 {
     font-family: var(--font-display);
     letter-spacing: -0.02em;
   }
@@ -150,22 +149,33 @@
   @apply bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-gray-300;
 }
 
-/* Priority colors */
-.priority-low {
-  @apply bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300;
+/* Priority and severity colors. Super Admins pick from these presets (src/lib/ticket-levels.ts);
+   src/__tests__/ticket-levels.test.ts checks their contrast in both themes. */
+.tone {
+  background-color: var(--tone-bg);
+  border-color: var(--tone-border);
+  color: var(--tone-fg);
 }
 
-.priority-normal {
-  @apply bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300;
-}
+.tone-slate { --tone-bg: #f1f5f9; --tone-fg: #334155; --tone-border: #cbd5e1; }
+.tone-blue { --tone-bg: #dbeafe; --tone-fg: #1e40af; --tone-border: #93c5fd; }
+.tone-cyan { --tone-bg: #cffafe; --tone-fg: #155e75; --tone-border: #67e8f9; }
+.tone-green { --tone-bg: #dcfce7; --tone-fg: #166534; --tone-border: #86efac; }
+.tone-amber { --tone-bg: #fef3c7; --tone-fg: #92400e; --tone-border: #fcd34d; }
+.tone-orange { --tone-bg: #ffedd5; --tone-fg: #9a3412; --tone-border: #fdba74; }
+.tone-red { --tone-bg: #fee2e2; --tone-fg: #991b1b; --tone-border: #fca5a5; }
+.tone-pink { --tone-bg: #fce7f3; --tone-fg: #9d174d; --tone-border: #f9a8d4; }
+.tone-violet { --tone-bg: #ede9fe; --tone-fg: #5b21b6; --tone-border: #c4b5fd; }
 
-.priority-high {
-  @apply bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300;
-}
-
-.priority-urgent {
-  @apply bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300;
-}
+.dark .tone-slate { --tone-bg: #1e293b; --tone-fg: #cbd5e1; --tone-border: #475569; }
+.dark .tone-blue { --tone-bg: #172554; --tone-fg: #93c5fd; --tone-border: #1e40af; }
+.dark .tone-cyan { --tone-bg: #083344; --tone-fg: #67e8f9; --tone-border: #155e75; }
+.dark .tone-green { --tone-bg: #052e16; --tone-fg: #86efac; --tone-border: #166534; }
+.dark .tone-amber { --tone-bg: #451a03; --tone-fg: #fcd34d; --tone-border: #92400e; }
+.dark .tone-orange { --tone-bg: #431407; --tone-fg: #fdba74; --tone-border: #9a3412; }
+.dark .tone-red { --tone-bg: #450a0a; --tone-fg: #fca5a5; --tone-border: #991b1b; }
+.dark .tone-pink { --tone-bg: #500724; --tone-fg: #f9a8d4; --tone-border: #9d174d; }
+.dark .tone-violet { --tone-bg: #2e1065; --tone-fg: #c4b5fd; --tone-border: #5b21b6; }
 
 /* Animations */
 @keyframes slideIn {
@@ -250,4 +260,44 @@
   .animate-rise {
     opacity: 1;
   }
+}
+
+/* Ticket viewers: the eye blinks and glances left, then right. */
+.viewer-eye-lid,
+.viewer-eye-pupil {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .viewer-eye-lid { animation: viewer-eye-blink 6s ease-in-out infinite; }
+    .viewer-eye-pupil { animation: viewer-eye-glance 6s ease-in-out infinite; }
+}
+
+@keyframes viewer-eye-blink {
+    0%, 4%, 10%, 62%, 68%, 70%, 76%, 100% { transform: scaleY(1); }
+    7%, 65%, 73% { transform: scaleY(0.08); }
+}
+
+@keyframes viewer-eye-glance {
+    0%, 14%, 56%, 100% { transform: translateX(0); }
+    20%, 32% { transform: translateX(-4px); }
+    38%, 50% { transform: translateX(4px); }
+}
+
+/* Formatted message editor (src/components/rich-text). Only layout: content colors come from presets. */
+@layer components {
+    .rich-editor ul { list-style: disc; padding-left: 1.25rem; }
+    .rich-editor ol { list-style: decimal; padding-left: 1.25rem; }
+    .rich-editor h2 { font-size: 1rem; font-weight: 600; margin-top: 0.5rem; }
+    .rich-editor h3 { font-size: 0.875rem; font-weight: 600; margin-top: 0.25rem; }
+    .rich-editor blockquote { margin: 0.375rem 0; border-left: 4px solid hsl(var(--primary) / 0.5); border-radius: 0 10px 10px 0; background: hsl(var(--foreground) / 0.05); padding: 0.5rem 0.75rem; font-size: 0.75rem; color: hsl(var(--foreground) / 0.9); }
+    .rich-editor pre { background: hsl(var(--muted)); border-radius: 0.375rem; padding: 0.75rem; font-family: ui-monospace, monospace; font-size: 0.75rem; overflow-x: auto; }
+    .rich-editor code { background: hsl(var(--muted)); border-radius: 0.25rem; padding: 0 0.25rem; font-size: 0.85em; }
+    .rich-editor pre code { background: none; padding: 0; }
+    .rich-editor a { color: hsl(var(--primary)); text-decoration: underline; }
+    .rich-editor mark { border-radius: 0.125rem; padding: 0 0.125rem; }
+    .rich-editor hr { margin: 0.5rem 0; border-color: hsl(var(--border)); }
+    .rich-editor img.ProseMirror-selectednode { outline: 2px solid hsl(var(--ring)); }
+    .rich-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: hsl(var(--muted-foreground)); }
 }

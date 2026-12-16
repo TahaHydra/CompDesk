@@ -30,6 +30,8 @@ export const updateUserSchema = z.object({
     isActive: z.boolean().optional(),
     jobTitle: jobTitleSchema.optional(),
     queueIds: z.array(z.guid()).max(100).optional(),
+    /** Private departments a requester may open tickets in. Public departments need no entry. */
+    requestQueueIds: z.array(z.guid()).max(100).optional(),
     resetPassword: z.boolean().optional(),
     password: strongPasswordSchema.optional(),
 }).strict().refine(
@@ -41,6 +43,9 @@ export const updateUserSchema = z.object({
 ).refine(
     (value) => !value.queueIds || new Set(value.queueIds).size === value.queueIds.length,
     { message: 'Department assignments must be unique', path: ['queueIds'] }
+).refine(
+    (value) => !value.requestQueueIds || new Set(value.requestQueueIds).size === value.requestQueueIds.length,
+    { message: 'Department assignments must be unique', path: ['requestQueueIds'] }
 );
 
 export const deactivateUserSchema = z.object({

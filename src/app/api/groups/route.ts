@@ -14,6 +14,8 @@ export async function GET() {
             include: {
                 _count: { select: { members: true } },
                 queueAssignments: { include: { queue: { select: { id: true, name: true } } } },
+                categoryAssignments: { include: { category: { select: { id: true, name: true, queueId: true } } } },
+                organizationAssignments: { include: { organization: { select: { id: true, name: true } } } },
             },
             orderBy: { name: 'asc' },
         });

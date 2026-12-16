@@ -45,7 +45,7 @@ export function ProfileJobTitle({ initialJobTitle }: { initialJobTitle: string |
     return (
         <Card className="border shadow-sm">
             <CardHeader className="bg-muted/30 pb-4">
-                <CardTitle className="flex items-center gap-2 text-lg"><BriefcaseBusiness className="h-4 w-4" />{t('Job title')}</CardTitle>
+                <CardTitle className="flex items-center gap-2"><BriefcaseBusiness className="h-4 w-4" />{t('Job title')}</CardTitle>
                 <CardDescription>{t('Optional. Shown on your person card to the people allowed to see it.')}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-2 p-4 sm:flex-row">

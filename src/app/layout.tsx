@@ -1,7 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
-import { Toaster } from '@/components/ui/toaster';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { BrandingProvider } from '@/components/providers/branding-provider';
@@ -68,12 +67,9 @@ export const viewport: Viewport = {
 const themeInitScript = `
 (() => {
   try {
-    const key = 'compdesk-theme';
-    const saved = localStorage.getItem(key) || 'system';
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const resolved = saved === 'system' ? (prefersDark ? 'dark' : 'light') : saved;
-    document.documentElement.classList.toggle('dark', resolved === 'dark');
-    document.documentElement.style.colorScheme = resolved;
+    const theme = localStorage.getItem('compdesk-theme') === 'dark' ? 'dark' : 'light';
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.style.colorScheme = theme;
   } catch {}
 })();
 `;
@@ -102,7 +98,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <ThemeProvider>
                             <QueryProvider>
                                 {children}
-                                <Toaster />
                             </QueryProvider>
                         </ThemeProvider>
                     </LanguageProvider>

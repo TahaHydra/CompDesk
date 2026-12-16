@@ -125,7 +125,7 @@ export function SavedRepliesMenu({ draft, onInsert, disabled = false }: {
     return (
         <Popover open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
             <PopoverTrigger asChild>
-                <Button type="button" variant="outline" size="sm" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} className="ml-auto gap-1.5 font-normal">
+                <Button type="button" variant="outline" size="sm" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} className="gap-1.5 font-normal sm:ml-auto">
                     <Bookmark className="h-3.5 w-3.5" />
                     {t('Saved replies')}
                     <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
@@ -157,6 +157,7 @@ export function SavedRepliesMenu({ draft, onInsert, disabled = false }: {
                                 value={search}
                                 onChange={(event) => { setSearch(event.target.value); setActive(0); }}
                                 onKeyDown={onListKey}
+                                type="search"
                                 placeholder={t('Search saved replies…')}
                                 aria-label={t('Search saved replies…')}
                                 className="h-8 pl-8"
@@ -172,7 +173,7 @@ export function SavedRepliesMenu({ draft, onInsert, disabled = false }: {
                             {visibleMine.length > 0 ? visibleMine.map((_, index) => renderEntry(entries[index], index)) : null}
                             {visibleShared.length > 0 ? (
                                 <>
-                                    <p className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('Shared responses')}</p>
+                                    <p className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('Shared responses')}</p>
                                     {visibleShared.map((_, offset) => renderEntry(entries[visibleMine.length + offset], visibleMine.length + offset))}
                                 </>
                             ) : null}

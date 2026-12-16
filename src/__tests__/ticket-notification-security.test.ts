@@ -6,15 +6,18 @@ const mockPrisma = {
     ticketWatcher: { findMany: jest.fn() },
     ticketAssignee: { create: jest.fn() },
     user: { findMany: jest.fn(), findUnique: jest.fn() },
-    appSetting: { findMany: jest.fn() },
+    appSetting: { findMany: jest.fn(), findUnique: jest.fn() },
     emailDelivery: { createMany: mockCreateDeliveries },
     $transaction: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('@/lib/tickets/current-access', () => ({ holdAccounts: async (_tx: unknown, ids: string[]) => { const { user } = await mockAuth(); return new Map(ids.map((id) => [id, user.role])); } }));
 jest.mock('@/lib/permissions', () => ({
+    ...jest.requireActual('@/lib/permissions'),
     canAccessTicket: jest.fn().mockResolvedValue(true),
-    canAccessQueue: jest.fn().mockResolvedValue(true),
+    canHandleTicketsAt: jest.fn().mockResolvedValue(true),
+    canRequestAt: jest.fn().mockResolvedValue(true),
     isAgentRole: () => true,
 }));
 jest.mock('@/lib/api-dto', () => ({
@@ -26,18 +29,16 @@ jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/tickets/[id]/comments/route';
+import { staffAtWhere } from '@/lib/permissions';
 import { POST as escalate } from '@/app/api/tickets/[id]/escalate/route';
 
-const person = (id: string, role: string, membershipRoles: string[] = [], isActive = true) => ({
-    id, email: `${id}@example.com`, role, isActive,
-    queueMemberships: membershipRoles.map((membershipRole) => ({ role: membershipRole })), groupMemberships: [],
-});
+const person = (id: string, role: string) => ({ id, email: `${id}@example.com`, role, isActive: true });
 
 beforeEach(() => {
     jest.clearAllMocks();
     mockAuth.mockResolvedValue({ user: { id: 'author', role: 'AGENT' } });
     mockPrisma.ticket.findUnique.mockResolvedValue({
-        id: 'ticket', key: 'TCK-1', title: 'Title', requesterId: 'requester', queueId: 'current-department',
+        id: 'ticket', key: 'TCK-1', title: 'Title', requesterId: 'requester', queueId: 'current-department', categoryId: 'current-category',
         firstPublicResponseAt: new Date(), requester: { id: 'requester', email: 'requester@example.com' }, assignments: [],
     });
     mockPrisma.timelineEvent.create.mockResolvedValue({ id: 'comment' });
@@ -45,36 +46,42 @@ beforeEach(() => {
     mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
 });
 
-it('queues only active recipients with current ticket access after a move or membership change', async () => {
-    const candidates = [
-        person('former-agent', 'AGENT'), person('disabled-agent', 'AGENT', ['agent'], false),
-        person('demoted-agent', 'USER', ['agent']), person('wrong-admin-membership', 'AGENT', ['admin']),
-        person('current-agent', 'AGENT', ['agent']), person('requester', 'USER'),
-        person('department-admin', 'ADMIN', ['admin']), person('global-admin', 'SUPER_ADMIN'),
-        { ...person('group-agent', 'AGENT'), groupMemberships: [{ group: { queueAssignments: [{ role: 'agent' }] } }] },
-    ];
-    mockPrisma.ticketWatcher.findMany.mockResolvedValue(candidates.map((user) => ({ user })));
-    mockPrisma.user.findMany.mockResolvedValue(candidates);
+it('queues only recipients the current grants allow, whatever they watch or are assigned', async () => {
+    // The database applies the rule; who matches it is covered in category-access-postgres.test.ts.
+    mockPrisma.user.findMany.mockResolvedValue([person('requester', 'USER'), person('current-agent', 'AGENT')]);
     const response = await POST(new NextRequest('http://localhost/api/tickets/ticket/comments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Comment' }),
     }), { params: Promise.resolve({ id: 'ticket' }) });
     expect(response.status).toBe(201);
     const jobs = mockCreateDeliveries.mock.calls[0][0].data;
-    expect(jobs.map((job: { recipientId: string }) => job.recipientId).sort()).toEqual([
-        'current-agent', 'department-admin', 'global-admin', 'group-agent', 'requester',
-    ]);
-    expect(jobs[0]).toEqual({
+    expect(jobs.map((job: { recipientId: string }) => job.recipientId).sort()).toEqual(['current-agent', 'requester']);
+    const { where } = mockPrisma.user.findMany.mock.calls[0][0];
+    expect(where).toMatchObject({ isActive: true, id: { not: 'author' } });
+    expect(where.AND[1]).toEqual({ OR: [{ id: 'requester', role: 'USER' }, staffAtWhere({ queueId: 'current-department', categoryId: 'current-category' })] });
+    expect(jobs.find((job: { recipientId: string }) => job.recipientId === 'current-agent')).toEqual({
         event: 'PUBLIC_COMMENT', ticketId: 'ticket', recipientId: 'current-agent', timelineIds: ['comment'],
         createdAt: expect.any(Date), nextAttemptAt: expect.any(Date),
     });
 });
 
-it('never sends internal note content by email', async () => {
+it('queues internal notes for assigned and following staff only, never the requester', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([person('assigned-agent', 'AGENT')]);
     const response = await POST(new NextRequest('http://localhost/api/tickets/ticket/comments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Internal note', isInternal: true }),
     }), { params: Promise.resolve({ id: 'ticket' }) });
     expect(response.status).toBe(201);
-    expect(mockCreateDeliveries).not.toHaveBeenCalled();
+    const { where } = mockPrisma.user.findMany.mock.calls[0][0];
+    // Staff only, never the author, and the requester only when assigned.
+    expect(where).toMatchObject({ isActive: true, id: { not: 'author' }, role: { not: 'USER' } });
+    expect(where.AND).toEqual([
+        { OR: [
+            { ticketAssignments: { some: { ticketId: 'ticket' } } },
+            { id: { not: 'requester' }, watchedTickets: { some: { ticketId: 'ticket' } } },
+        ] },
+        staffAtWhere({ queueId: 'current-department', categoryId: 'current-category' }),
+    ]);
+    const jobs = mockCreateDeliveries.mock.calls[0][0].data;
+    expect(jobs).toEqual([expect.objectContaining({ event: 'INTERNAL_NOTE', recipientId: 'assigned-agent', timelineIds: ['comment'] })]);
 });
 
 it('records a skipped public reply when the dedicated email preference is disabled', async () => {

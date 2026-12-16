@@ -18,11 +18,15 @@ export const createTicketSchema = z.object({
     // Compatibility fields for existing API clients. The server maps them into the resolved template.
     title: z.string().max(200).optional(),
     description: z.string().max(10000).optional(),
+    /** Optional formatted description (src/lib/rich-text.ts). When present, the description text is derived from it. */
+    descriptionRich: z.unknown().optional(),
     priority: z.nativeEnum(Priority).optional(),
     severity: z.nativeEnum(Severity).optional(),
     tagIds: z.array(z.guid()).max(100).optional(),
     formData: z.record(z.string(), z.unknown()).optional(),
     attachments: z.array(uploadedFileSchema).max(5).optional(),
+    /** Teams the requester shares the ticket with. Without it, each team's own setting decides. */
+    sharedTeamIds: z.array(z.guid()).max(50).optional(),
 }).strict();
 
 export const updateTicketSchema = z.object({
@@ -41,9 +45,15 @@ export const updateTicketSchema = z.object({
 );
 
 export const createCommentSchema = z.object({
-    content: z.string().min(1, 'Comment cannot be empty').max(10000),
-    isInternal: z.boolean().default(false),
-});
+    content: z.string().max(10000).optional(),
+    /** Optional formatted version (src/lib/rich-text.ts). When present, the content is derived from it. */
+    rich: z.unknown().optional(),
+    isInternal: z.boolean().optional(),
+    temporaryAttachmentIds: z.array(z.uuid()).max(attachmentLimits().maxFilesPerTicket)
+        .refine((ids) => new Set(ids).size === ids.length).optional(),
+}).refine((value) => value.rich !== undefined || Boolean(value.content?.length), { message: 'Comment cannot be empty', path: ['content'] })
+    .refine((value) => !value.temporaryAttachmentIds?.length || value.isInternal !== undefined, { path: ['isInternal'] })
+    .transform((value) => ({ ...value, isInternal: value.isInternal ?? false }));
 
 const queueFieldsSchema = z.object({
     name: z.string().trim().min(1).max(100),

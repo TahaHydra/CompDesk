@@ -58,6 +58,16 @@ describe('Comment validation', () => {
     test('rejects an empty comment', () => {
         expect(createCommentSchema.safeParse({ content: '', isInternal: false }).success).toBe(false);
     });
+
+    test('requires an explicit audience and unique temporary IDs when sending files', () => {
+        const id = '735d10b1-2807-4e56-9cb2-4c0efe53dd66';
+        const draft = { content: 'Screenshot', temporaryAttachmentIds: [id] };
+        expect(createCommentSchema.parse({ content: 'Hello' }).isInternal).toBe(false);
+        expect(createCommentSchema.safeParse(draft).success).toBe(false);
+        expect(createCommentSchema.safeParse({ ...draft, isInternal: true }).success).toBe(true);
+        expect(createCommentSchema.safeParse({ ...draft, isInternal: false }).success).toBe(true);
+        expect(createCommentSchema.safeParse({ ...draft, isInternal: true, temporaryAttachmentIds: [id, id] }).success).toBe(false);
+    });
 });
 
 describe('Department validation', () => {

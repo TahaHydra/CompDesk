@@ -3,15 +3,20 @@ import { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import {
-    canAccessQueue,
     canAdministerQueue,
-    getAdministeredQueueIds,
+    canNavigateQueue,
+    canRequestAt,
     isAdminRole,
+    loadStaffScope,
+    navigableCategoryWhere,
 } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { createCategorySchema, updateCategorySchema } from '@/lib/validations';
 import { replaceCategorySuggestions, SuggestedArticleError } from '@/lib/help-suggestions';
 import logger from '@/lib/logger';
+import { lockCategories } from '@/lib/tickets/category-routing';
+
+class CategoryMoveError extends Error {}
 
 async function validateTemplateAssignment(templateId: string | null | undefined) {
     if (!templateId) return true;
@@ -28,35 +33,27 @@ export async function GET(req: NextRequest) {
         const url = new URL(req.url);
         const queueId = url.searchParams.get('queueId');
         const where: Prisma.CategoryWhereInput = {};
-        let administeredQueueIds: string[] = [];
+        const scope = await loadStaffScope(session.user.id, session.user.role);
 
-        if (session.user.role === 'SUPER_ADMIN') {
-            if (queueId) where.queueId = queueId;
-        } else if (session.user.role === 'ADMIN') {
-            administeredQueueIds = await getAdministeredQueueIds(session.user.id);
-            if (queueId && !(await canAccessQueue(session.user.id, session.user.role, queueId))) {
-                return NextResponse.json({ error: 'You cannot access this department' }, { status: 403 });
-            }
-            where.queueId = queueId ?? { in: administeredQueueIds };
-        } else {
+        if (session.user.role === 'USER') {
             if (!queueId) return NextResponse.json({ error: 'queueId is required' }, { status: 400 });
-            if (session.user.role === 'AGENT') {
-                if (!(await canAccessQueue(session.user.id, session.user.role, queueId))) {
-                    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-                }
-            } else {
-                const queue = await prisma.queue.findFirst({
-                    where: { id: queueId, isActive: true, isPublic: true },
-                    select: { id: true },
-                });
-                if (!queue) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            if (!(await canRequestAt(session.user.id, session.user.role, { queueId, categoryId: null }))) {
+                return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
             where.queueId = queueId;
+        } else if (queueId) {
+            if (!canNavigateQueue(scope, queueId)) return NextResponse.json({ error: 'You cannot access this department' }, { status: 403 });
+            // Agents of selected categories only learn about those.
+            Object.assign(where, navigableCategoryWhere(scope, queueId));
+        } else if (session.user.role === 'ADMIN') {
+            where.queueId = { in: scope.administeredDepartmentIds };
+        } else if (session.user.role !== 'SUPER_ADMIN') {
+            return NextResponse.json({ error: 'queueId is required' }, { status: 400 });
         }
 
         const includeInactive = url.searchParams.get('includeInactive') === 'true'
             && (session.user.role === 'SUPER_ADMIN'
-                || (session.user.role === 'ADMIN' && (!queueId || administeredQueueIds.includes(queueId))));
+                || (session.user.role === 'ADMIN' && (!queueId || scope.administeredDepartmentIds.includes(queueId))));
         if (!includeInactive) Object.assign(where, { isActive: true, archivedAt: null });
         const categories = await prisma.category.findMany({
             where,
@@ -155,6 +152,14 @@ export async function PATCH(req: NextRequest) {
         }
         const { suggestedArticleIds, ...categoryChanges } = changes;
         const category = await prisma.$transaction(async (tx) => {
+            if (changes.queueId && changes.queueId !== existing.queueId) {
+                // Tickets may have been filed here since the check above.
+                await lockCategories(tx, [id]);
+                const uses = await tx.category.findUniqueOrThrow({ where: { id }, select: { _count: { select: { tickets: true, members: true, groups: true } } } });
+                if (uses._count.tickets > 0) throw new CategoryMoveError('A category with historical tickets cannot be moved to another department');
+                // Its agents would silently start working in the other department.
+                if (uses._count.members + uses._count.groups > 0) throw new CategoryMoveError('Remove the agents of this category before moving it to another department');
+            }
             if (suggestedArticleIds) await replaceCategorySuggestions(tx, id, suggestedArticleIds);
             return tx.category.update({
                 where: { id },
@@ -181,6 +186,7 @@ export async function PATCH(req: NextRequest) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
             return NextResponse.json({ error: 'That category name already exists in this department' }, { status: 409 });
         }
+        if (error instanceof CategoryMoveError) return NextResponse.json({ error: error.message }, { status: 409 });
         if (error instanceof SuggestedArticleError) return NextResponse.json({ error: error.message }, { status: 400 });
         logger.error('Failed to update category', { error });
         return NextResponse.json({ error: 'Failed to update category' }, { status: 500 });

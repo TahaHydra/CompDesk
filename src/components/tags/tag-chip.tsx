@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useLanguage } from '@/components/providers/language-provider';
 import { cn } from '@/lib/utils';
 
 export interface TagChipTag { id: string; name: string; color?: string | null }
@@ -27,13 +28,14 @@ export function TagChip({ tag, hint, unavailable = false, size = 'md', onRemove,
     removeLabel?: string;
     className?: string;
 }) {
+    const { t } = useLanguage();
     const color = tagColor(tag.color);
     const chip = (
         <span
             tabIndex={hint ? 0 : undefined}
             className={cn(
                 'inline-flex max-w-full items-center gap-1.5 rounded-full border font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                size === 'sm' ? 'px-2 text-[11px] leading-5' : 'px-2.5 py-0.5 text-xs',
+                size === 'sm' ? 'px-2 text-xs leading-5' : 'px-2.5 py-0.5 text-xs',
                 unavailable && 'border-dashed border-muted-foreground/60 opacity-70',
                 className,
             )}
@@ -46,7 +48,7 @@ export function TagChip({ tag, hint, unavailable = false, size = 'md', onRemove,
                 <button
                     type="button"
                     onClick={onRemove}
-                    aria-label={removeLabel ?? `Remove ${tag.name}`}
+                    aria-label={removeLabel ?? t('Remove tag {name}', { name: tag.name })}
                     className="-mr-1 rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                     <X className="h-3 w-3" />

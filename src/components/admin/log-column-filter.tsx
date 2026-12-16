@@ -1,25 +1,17 @@
 'use client';
 
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ListFilter } from 'lucide-react';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Button } from '@/components/ui/button';
+import { ariaSort, ColumnMenu, type ColumnSort } from '@/components/ui/column-menu';
+import { DateRangeCalendar } from '@/components/ui/date-range-calendar';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import type { LogSortDirection } from '@/lib/log-filters';
 import { cn } from '@/lib/utils';
 
-export type LogColumnSort = {
-    direction?: LogSortDirection;
-    onChange: (direction?: LogSortDirection) => void;
-    date?: boolean;
-};
-
-export function logAriaSort(direction?: LogSortDirection) {
-    return direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : undefined;
-}
+export type LogColumnSort = ColumnSort;
+export const logAriaSort = ariaSort;
 
 export function LogColumnFilter({ label, active, sort, onApply, onClear, children }: {
     label: string;
@@ -30,61 +22,26 @@ export function LogColumnFilter({ label, active, sort, onApply, onClear, childre
     children: ReactNode;
 }) {
     const { t } = useLanguage();
-    const [open, setOpen] = useState(false);
     const [error, setError] = useState('');
-    const content = useRef<HTMLDivElement>(null);
-    const title = t('Filter by {column}', { column: label });
-    const Icon = sort?.direction === 'asc' ? ArrowUp : sort?.direction === 'desc' ? ArrowDown : ListFilter;
 
     return (
-        <Popover open={open} onOpenChange={(next) => { setOpen(next); setError(''); }}>
-            <PopoverTrigger asChild>
-                <button type="button" aria-label={active ? t('{filter} (filter applied)', { filter: title }) : title}
-                    className={cn('inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded px-2 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', active && 'bg-primary/10 text-primary')}>
-                    {label}<Icon className="h-4 w-4" aria-hidden="true" />
-                </button>
-            </PopoverTrigger>
-            <PopoverContent ref={content} align="start" aria-label={title} className="max-w-[calc(100vw-2rem)]"
-                onOpenAutoFocus={(event) => {
-                    const input = content.current?.querySelector<HTMLInputElement>('input:not([type=hidden])');
-                    if (input) { event.preventDefault(); input.focus(); }
-                }}>
-                {sort && (
-                    <div className="mb-3 grid gap-1 border-b pb-3" role="group" aria-label={t('Sort {column}', { column: label })}>
-                        {(['asc', 'desc'] as const).map((direction) => {
-                            const SortIcon = direction === 'asc' ? ArrowUp : ArrowDown;
-                            const label = sort.date
-                                ? direction === 'asc' ? 'Oldest first' : 'Newest first'
-                                : direction === 'asc' ? 'Sort ascending' : 'Sort descending';
-                            return (
-                                <Button key={direction} type="button" size="sm" variant={sort.direction === direction ? 'secondary' : 'ghost'}
-                                    className="justify-start gap-2" aria-pressed={sort.direction === direction}
-                                    onClick={() => { sort.onChange(direction); setOpen(false); }}>
-                                    <SortIcon className="h-4 w-4" aria-hidden="true" />{t(label)}
-                                </Button>
-                            );
-                        })}
-                        {sort.direction && (
-                            <Button type="button" size="sm" variant="ghost" className="justify-start"
-                                onClick={() => { sort.onChange(); setOpen(false); }}>{t('Reset sort')}</Button>
-                        )}
-                    </div>
-                )}
+        <ColumnMenu label={label} active={active} sort={sort} className="uppercase tracking-wide" onOpenChange={() => setError('')}>
+            {(close) => (
                 <form className="space-y-3" onSubmit={(event) => {
                     event.preventDefault();
                     const issue = onApply(new FormData(event.currentTarget));
                     if (issue) setError(t(issue));
-                    else setOpen(false);
+                    else close();
                 }}>
                     {children}
                     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
                     <div className="flex justify-end gap-2">
-                        {active && <Button type="button" size="sm" variant="ghost" onClick={() => { onClear(); setOpen(false); }}>{t('Clear')}</Button>}
+                        {active && <Button type="button" size="sm" variant="ghost" onClick={() => { onClear(); close(); }}>{t('Clear')}</Button>}
                         <Button type="submit" size="sm">{t('Apply filter')}</Button>
                     </div>
                 </form>
-            </PopoverContent>
-        </Popover>
+            )}
+        </ColumnMenu>
     );
 }
 
@@ -158,7 +115,7 @@ function LogChoiceFields({ label, value, allLabel, options = [], source, allowCu
     return (
         <div className="space-y-1.5">
             <Label htmlFor={id}>{t('Search {column} options', { column: label })}</Label>
-            <Input id={id} value={search} maxLength={200} onChange={(event) => { setSearch(event.target.value); setSelection(null); }} />
+            <Input type="search" id={id} value={search} maxLength={200} onChange={(event) => { setSearch(event.target.value); setSelection(null); }} />
             {selected !== null && <input type="hidden" name="value" value={selected} />}
             <fieldset className="min-w-0 max-h-44 overflow-y-auto rounded-md border p-1">
                 <legend className="sr-only">{label}</legend>
@@ -202,25 +159,17 @@ export function LogDateColumnFilter({ label, from, to, sort, onChange }: {
     sort?: LogColumnSort;
     onChange: (from: string, to: string) => void;
 }) {
-    const id = useId();
     const { t } = useLanguage();
+    const active = Boolean(from || to);
     return (
-        <LogColumnFilter label={label} active={Boolean(from || to)} sort={sort}
-            onClear={() => onChange('', '')}
-            onApply={(fields) => {
-                const start = String(fields.get('from') ?? '');
-                const end = String(fields.get('to') ?? '');
-                if (start && end && start > end) return 'End date must be on or after start date';
-                onChange(start, end);
-            }}>
-            <div className="space-y-1.5">
-                <Label htmlFor={id + '-from'}>{t('From date (UTC)')}</Label>
-                <Input id={id + '-from'} name="from" type="date" defaultValue={from} />
-            </div>
-            <div className="space-y-1.5">
-                <Label htmlFor={id + '-to'}>{t('To date (UTC)')}</Label>
-                <Input id={id + '-to'} name="to" type="date" defaultValue={to} />
-            </div>
-        </LogColumnFilter>
+        <ColumnMenu label={label} active={active} sort={sort} wide className="uppercase tracking-wide">
+            {(close) => (
+                <div className="space-y-2">
+                    {/* An email can be due later. */}
+                    <DateRangeCalendar from={from} to={to} future onChange={(first, last) => { onChange(first, last); close(); }} />
+                    {active ? <Button type="button" size="sm" variant="ghost" className="w-full" onClick={() => { onChange('', ''); close(); }}>{t('Clear this filter')}</Button> : null}
+                </div>
+            )}
+        </ColumnMenu>
     );
 }

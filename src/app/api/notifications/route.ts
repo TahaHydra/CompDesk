@@ -2,8 +2,11 @@ import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { getAgentAccessibleQueueIds, getQueueInboxQueueIds } from '@/lib/permissions';
+import { loadStaffScope } from '@/lib/permissions';
+import { broadestTicketView, buildTicketVisibilityWhere } from '@/lib/ticket-search';
+import { teamTicketsWhere } from '@/lib/teams';
 import { projectTicketBuiltIns, projectTicketTimelineEvent } from '@/lib/ticket-form/privacy';
+import { internalNoteInvolvementWhere, ticketInvolvementWhere } from '@/lib/tickets/notification-recipients';
 
 export async function GET() {
     try {
@@ -16,23 +19,20 @@ export async function GET() {
         const parsedLastRead = lastReadSetting ? new Date(lastReadSetting.value) : new Date(0);
         const lastReadAt = Number.isNaN(parsedLastRead.getTime()) ? new Date(0) : parsedLastRead;
 
-        let ticketFilter: Prisma.TicketWhereInput = {};
-        if (role === 'USER') {
-            ticketFilter = { requesterId: userId };
-        } else if (role === 'AGENT') {
-            const departmentIds = await getAgentAccessibleQueueIds(userId);
-            ticketFilter = { queueId: { in: departmentIds.length ? departmentIds : ['__none__'] } };
-        } else if (role === 'ADMIN') {
-            const departmentIds = await getQueueInboxQueueIds(userId, role);
-            ticketFilter = departmentIds?.length
-                ? { queueId: { in: departmentIds } }
-                : { queueId: { in: ['__none__'] } };
-        }
+        const visible = buildTicketVisibilityWhere(userId, role, broadestTicketView(role), await loadStaffScope(userId, role));
+        // A requester also hears about the colleagues' tickets they follow.
+        const shared = await teamTicketsWhere(session.user);
+        // Tickets the person may open today. Reminders they set themselves need nothing more.
+        const ticketFilter: Prisma.TicketWhereInput = shared ? { OR: [visible, { AND: [shared, { watchers: { some: { userId } } }] }] } : visible;
 
+        // Being able to open a ticket is not asking to hear about it: the feed holds the tickets the
+        // person requested, is assigned to or follows. Internal notes reach assigned and following staff only.
         const eventFilter: Prisma.TimelineEventWhereInput = {
-            ticket: ticketFilter,
             userId: { not: userId },
-            ...(role === 'USER' ? { type: { not: 'INTERNAL_NOTE' as const } } : {}),
+            OR: [
+                { type: { not: 'INTERNAL_NOTE' }, ticket: { AND: [ticketFilter, ticketInvolvementWhere(userId)] } },
+                ...(role === 'USER' ? [] : [{ type: 'INTERNAL_NOTE' as const, ticket: { AND: [ticketFilter, internalNoteInvolvementWhere(userId)] } }]),
+            ],
         };
         const [items, unreadCount, reminders, reminderUnread] = await Promise.all([
             prisma.timelineEvent.findMany({

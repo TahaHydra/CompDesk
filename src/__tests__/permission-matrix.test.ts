@@ -6,7 +6,7 @@ function source(relativePath: string) { return fs.readFileSync(path.join(process
 
 describe('central role permission matrix', () => {
     it('documents department ADMIN as scoped and SUPER_ADMIN as global', () => {
-        expect(ROLE_PERMISSION_MATRIX.ADMIN.ticketScope).toBe('administered_or_assigned_departments');
+        expect(ROLE_PERMISSION_MATRIX.ADMIN.ticketScope).toBe('administered_or_assigned_departments_or_categories');
         expect(ROLE_PERMISSION_MATRIX.ADMIN.globalSettings).toBe(false);
         expect(ROLE_PERMISSION_MATRIX.ADMIN.permanentTicketDeletion).toBe(false);
         expect(ROLE_PERMISSION_MATRIX.SUPER_ADMIN.ticketScope).toBe('global');
@@ -15,12 +15,12 @@ describe('central role permission matrix', () => {
         expect(source('docs/PERMISSIONS.md')).toContain('“ADMIN” never means global access');
     });
 
-    it('stays aligned with centralized ticket and queue authorization', () => {
+    it('keeps global access and administrator grants tied to their roles', () => {
+        // Behaviour is covered against PostgreSQL in category-access-postgres.test.ts.
         const permissions = source('src/lib/permissions.ts');
-        expect(permissions).toContain("if (role === 'SUPER_ADMIN') return null");
-        expect(permissions).toContain("if (role === 'ADMIN')");
-        expect(permissions).toContain('getAdministeredQueueIds(userId)');
+        expect(permissions.match(/global: true/g)).toHaveLength(1);
+        expect(permissions).toContain("if (role === 'SUPER_ADMIN') return { ...NO_ACCESS, global: true }");
+        expect(permissions).toContain("role === 'ADMIN' ? queueIds(administeredQueueWhere(userId), db) : Promise.resolve([])");
         expect(permissions).toContain("if (role === 'USER') return ticket.requesterId === userId");
-        expect(permissions).toContain("if (role === 'SUPER_ADMIN') return true");
     });
 });

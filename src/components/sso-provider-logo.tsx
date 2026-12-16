@@ -34,7 +34,7 @@ export function SsoProviderLogo({ provider, className }: { provider: SsoProvider
     const monogram = MONOGRAMS[provider];
     if (monogram) {
         return (
-            <span aria-hidden="true" className={cn(size, 'inline-flex items-center justify-center rounded-full text-[11px] font-bold leading-none text-white')} style={{ backgroundColor: monogram.color }}>
+            <span aria-hidden="true" className={cn(size, 'inline-flex items-center justify-center rounded-full text-xs font-bold leading-none text-white')} style={{ backgroundColor: monogram.color }}>
                 {monogram.letter}
             </span>
         );

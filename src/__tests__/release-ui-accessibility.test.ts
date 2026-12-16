@@ -7,16 +7,11 @@ function source(relativePath: string) {
 
 describe('public release UI accessibility contracts', () => {
     it('uses real focusable links instead of clickable ticket table rows', () => {
-        for (const relativePath of [
-            'src/app/(dashboard)/dashboard/page.tsx',
-            'src/app/(dashboard)/queue/page.tsx',
-            'src/app/(dashboard)/tickets/page.tsx',
-        ]) {
-            const contents = source(relativePath);
-            expect(contents).not.toMatch(/<tr[^>]+(?:onClick|cursor-pointer)/);
-            expect(contents).toContain('focus-visible:ring-2');
-            expect(contents).toContain('href={`/tickets/${ticket.id}`}');
-        }
+        for (const page of ['dashboard', 'queue', 'tickets']) expect(source(`src/app/(dashboard)/${page}/page.tsx`)).toContain('<TicketTable ');
+        const table = source('src/components/tickets/ticket-table.tsx');
+        expect(table).not.toMatch(/<tr[^>]+(?:onClick|cursor-pointer)/);
+        expect(table).toContain('focus-visible:ring-2');
+        expect(table).toContain('href={`/tickets/${ticket.id}`}');
     });
 
     it('respects reduced motion and exposes labelled mobile navigation controls', () => {

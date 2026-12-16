@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { EmailDeliveryState, EmailNotificationEvent, type Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
-import { escapeLogPattern, logDateBounds, logDateFilter, logPage, logSortDirection, logTextFilter, maxLogPage } from '@/lib/log-filters';
+import { escapeLogPattern, logDateBounds, logDateFilter, logMoment, logPage, logSortDirection, logTextFilter, maxLogPage } from '@/lib/log-filters';
 import { emailEventLabels, emailProviderLabels, emailReasonLabels, emailStateLabels } from '@/lib/email-log-labels';
 import { translate } from '@/lib/i18n';
 import logger from '@/lib/logger';
@@ -19,6 +19,8 @@ const query = z.object({
     ticket: logTextFilter,
     dateFrom: logDateFilter,
     dateTo: logDateFilter,
+    createdFrom: logMoment,
+    createdBefore: logMoment,
     search: logTextFilter,
     sort: z.enum(['date', 'event', 'ticket', 'state', 'provider']).optional(),
     direction: logSortDirection.optional(),
@@ -71,7 +73,7 @@ export async function GET(req: NextRequest) {
     const states = view === 'queue' ? active : finished;
     if (state && !states.includes(state)) return json({ error: 'Invalid filters' }, 400);
     if (dateFrom && dateTo && dateFrom > dateTo) return json({ error: 'End date must be on or after start date' }, 400);
-    const bounds = logDateBounds(dateFrom, dateTo);
+    const bounds = logDateBounds(inputs.data);
 
     try {
         if (options) {

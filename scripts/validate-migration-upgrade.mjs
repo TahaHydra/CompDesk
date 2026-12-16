@@ -7,12 +7,15 @@ import pg from 'pg';
 import { verifyDatabaseSchema } from './database-schema.mjs';
 
 const { Client } = pg;
-// Two rehearsals run against throwaway databases:
+// Three rehearsals run against throwaway databases:
 // - historical: the oldest supported upgrade path, whose backfills (assignment timestamps,
 //   ticket versions, installation record) must keep working;
+// - beta.6.1: the last release before the email queue, GLPI import and statistics migrations,
+//   which installations may still skip from; its tickets, assignments and accounts must survive;
 // - latest: the schema of the most recent published release, seeded with the data later
 //   releases touch. Bump LATEST_RELEASE_MIGRATION to the newest shipped migration on every release.
 const HISTORICAL_RELEASE_MIGRATION = '20260727130000_add_multiple_ticket_assignees';
+const BETA_6_RELEASE_MIGRATION = '20261117140000_category_help_suggestions'; // v0.9.0-beta.6 and beta.6.1
 const LATEST_RELEASE_MIGRATION = '20261214120000_glpi_import_records'; // v0.9.0-beta.7
 const sourcePrisma = path.resolve('prisma');
 const suppliedUrl = process.env.MIGRATION_TEST_DATABASE_URL;
@@ -137,7 +140,8 @@ async function seedRealisticPreviousData(databaseUrl) {
     }
 }
 
-async function verifyUpgrade(databaseUrl) {
+/** Backfills ran before beta.6.1, so a later start only has to keep the seeded records. */
+async function verifyUpgrade(databaseUrl, { backfilled = true } = {}) {
     const client = new Client({ connectionString: databaseUrl.toString() });
     await client.connect();
     try {
@@ -155,10 +159,10 @@ async function verifyUpgrade(databaseUrl) {
         if (
             row.ticket_count !== 1
             || row.assignment_count !== 1
-            || row.installation_count !== 1
+            || (backfilled && row.installation_count !== 1)
             || row.normalized_email !== 'owner@example.com'
             || row.ticket_version !== 1
-            || row.assignment_timestamp !== true
+            || (backfilled && row.assignment_timestamp !== true)
         ) {
             throw new Error(`Upgrade verification failed: ${JSON.stringify(row)}`);
         }
@@ -262,7 +266,13 @@ async function verifyLatestReleaseUpgrade(databaseUrl) {
                 (SELECT COUNT(*)::int FROM "canned_responses" WHERE "id" = 'migration-canned') AS canned_response,
                 (SELECT COUNT(*)::int FROM "ticket_reminders" WHERE "id" = 'migration-reminder') AS reminder,
                 (SELECT "value" FROM "app_settings" WHERE "key" = 'feature_attachments_enabled') AS setting,
-                (SELECT COUNT(*)::int FROM "queue_members" WHERE "id" = 'migration-member-agent') AS membership
+                (SELECT COUNT(*)::int FROM "queue_members" WHERE "id" = 'migration-member-agent' AND "role" = 'agent') AS membership,
+                (SELECT COUNT(*)::int FROM "queues" WHERE "organization_id" IS NOT NULL) AS organized_departments,
+                (SELECT COUNT(*)::int FROM "organizations") AS organizations,
+                (SELECT COUNT(*)::int FROM "organization_members") + (SELECT COUNT(*)::int FROM "organization_groups") AS organization_grants,
+                (SELECT COUNT(*)::int FROM "category_members") + (SELECT COUNT(*)::int FROM "category_groups") AS category_grants,
+                (SELECT "category_id" FROM "tickets" WHERE "id" = 'migration-ticket') AS ticket_category,
+                (SELECT "queue_id" FROM "tickets" WHERE "id" = 'migration-ticket') AS ticket_department
         `);
         const expected = {
             ticket_count: 1,
@@ -280,6 +290,14 @@ async function verifyLatestReleaseUpgrade(databaseUrl) {
             reminder: 1,
             setting: 'true',
             membership: 1,
+            // Organizations and category grants start empty: existing departments stay ungrouped
+            // and every existing department grant keeps exactly its previous meaning.
+            organized_departments: 0,
+            organizations: 0,
+            organization_grants: 0,
+            category_grants: 0,
+            ticket_category: 'migration-category',
+            ticket_department: 'migration-queue',
         };
         const mismatched = Object.entries(expected).filter(([key, value]) => row[key] !== value).map(([key]) => key);
         if (mismatched.length > 0) {
@@ -292,6 +310,7 @@ async function verifyLatestReleaseUpgrade(databaseUrl) {
 
 const scenarios = [
     { name: 'historical', boundary: HISTORICAL_RELEASE_MIGRATION, seed: seedRealisticPreviousData, verify: verifyUpgrade },
+    { name: 'beta.6.1', boundary: BETA_6_RELEASE_MIGRATION, seed: seedRealisticPreviousData, verify: (url) => verifyUpgrade(url, { backfilled: false }) },
     { name: 'latest release', boundary: LATEST_RELEASE_MIGRATION, seed: seedLatestReleaseData, verify: verifyLatestReleaseUpgrade },
 ];
 

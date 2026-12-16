@@ -5,7 +5,7 @@ import test from 'node:test';
 const source = fs.readFileSync(new URL('./setup-ui.html', import.meta.url), 'utf8');
 
 test('setup includes the workspace language in the form, payload and final review', () => {
-    assert.match(source, /name="defaultLanguage"[^>]*><option value="en">English<\/option><option value="fr">Français/);
+    assert.match(source, /name="defaultLanguage"[^>]*><option value="en"[^>]*>English<\/option><option value="fr"[^>]*>Français/);
     assert.match(source, /defaultLanguage:value\('defaultLanguage'\)/);
     assert.match(source, /state.identity.defaultLanguage/);
 });
@@ -39,4 +39,13 @@ test('the authentication step offers local, SSO, or both with provider fields an
     assert.match(source, /ssoOnlyNotice/);
     assert.match(source, /Advanced: certificates and client authentication/);
     assert.match(source, /api\/auth\/callback\/\$\{entra\?'microsoft-entra-id':'oidc'\}/);
+});
+
+test('email delivery is optional and keeps certificates behind advanced sections', () => {
+    for (const provider of ['none', 'smtp', 'graph']) assert.match(source, new RegExp(`name="mailProvider" type="radio" value="${provider}"`));
+    assert.match(source, /value="none" checked> Set up later in Settings/);
+    assert.match(source, /Advanced: private CA and client certificate/);
+    assert.equal(source.match(/Advanced: certificate instead of a client secret/g)?.length, 2);
+    assert.doesNotMatch(source, /<details[^>]*\sopen/);
+    for (const field of ['entraPrivateKey', 'graphPrivateKey', 'smtpClientKey']) assert.match(source, new RegExp(`<textarea name="${field}"[^>]*autocomplete="off"[^>]*></textarea>`));
 });

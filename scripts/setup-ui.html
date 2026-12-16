@@ -6,13 +6,14 @@
     <meta name="color-scheme" content="light dark">
     <title>CompDesk first-run setup</title>
     <style>
-        :root{font:16px/1.5 system-ui,sans-serif;color-scheme:light dark;--accent:#4f46e5}*{box-sizing:border-box}body{margin:0;background:#0f172a;color:#e2e8f0}.shell{max-width:960px;margin:auto;padding:2rem 1rem 5rem}header{margin-bottom:1.5rem}.card{background:#111827;border:1px solid #334155;border-radius:14px;padding:1.25rem;box-shadow:0 18px 40px #0005}.progress{height:.5rem;background:#334155;border-radius:1rem;overflow:hidden}.progress span{display:block;height:100%;background:var(--accent);transition:width .2s}h1{margin:.25rem 0}h2{margin-top:0}fieldset{border:0;padding:0;margin:1rem 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}label{display:grid;gap:.35rem;font-weight:600}label.full,.full{grid-column:1/-1}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;padding:.7rem;border-radius:8px;border:1px solid #64748b;background:#0f172a;color:inherit}input[type=checkbox],input[type=radio]{width:auto}.choice{display:flex;align-items:flex-start;gap:.6rem}.actions{display:flex;justify-content:space-between;gap:1rem;margin-top:1.25rem}button{border:0;border-radius:8px;padding:.7rem 1rem;font-weight:700;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #a5b4fc;outline-offset:2px}.primary{background:var(--accent);color:#fff}.secondary{background:#334155;color:#fff}.danger{color:#fecaca}.notice{padding:.75rem;border:1px solid #475569;border-radius:8px;background:#1e293b;margin:.75rem 0;white-space:pre-line}.error{border-color:#ef4444;color:#fecaca}.success{border-color:#22c55e;color:#bbf7d0}code{word-break:break-all}.hidden{display:none!important}.hint{margin:-.6rem 0 0;font-size:.875rem;color:#94a3b8}dl{display:grid;grid-template-columns:minmax(160px,1fr) 2fr;gap:.5rem}dt{font-weight:700}@media(max-width:650px){fieldset{grid-template-columns:1fr}.actions{position:sticky;bottom:0;background:#111827;padding-top:1rem}dl{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+        :root{font:16px/1.5 system-ui,sans-serif;color-scheme:light dark;--accent:#4f46e5}*{box-sizing:border-box}body{margin:0;background:#0f172a;color:#e2e8f0}.shell{max-width:960px;margin:auto;padding:2rem 1rem 5rem}header{margin-bottom:1.5rem}.card{background:#111827;border:1px solid #334155;border-radius:14px;padding:1.25rem;box-shadow:0 18px 40px #0005}.progress{height:.5rem;background:#334155;border-radius:1rem;overflow:hidden}.progress span{display:block;width:0;height:100%;background:var(--accent);transition:width .2s}h1{margin:.25rem 0}h2{margin-top:0}fieldset{border:0;padding:0;margin:1rem 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}label{display:grid;gap:.35rem;font-weight:600}label.full,.full{grid-column:1/-1}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;padding:.7rem;border-radius:8px;border:1px solid #64748b;background:#0f172a;color:inherit}input[type=checkbox],input[type=radio]{width:auto}.choice{display:flex;align-items:flex-start;gap:.6rem}.actions{display:flex;justify-content:space-between;gap:1rem;margin-top:1.25rem}button{border:0;border-radius:8px;padding:.7rem 1rem;font-weight:700;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #a5b4fc;outline-offset:2px}.primary{background:var(--accent);color:#fff}.secondary{background:#334155;color:#fff}.danger{color:#fecaca}.notice{padding:.75rem;border:1px solid #475569;border-radius:8px;background:#1e293b;margin:.75rem 0;white-space:pre-line}.error{border-color:#ef4444;color:#fecaca}.success{border-color:#22c55e;color:#bbf7d0}code{word-break:break-all}.hidden{display:none!important}.hint{margin:-.6rem 0 0;font-size:.875rem;color:#94a3b8}dl{display:grid;grid-template-columns:minmax(160px,1fr) 2fr;gap:.5rem}dt{font-weight:700}@media(max-width:650px){fieldset{grid-template-columns:1fr}.actions{position:sticky;bottom:0;background:#111827;padding-top:1rem}dl{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
         .token-help{margin-top:1rem;padding:1rem;border:1px solid #475569;border-radius:10px;background:#0f172a}.token-help h3{margin:.25rem 0 .5rem}.command-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.5rem;margin:.75rem 0}.command-row p{grid-column:1/-1;margin:0;font-size:.875rem;color:#cbd5e1}.command-row pre{margin:0;overflow-x:auto;border:1px solid #334155;border-radius:8px;background:#020617;padding:.65rem}.command-row code{word-break:normal;white-space:pre}.copy-command{padding:.6rem .75rem;background:#334155;color:#fff}.copy-status{min-height:1.5rem;margin:.25rem 0 0;color:#bbf7d0;font-size:.875rem}@media(max-width:650px){.command-row{grid-template-columns:1fr}.copy-command{justify-self:start}}
+        .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem}.languages{display:flex;gap:.25rem;padding:.25rem;border:1px solid #475569;border-radius:10px}.languages button{padding:.45rem .9rem;background:transparent;color:#cbd5e1}.languages button[aria-pressed=true]{background:var(--accent);color:#fff}
     </style>
 </head>
 <body>
 <main class="shell">
-    <header><strong>CompDesk</strong><h1>First-run setup</h1><div class="progress" aria-label="Setup progress"><span id="progress"></span></div><p id="stepLabel"></p></header>
+    <header><div class="top"><strong>CompDesk</strong><div class="languages" role="group" aria-label="Language"><button type="button" data-language="en" lang="en" translate="no">English</button><button type="button" data-language="fr" lang="fr" translate="no">Français</button></div></div><h1>First-run setup</h1><div class="progress" aria-label="Setup progress"><span id="progress"></span></div><p id="stepLabel"></p></header>
     <section class="card" id="login">
         <h2>Authorize setup</h2>
         <p>Enter the one-time token printed in the server console. It is never stored in this page URL.</p>
@@ -53,11 +54,11 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             <label class="full">Public application URL<input name="applicationUrl" type="url" value="{{SETUP_PUBLIC_ORIGIN}}" required></label>
             <label>Application name<input name="applicationName" value="CompDesk" maxlength="80" required></label>
             <label>Support email<input name="supportEmail" type="email" placeholder="support@example.com"></label>
-            <label class="full">Default language<select name="defaultLanguage" aria-describedby="defaultLanguageHint" required><option value="en">English</option><option value="fr">Français</option></select></label>
+            <label class="full">Default language<select name="defaultLanguage" aria-describedby="defaultLanguageHint" required><option value="en" translate="no">English</option><option value="fr" translate="no">Français</option></select></label>
             <p id="defaultLanguageHint" class="full hint">Used for sign-in and new accounts. Change it later in Settings → Language. People who pick a language in My Profile keep it.</p>
             <label>Primary color<input name="primaryColor" value="#4f46e5" pattern="#[0-9A-Fa-f]{6}" required></label>
             <label>Accent color<input name="accentColor" value="#8b5cf6" pattern="#[0-9A-Fa-f]{6}" required></label>
-            <label class="choice full"><input name="reverseProxy" type="checkbox"> Trust a configured reverse proxy (review forwarded-header documentation)</label>
+            <label class="choice full"><input name="reverseProxy" type="checkbox"> CompDesk runs behind Nginx, Caddy or another reverse proxy. Without this, all visitors share one address for the sign-in limits. The proxy must replace any forwarding header that a visitor sends.</label>
         </fieldset></section>
         <section data-step="4" class="hidden"><h2>5. First Super Admin and authentication</h2><fieldset>
             <div class="full" role="radiogroup" aria-label="Sign-in methods">
@@ -77,7 +78,12 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
                 <option value="keycloak">Keycloak</option><option value="auth0">Auth0</option><option value="authentik">authentik</option><option value="oidc">Generic OpenID Connect</option>
             </select></label>
             <label data-provider="entra">Entra tenant ID<input name="tenantId"></label><label data-provider="entra">Entra client ID<input name="clientId"></label>
-            <label data-provider="entra" class="full">Entra client secret<input name="clientSecret" type="password" autocomplete="new-password"></label>
+            <label data-provider="entra" data-entra-secret class="full">Entra client secret<input name="clientSecret" type="password" autocomplete="new-password"></label>
+            <details data-provider="entra" class="full"><summary>Advanced: certificate instead of a client secret</summary><fieldset>
+                <label class="full">Application authentication<select name="entraAuthMethod"><option value="client_secret">Client secret</option><option value="certificate">Certificate</option></select></label>
+                <label class="full" data-entra-certificate>Application certificate (PEM; upload its public part to the app registration first)<textarea name="entraCertificate" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+                <label class="full" data-entra-certificate>Application private key (PEM, unencrypted; RSA 2048+)<textarea name="entraPrivateKey" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+            </fieldset></details>
             <label data-provider="oidc" class="full">Issuer URL (exactly as in /.well-known/openid-configuration; HTTPS)<input name="oidcIssuer" inputmode="url"></label>
             <label data-provider="oidc">Client ID<input name="oidcClientId"></label>
             <label data-provider="oidc" data-secret-auth>Client secret<input name="oidcClientSecret" type="password" autocomplete="new-password"></label>
@@ -92,13 +98,36 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             <div class="full"><button type="button" class="secondary" id="testSso">Test SSO configuration</button><div id="ssoResult" class="notice hidden" role="status"></div></div>
         </fieldset></section>
         <section data-step="5" class="hidden"><h2>6. Secrets and encryption</h2><p>CompDesk generates independent cryptographic secrets during installation. They are written atomically to one ignored environment file with restrictive permissions and are never shown by this wizard.</p></section>
-        <section data-step="6" class="hidden"><h2>7. SMTP and notifications</h2><label class="choice"><input name="smtpEnabled" type="checkbox"> Configure SMTP now (optional)</label><fieldset>
+        <section data-step="6" class="hidden"><h2>7. Email delivery</h2>
+        <div role="radiogroup" aria-label="Email delivery">
+            <label class="choice"><input name="mailProvider" type="radio" value="none" checked> Set up later in Settings</label>
+            <label class="choice"><input name="mailProvider" type="radio" value="smtp"> SMTP server</label>
+            <label class="choice"><input name="mailProvider" type="radio" value="graph"> Microsoft 365 / Graph</label>
+        </div>
+        <div data-mail="smtp" class="hidden"><fieldset>
             <label>Host<input name="smtpHost"></label><label>Port<input name="smtpPort" type="number" value="587"></label>
             <label>Username<input name="smtpUsername" autocomplete="username"></label><label>Password<input name="smtpPassword" type="password" autocomplete="new-password"></label>
             <label>From address<input name="smtpFrom" type="email"></label><label>Test recipient<input name="smtpRecipient" type="email"></label>
             <label class="choice"><input name="smtpSecure" type="checkbox"> Implicit TLS (port 465)</label>
             <label class="choice"><input name="smtpRequireTls" type="checkbox" checked> Require STARTTLS</label>
-        </fieldset><button type="button" class="secondary" id="testSmtp">Verify connection & authentication</button> <button type="button" class="secondary" id="sendSmtp">Send real test message</button><div id="smtpResult"></div></section>
+            <details class="full"><summary>Advanced: private CA and client certificate</summary><fieldset>
+                <p class="full">Only for a relay that uses a private certificate authority or identifies clients by certificate (mutual TLS). Certificate verification always stays on.</p>
+                <label class="full">Trusted CA certificates (optional, PEM; replaces the system authorities for SMTP only)<textarea name="smtpCaCertificate" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+                <label class="full">Client certificate (optional, PEM)<textarea name="smtpClientCertificate" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+                <label class="full">Client private key (PEM, unencrypted)<textarea name="smtpClientKey" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+            </fieldset></details>
+        </fieldset><button type="button" class="secondary" id="testSmtp">Verify connection & authentication</button> <button type="button" class="secondary" id="sendSmtp">Send real test message</button><div id="smtpResult" role="status"></div></div>
+        <div data-mail="graph" class="hidden"><fieldset>
+            <p class="full">Use an Entra application reserved for mail, limited to one mailbox with Exchange Application RBAC. Do not grant it the tenant-wide Mail.Send permission; see docs/MICROSOFT_365_MAIL.md.</p>
+            <label>Tenant ID<input name="graphTenantId"></label><label>Application client ID<input name="graphClientId"></label>
+            <label class="full">Sender mailbox<input name="graphSender" type="email"></label>
+            <label class="full" data-graph-secret>Client secret<input name="graphSecret" type="password" autocomplete="new-password"></label>
+            <details class="full"><summary>Advanced: certificate instead of a client secret</summary><fieldset>
+                <label class="full">Application authentication<select name="graphAuthMethod"><option value="client_secret">Client secret</option><option value="certificate">Certificate</option></select></label>
+                <label class="full" data-graph-certificate>Application certificate (PEM; upload its public part to the app registration first)<textarea name="graphCertificate" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+                <label class="full" data-graph-certificate>Application private key (PEM, unencrypted; RSA 2048+)<textarea name="graphPrivateKey" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+            </fieldset></details>
+        </fieldset><button type="button" class="secondary" id="testGraph">Check application sign-in</button><div id="graphResult" role="status"></div></div></section>
         <section data-step="7" class="hidden"><h2>8. Storage and scanning</h2><fieldset>
             <label class="full">Private attachment directory<input name="privateAttachmentDir" value="storage/attachments" required></label>
             <label>Maximum file size (MB)<input name="uploadMaxSizeMb" type="number" value="10" min="1" max="100"></label>
@@ -119,8 +148,54 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         <p><a href="https://xhydra.fr" target="_blank" rel="noopener noreferrer" style="color:#94a3b8">xhydra.fr</a> · <a href="https://github.com/TahaHydra/CompDesk" target="_blank" rel="noopener noreferrer" style="color:#94a3b8">GitHub</a></p>
     </footer>
 </main>
+<script type="application/json" id="french">{{FRENCH_JSON}}</script>
 <script>
+{{TRANSLATE_FUNCTION}}
+
+/**
+ * The page and the setup server speak English. While French is chosen, every text that appears is
+ * translated, and its English source is kept so that the choice can change at any step.
+ */
+const setupLanguage = (() => {
+    const french = JSON.parse(document.getElementById('french').textContent);
+    const SKIPPED = 'script,style,pre,code,[translate="no"]';
+    const ATTRIBUTES = ['placeholder', 'aria-label'];
+    const sources = new WeakMap();
+    let language = 'en';
+    const t = (text) => language === 'fr' ? translateSetup(text, french) : text;
+    const show = (owner, key, current, write) => {
+        if (!sources.has(owner)) sources.set(owner, {});
+        const known = sources.get(owner)[key];
+        // Anything other than our own last output was written by the page, in English.
+        const source = known && known.shown === current ? known.source : current;
+        const shown = source.replace(/\S(?:[\s\S]*\S)?/, (text) => t(text));
+        sources.get(owner)[key] = { source, shown };
+        if (shown !== current) write(shown);
+    };
+    const localize = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            if (node.data.trim() && !node.parentElement?.closest(SKIPPED)) show(node, 'text', node.data, (text) => { node.data = text; });
+            return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE || node.closest(SKIPPED)) return;
+        for (const name of ATTRIBUTES) if (node.hasAttribute(name)) show(node, name, node.getAttribute(name), (text) => node.setAttribute(name, text));
+        node.childNodes.forEach(localize);
+    };
+    new MutationObserver((changes) => {
+        for (const { type, target, addedNodes } of changes) (type === 'childList' ? addedNodes : [target]).forEach(localize);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
+    const choose = (next) => {
+        language = next;
+        document.documentElement.lang = next;
+        document.title = t('CompDesk first-run setup');
+        document.querySelectorAll('[data-language]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.language === next)));
+        localize(document.body);
+    };
+    return { t, choose };
+})();
+
 (() => {
+    const { t } = setupLanguage;
     const $ = (selector) => document.querySelector(selector);
     const form = $('#wizard');
     const sections = [...form.querySelectorAll('[data-step]')];
@@ -133,6 +208,15 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         if (className) node.className = className;
         return node;
     };
+    // The language of the wizard is also the proposed default, until someone picks another one.
+    let defaultLanguageChosen = false;
+    form.elements.defaultLanguage.addEventListener('change', () => { defaultLanguageChosen = true; });
+    const chooseLanguage = (language) => {
+        setupLanguage.choose(language);
+        if (!defaultLanguageChosen) form.elements.defaultLanguage.value = language;
+    };
+    document.querySelectorAll('[data-language]').forEach((button) => { button.onclick = () => chooseLanguage(button.dataset.language); });
+    chooseLanguage((navigator.languages?.[0] ?? navigator.language ?? '').toLowerCase().startsWith('fr') ? 'fr' : 'en');
     const definitionList = (rows) => {
         const list = document.createElement('dl');
         for (const [term, description] of rows) {
@@ -150,6 +234,7 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
     };
     const value = (name) => form.elements[name]?.value || '';
     const authMode = () => form.querySelector('input[name="authMode"]:checked')?.value || 'local';
+    const mailProvider = () => form.querySelector('input[name="mailProvider"]:checked')?.value || 'none';
     const localMode = () => authMode() !== 'sso';
     const providerNames = {'microsoft-entra-id':'Microsoft Entra ID',google:'Google',okta:'Okta',keycloak:'Keycloak',auth0:'Auth0',authentik:'authentik',oidc:'OpenID Connect'};
     const issuerHints = {google:'https://accounts.google.com',okta:'https://your-org.okta.com/oauth2/default',keycloak:'https://sso.example.com/realms/your-realm',auth0:'https://your-tenant.eu.auth0.com/',authentik:'https://sso.example.com/application/o/compdesk/',oidc:'https://idp.example.com'};
@@ -158,8 +243,9 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         deploymentMode: form.elements.deploymentMode.value,
         database:{provider:value('dbProvider'),host:value('dbHost'),port:Number(value('dbPort')),database:value('dbName'),username:value('dbUser'),password:value('dbPassword'),sslMode:value('dbSslMode'),ca:value('dbCa')},
         identity:{applicationUrl:value('applicationUrl'),applicationName:value('applicationName'),defaultLanguage:value('defaultLanguage'),supportEmail:value('supportEmail'),primaryColor:value('primaryColor'),accentColor:value('accentColor'),reverseProxy:checked('reverseProxy')},
-        authentication:{mode:authMode(),provider:value('ssoProvider'),adminName:value('adminName'),adminEmail:value('adminEmail'),adminPassword:value('adminPassword'),adminPasswordConfirm:value('adminPasswordConfirm'),tenantId:value('tenantId'),clientId:value('clientId'),clientSecret:value('clientSecret'),oidcIssuer:value('oidcIssuer'),oidcClientId:value('oidcClientId'),oidcClientSecret:value('oidcClientSecret'),oidcAuthMethod:value('oidcAuthMethod'),oidcPrivateKey:value('oidcPrivateKey'),oidcCertificate:value('oidcCertificate'),oidcKeyId:value('oidcKeyId'),oidcCaCertificate:value('oidcCaCertificate')},
-        smtp:{enabled:checked('smtpEnabled'),host:value('smtpHost'),port:Number(value('smtpPort')),username:value('smtpUsername'),password:value('smtpPassword'),from:value('smtpFrom'),recipient:value('smtpRecipient'),secure:checked('smtpSecure'),requireTls:checked('smtpRequireTls')},
+        authentication:{mode:authMode(),provider:value('ssoProvider'),adminName:value('adminName'),adminEmail:value('adminEmail'),adminPassword:value('adminPassword'),adminPasswordConfirm:value('adminPasswordConfirm'),tenantId:value('tenantId'),clientId:value('clientId'),clientSecret:value('clientSecret'),entraAuthMethod:value('entraAuthMethod'),entraCertificate:value('entraCertificate'),entraPrivateKey:value('entraPrivateKey'),oidcIssuer:value('oidcIssuer'),oidcClientId:value('oidcClientId'),oidcClientSecret:value('oidcClientSecret'),oidcAuthMethod:value('oidcAuthMethod'),oidcPrivateKey:value('oidcPrivateKey'),oidcCertificate:value('oidcCertificate'),oidcKeyId:value('oidcKeyId'),oidcCaCertificate:value('oidcCaCertificate')},
+        mail:{provider:mailProvider(),graph:{tenantId:value('graphTenantId'),clientId:value('graphClientId'),sender:value('graphSender'),authMethod:value('graphAuthMethod'),secret:value('graphSecret'),certificate:value('graphCertificate'),privateKey:value('graphPrivateKey')}},
+        smtp:{enabled:mailProvider()==='smtp',host:value('smtpHost'),port:Number(value('smtpPort')),username:value('smtpUsername'),password:value('smtpPassword'),from:value('smtpFrom'),recipient:value('smtpRecipient'),secure:checked('smtpSecure'),requireTls:checked('smtpRequireTls'),caCertificate:value('smtpCaCertificate'),clientCertificate:value('smtpClientCertificate'),clientKey:value('smtpClientKey')},
         storage:{privateAttachmentDir:value('privateAttachmentDir'),uploadMaxSizeMb:Number(value('uploadMaxSizeMb')),attachmentMaxFilesPerTicket:Number(value('attachmentMaxFilesPerTicket')),attachmentMaxMbPerTicket:Number(value('attachmentMaxMbPerTicket')),attachmentGlobalMaxGb:Number(value('attachmentGlobalMaxGb')),tempAttachmentTtlHours:Number(value('tempAttachmentTtlHours')),tempAttachmentMaxFilesPerUser:Number(value('tempAttachmentMaxFilesPerUser')),tempAttachmentMaxMbPerUser:Number(value('tempAttachmentMaxMbPerUser')),clamavEnabled:checked('clamavEnabled'),clamavHost:value('clamavHost'),clamavPort:Number(value('clamavPort'))},
         installDemoData:checked('installDemoData')
     });
@@ -181,8 +267,8 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         if(authMode()==='sso'){$('#ssoOnlyNotice').classList.remove('hidden');$('#ssoOnlyNotice').focus?.();return false;}
         const results=passwordResults();
         const policyValid=['minimumLength','lowercase','uppercase','number','symbol'].every((key)=>results[key]);
-        form.elements.adminPassword.setCustomValidity(policyValid?'':`Use at least ${passwordPolicy.minimumLength} characters with lowercase, uppercase, number, and symbol.`);
-        form.elements.adminPasswordConfirm.setCustomValidity(results.confirmation?'':'Passwords must match.');
+        form.elements.adminPassword.setCustomValidity(policyValid?'':t(`Use at least ${passwordPolicy.minimumLength} characters with lowercase, uppercase, number, and symbol.`));
+        form.elements.adminPasswordConfirm.setCustomValidity(results.confirmation?'':t('Passwords must match.'));
         form.elements.adminPassword.setAttribute('aria-invalid',String(!policyValid));
         form.elements.adminPasswordConfirm.setAttribute('aria-invalid',String(!results.confirmation));
         renderPasswordRequirements();
@@ -197,6 +283,8 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         $('#ssoOnlyNotice').classList.toggle('hidden',mode!=='sso');
         form.querySelectorAll('[data-provider="entra"]').forEach((node)=>node.classList.toggle('hidden',!entra));
         form.querySelectorAll('[data-provider="oidc"]').forEach((node)=>node.classList.toggle('hidden',entra));
+        form.querySelectorAll('[data-entra-secret]').forEach((node)=>node.classList.toggle('hidden',!entra||value('entraAuthMethod')==='certificate'));
+        form.querySelectorAll('[data-entra-certificate]').forEach((node)=>node.classList.toggle('hidden',value('entraAuthMethod')!=='certificate'));
         form.querySelectorAll('[data-key-auth]').forEach((node)=>node.classList.toggle('hidden',!keyAuth));
         form.querySelectorAll('[data-secret-auth]').forEach((node)=>node.classList.toggle('hidden',entra||keyAuth));
         form.elements.oidcIssuer.placeholder=issuerHints[provider]||'';
@@ -204,12 +292,21 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
         renderPasswordRequirements();
     };
     form.querySelectorAll('input[name="authMode"]').forEach((input)=>input.addEventListener('change',renderAuthentication));
-    for(const name of ['ssoProvider','oidcAuthMethod']) form.elements[name].addEventListener('change',()=>{$('#ssoResult').className='notice hidden';renderAuthentication();});
+    const renderMail=()=>{
+        const certificate=value('graphAuthMethod')==='certificate';
+        form.querySelectorAll('[data-mail]').forEach((node)=>node.classList.toggle('hidden',node.dataset.mail!==mailProvider()));
+        form.querySelectorAll('[data-graph-secret]').forEach((node)=>node.classList.toggle('hidden',certificate));
+        form.querySelectorAll('[data-graph-certificate]').forEach((node)=>node.classList.toggle('hidden',!certificate));
+    };
+    form.querySelectorAll('input[name="mailProvider"]').forEach((input)=>input.addEventListener('change',renderMail));
+    form.elements.graphAuthMethod.addEventListener('change',renderMail);
+    for(const name of ['ssoProvider','oidcAuthMethod','entraAuthMethod']) form.elements[name].addEventListener('change',()=>{$('#ssoResult').className='notice hidden';renderAuthentication();});
     const render = () => {
         sections.forEach((section,index)=>section.classList.toggle('hidden',index!==step));
         $('#progress').style.width=`${(step+1)*10}%`; $('#stepLabel').textContent=`Step ${step+1} of 10`;
         $('#back').disabled=step===0; $('#next').classList.toggle('hidden',step===9); $('#install').classList.toggle('hidden',step!==9);
         if(step===4) renderAuthentication();
+        if(step===6) renderMail();
         if(step===9) {
             const state=data();
             const sso = providerNames[state.authentication.provider] || 'single sign-on';
@@ -217,13 +314,13 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             const review = $('#review');
             review.replaceChildren(
                 definitionList([
-                    ['Deployment', state.deploymentMode],
+                    ['Deployment', {'docker-compose':'Docker Compose',standalone:'Standalone Node.js','docker-external-db':'Docker with an existing PostgreSQL'}[state.deploymentMode]],
                     ['Database', `PostgreSQL at ${state.database.host}:${state.database.port}/${state.database.database}`],
                     ['Application URL', state.identity.applicationUrl],
                     ['Default language', state.identity.defaultLanguage === 'fr' ? 'Français' : 'English'],
                     ['Authentication', authentication],
                     ['Administrator', state.authentication.adminEmail],
-                    ['SMTP', state.smtp.enabled?'Configured':'Skipped'],
+                    ['Email delivery', {none:'Later, in Settings',smtp:`SMTP through ${state.smtp.host}`,graph:`Microsoft 365 as ${state.mail.graph.sender}`}[state.mail.provider]],
                     ['Demo data', state.installDemoData?'Install':'Disabled']
                 ]),
                 element('p', 'No passwords, tokens, connection strings, or encryption keys are shown here.')
@@ -237,12 +334,19 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             $('#login').classList.add('hidden'); form.classList.remove('hidden');
             const [system,state]=await Promise.all([api('/setup/api/system'),api('/setup/api/state')]);
             const systemNode = $('#system');
-            const checks = Object.entries(system.checks).map(([key,item])=>[key, `${item.ok?'✓':'⚠'} ${item.value||item.message}`]);
-            systemNode.replaceChildren(definitionList(checks), element('div', system.guidance.join('\n'), 'notice'));
+            const checkNames = {operatingSystem:'Operating system',architecture:'Architecture',node:'Node.js',npm:'npm',diskSpace:'Disk space',applicationDirectory:'Application directory',setupListener:'Setup address',docker:'Docker',dockerCompose:'Docker Compose',postgresqlClient:'PostgreSQL client',openssl:'OpenSSL',clamav:'ClamAV (optional)',reverseProxy:'Reverse proxy',installation:'Installation'};
+            const checks = Object.entries(system.checks).map(([key,item])=>[checkNames[key]||key, `${item.ok?'✓':'⚠'} ${item.value||item.message}`]);
+            const guidance = element('div', undefined, 'notice');
+            guidance.append(...system.guidance.map((line)=>element('div', line)));
+            systemNode.replaceChildren(definitionList(checks), guidance);
             if(system.bootstrapDatabase){for(const [key,name] of Object.entries({host:'dbHost',port:'dbPort',database:'dbName',username:'dbUser',sslMode:'dbSslMode'}))form.elements[name].value=system.bootstrapDatabase[key];form.elements.dbPassword.placeholder='Managed by the Docker setup stack';form.elements.dbPassword.required=false;}
             if(state.state) Object.entries(state.state.identity||{}).forEach(([key,item])=>{if(form.elements[key]&&typeof item!=='boolean')form.elements[key].value=item;});
+            if(state.state?.identity?.defaultLanguage) defaultLanguageChosen=true;
             const savedAuth=state.state?.authentication||{};
-            for(const [key,name] of Object.entries({provider:'ssoProvider',tenantId:'tenantId',clientId:'clientId',oidcIssuer:'oidcIssuer',oidcClientId:'oidcClientId',oidcAuthMethod:'oidcAuthMethod',oidcKeyId:'oidcKeyId',adminName:'adminName',adminEmail:'adminEmail'})) if(savedAuth[key]&&form.elements[name]) form.elements[name].value=savedAuth[key];
+            for(const [key,name] of Object.entries({provider:'ssoProvider',tenantId:'tenantId',clientId:'clientId',entraAuthMethod:'entraAuthMethod',oidcIssuer:'oidcIssuer',oidcClientId:'oidcClientId',oidcAuthMethod:'oidcAuthMethod',oidcKeyId:'oidcKeyId',adminName:'adminName',adminEmail:'adminEmail'})) if(savedAuth[key]&&form.elements[name]) form.elements[name].value=savedAuth[key];
+            const savedMail=state.state?.mail||{};
+            for(const [key,name] of Object.entries({tenantId:'graphTenantId',clientId:'graphClientId',sender:'graphSender',authMethod:'graphAuthMethod'})) if(savedMail.graph?.[key]) form.elements[name].value=savedMail.graph[key];
+            if(['none','smtp','graph'].includes(savedMail.provider)) form.querySelector(`input[name="mailProvider"][value="${savedMail.provider}"]`).checked=true;
             if(['local','both','sso'].includes(savedAuth.mode)) form.querySelector(`input[name="authMode"][value="${savedAuth.mode}"]`).checked=true;
             render();
         }catch(error){
@@ -275,6 +379,7 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
     $('#testSmtp').onclick=()=>testSmtp('verify');
     $('#testSso').onclick=async()=>{const node=$('#ssoResult');node.className='notice';node.textContent='Testing…';try{const state=data();const result=await api('/setup/api/sso/test',{method:'POST',body:JSON.stringify({authentication:state.authentication,identity:state.identity})});node.className='notice success';node.textContent=result.message;}catch(error){node.className='notice error';node.textContent=error instanceof Error?error.message:'SSO test failed.';}};
     $('#sendSmtp').onclick=()=>testSmtp('send');
+    $('#testGraph').onclick=async()=>{const node=$('#graphResult');node.className='notice';node.textContent='Testing…';try{const result=await api('/setup/api/graph/test',{method:'POST',body:JSON.stringify({graph:data().mail.graph})});node.className='notice success';node.textContent=result.message;}catch(error){node.className='notice error';node.textContent=error instanceof Error?error.message:'Microsoft 365 check failed.';}};
     const wait=(ms)=>new Promise((resolve)=>setTimeout(resolve,ms));
     // Bounded exponential backoff keeps the completion screen visible while
     // the setup listener hands the same port to the production server.
@@ -308,15 +413,18 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             if (result.demoCredentials) {
                 const demo = element('div', undefined, 'notice success');
                 const accounts = result.demoCredentials.accounts || [{ email: result.demoCredentials.email, role: 'USER' }];
-                const credentialsText=`CompDesk demo credentials\n${accounts.map(account=>`${account.role}: ${account.email}`).join('\n')}\nPassword: ${result.demoCredentials.password}\n`;
+                const roleNames={SUPER_ADMIN:'Super Admin',ADMIN:'Department admin',AGENT:'Agent',USER:'Requester'};
+                const roleName=(account)=>t(roleNames[account.role]||account.role);
+                const credentialsText=()=>`${t('CompDesk demo credentials')}\n${accounts.map(account=>`${roleName(account)}: ${account.email}`).join('\n')}\n${t(`Password: ${result.demoCredentials.password}`)}\n`;
+                const accountLine=(account)=>{const line=element('p');line.append(element('strong',roleNames[account.role]||account.role),` · ${account.email}`);return line;};
                 const controls=element('div',undefined,'actions');
                 const copyButton=element('button','Copy demo credentials','secondary');copyButton.type='button';
                 const downloadButton=element('button','Download demo credentials','secondary');downloadButton.type='button';
                 const credentialStatus=element('p','', 'copy-status');credentialStatus.setAttribute('role','status');credentialStatus.setAttribute('aria-live','polite');
-                copyButton.onclick=async()=>{try{await copyText(credentialsText);credentialStatus.textContent='Demo credentials copied.';}catch(error){credentialStatus.textContent=error instanceof Error?error.message:'Copy failed. Select the credentials manually.';}};
-                downloadButton.onclick=()=>{const url=URL.createObjectURL(new Blob([credentialsText],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='compdesk-demo-credentials.txt';link.click();URL.revokeObjectURL(url);credentialStatus.textContent='Demo credentials downloaded.';};
+                copyButton.onclick=async()=>{try{await copyText(credentialsText());credentialStatus.textContent='Demo credentials copied.';}catch(error){credentialStatus.textContent=error instanceof Error?error.message:'Copy failed. Select the credentials manually.';}};
+                downloadButton.onclick=()=>{const url=URL.createObjectURL(new Blob([credentialsText()],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='compdesk-demo-credentials.txt';link.click();URL.revokeObjectURL(url);credentialStatus.textContent='Demo credentials downloaded.';};
                 controls.append(copyButton,downloadButton);
-                demo.append(element('h3', 'Demo credentials (shown once)'), ...accounts.map(account=>element('p', `${account.role}: ${account.email}`)), element('p', `Password: ${result.demoCredentials.password}`), controls, credentialStatus);
+                demo.append(element('h3', 'Demo credentials (shown once)'), ...accounts.map(accountLine), element('p', `Password: ${result.demoCredentials.password}`), controls, credentialStatus);
                 children.push(demo);
             }
             const continueButton=loginUrl?element('button','Continue to sign in','primary'):null;

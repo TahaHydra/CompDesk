@@ -112,6 +112,7 @@ export function checkRateLimit(
 
 /** Status transition rules */
 import { TicketStatus, Role } from '@prisma/client';
+import type { StatusMode } from '@/lib/ticket-statuses';
 
 type TransitionMap = Record<string, TicketStatus[]>;
 
@@ -137,10 +138,24 @@ const ADMIN_TRANSITIONS: TransitionMap = {
     [TicketStatus.CLOSED]: [TicketStatus.OPEN],
 };
 
+// Standard statuses: staff can choose any of them, which includes reopening a closed ticket, and the
+// requester can reopen a resolved one. Both kinds of pending stay valid for API clients.
+const STANDARD_STAFF_STATUSES: TicketStatus[] = [TicketStatus.NEW, TicketStatus.OPEN, TicketStatus.PENDING_USER, TicketStatus.PENDING_AGENT, TicketStatus.RESOLVED, TicketStatus.CLOSED];
+const STANDARD_USER_TRANSITIONS: TransitionMap = {
+    ...USER_TRANSITIONS,
+    [TicketStatus.RESOLVED]: [TicketStatus.OPEN],
+};
+
 export function getAllowedTransitions(
     currentStatus: TicketStatus,
-    role: Role
+    role: Role,
+    mode: StatusMode = 'classic'
 ): TicketStatus[] {
+    if (mode === 'standard') {
+        if (role === 'USER') return STANDARD_USER_TRANSITIONS[currentStatus] ?? [];
+        if (!isAgentOrAbove(role) || !STANDARD_STAFF_STATUSES.includes(currentStatus)) return [];
+        return STANDARD_STAFF_STATUSES.filter((status) => status !== currentStatus);
+    }
     switch (role) {
         case 'SUPER_ADMIN':
         case 'ADMIN':
@@ -157,9 +172,10 @@ export function getAllowedTransitions(
 export function canTransition(
     currentStatus: TicketStatus,
     newStatus: TicketStatus,
-    role: Role
+    role: Role,
+    mode: StatusMode = 'classic'
 ): boolean {
-    const allowed = getAllowedTransitions(currentStatus, role);
+    const allowed = getAllowedTransitions(currentStatus, role, mode);
     return allowed.includes(newStatus);
 }
 

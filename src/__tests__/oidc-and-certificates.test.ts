@@ -11,7 +11,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createClientAssertion, createOidcProvider, createProviderFetch, idTokenIssuer, oidcAccountId, readOidcConfig, type OidcRuntimeConfig } from '@/lib/oidc-provider';
-import { parseCertificates, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
+import { parseCertificates, parseCertificatesToSave, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
 import { createSmtpTransport, getSmtpConfig, hasSmtpAuthentication } from '@/lib/email';
 import { encryptSettingSecret } from '@/lib/settings-secret';
 import { getSelectedSsoProvider, environmentPolicy } from '@/lib/login-policy';
@@ -173,6 +173,11 @@ describe('TLS material validation', () => {
         expect(() => parseCertificates('not a certificate')).toThrow('BEGIN CERTIFICATE');
         expect(() => parseCertificates('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----')).toThrow('invalid PEM certificate');
         expect(() => parseCertificates('A'.repeat(70 * 1024))).toThrow('64 KB');
+        // A combined certificate and key file would store the key as plain, visible text.
+        const key = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+        expect(() => parseCertificatesToSave(`${certificatePem}\n${key}`, 'SMTP client certificate')).toThrow('SMTP client certificate contains a private key');
+        // Such a value saved by an earlier version is still read, so the installation keeps working after the upgrade.
+        expect(parseCertificates(`${certificatePem}\n${key}`)).toHaveLength(1);
         expect(() => parsePrivateKey('-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----')).toThrow('not a valid PEM private key');
     });
 });

@@ -111,6 +111,21 @@ docker compose down     # never add -v here — that deletes the database
 docker compose up -d
 ```
 
+### After the server restarts
+
+`docker-compose.yml` restarts a service that crashes, at most five times, so that a lasting problem stays visible. Docker does not start such a container again when the **server itself** reboots. Choose one:
+
+- Run `docker compose up -d` at boot, with a systemd unit on Linux or the Task Scheduler on Windows. This keeps the five-attempt limit.
+- Or add a `docker-compose.override.yml` next to `docker-compose.yml`, then run `docker compose up -d` once. Docker then starts both services at boot, and also keeps retrying a broken one, so check `docker compose ps` after each upgrade.
+
+```yaml
+services:
+  db:
+    restart: unless-stopped
+  compdesk:
+    restart: unless-stopped
+```
+
 Re-running `docker compose up -d` against an already-running, already-installed stack is a no-op: it does not recreate containers, rerun setup, or regenerate credentials.
 
 ## Upgrade
@@ -144,7 +159,25 @@ Docker Desktop for Mac. Behavior is identical to Linux; only local development (
 
 ## Reverse proxy and TLS
 
-CompDesk binds to `127.0.0.1:3000` by default (`APP_BIND_ADDRESS`/`APP_PORT` override the host binding). Put Nginx or Caddy in front for HTTPS; reviewed examples are in `deploy/nginx/compdesk.conf` and `deploy/caddy/Caddyfile`. When setup itself is reached through that proxy, set `SETUP_PUBLIC_ORIGIN` to its exact HTTPS origin. Set `SETUP_TRUST_PROXY=true` only when the trusted proxy is the sole path to the loopback-bound application and overwrites forwarded host/protocol headers. Separately, select **Trust a configured reverse proxy** in the wizard for the installed runtime. Do not enable either trust setting merely because a proxy exists somewhere upstream.
+CompDesk binds to `127.0.0.1:3000` by default (`APP_BIND_ADDRESS`/`APP_PORT` override the host binding). Put Nginx or Caddy in front for HTTPS; reviewed examples are in `deploy/nginx/compdesk.conf` and `deploy/caddy/Caddyfile`. When setup itself is reached through that proxy, set `SETUP_PUBLIC_ORIGIN` to its exact HTTPS origin. Set `SETUP_TRUST_PROXY=true` only when the trusted proxy is the sole path to the loopback-bound application and overwrites forwarded host/protocol headers. Separately, tick **CompDesk runs behind Nginx, Caddy or another reverse proxy** in the wizard for the installed runtime (`TRUST_PROXY=true`). Without it every visitor appears to come from the proxy, so failed sign-ins of one person count against everybody. The two reviewed examples replace the forwarding headers a visitor sends; do not turn it on for a proxy that passes them through.
+
+## Changing the public address
+
+The address is stored in three places that must agree: `AUTH_URL` in `runtime.env`, the installation receipt and the installation record in the database. CompDesk refuses to start when the last two differ. Take a [backup](BACKUP_AND_RESTORE.md) first, then run these commands with your own address: the exact origin, without a path or a final slash.
+
+```bash
+NEW=https://support.example.com
+docker compose exec db sh -c 'psql -v ON_ERROR_STOP=1 -v url="$0" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' "$NEW" <<'SQL'
+UPDATE installation_records SET application_url = :'url' WHERE id = 'primary';
+SQL
+docker compose exec compdesk sh -c '
+  sed -i "s|^AUTH_URL=.*|AUTH_URL=\"$0\"|" /config/secrets/runtime.env
+  sed -i "s|\"applicationUrl\": *\"[^\"]*\"|\"applicationUrl\": \"$0\"|" /config/installation.json
+' "$NEW"
+docker compose restart compdesk
+```
+
+Then change the server name and certificate in your proxy and, if you use single sign-on, add the new callback address at the provider (**Settings → Single sign-on** shows it). Everyone signs in again. Links in emails that were already sent keep the old address, so let it redirect for a while.
 
 ## External PostgreSQL
 

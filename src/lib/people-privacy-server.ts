@@ -1,6 +1,6 @@
-import type { Role } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getAdministeredQueueIds } from '@/lib/permissions';
+import { getAdministeredQueueIds, scopeCovers, type StaffScope } from '@/lib/permissions';
 import {
     PEOPLE_PRIVACY_SETTING_KEY,
     parsePeoplePrivacy,
@@ -28,32 +28,62 @@ export async function loadPrivacyContext(user: { id: string; role: Role }): Prom
 
 type Person = { id: string; email?: string | null; role?: Role | null };
 
-export type Department = { id: string; name: string };
+type NamedId = { id: string; name: string };
 
-/** Departments where each user works as staff (direct or through a group), sorted by name. */
+/** A department where someone works as staff: all of it (`categories: null`), or only some categories. */
+export type Department = NamedId & { categories: NamedId[] | null };
+
+const DEPARTMENT = { select: { id: true, name: true } } satisfies Prisma.QueueDefaultArgs;
+const QUEUE_GRANTS = { where: { role: { in: ['agent', 'admin'] } }, select: { role: true, queue: DEPARTMENT } } satisfies Prisma.User$queueMembershipsArgs & Prisma.Group$queueAssignmentsArgs;
+const CATEGORY_GRANTS = { select: { category: { select: { id: true, name: true, queue: DEPARTMENT } } } } satisfies Prisma.User$categoryMembershipsArgs;
+const ORGANIZATION_GRANTS = { select: { organization: { select: { departments: DEPARTMENT } } } } satisfies Prisma.User$organizationMembershipsArgs;
+
+/** Departments where each user works as staff, through any grant that their role can use, sorted by name. */
 export async function staffDepartmentsByUser(userIds: readonly string[]): Promise<Map<string, Department[]>> {
-    const result = new Map<string, Map<string, string>>();
     if (userIds.length === 0) return new Map();
-    const [direct, viaGroups] = await Promise.all([
-        prisma.queueMember.findMany({
-            where: { userId: { in: [...userIds] }, role: { in: ['agent', 'admin'] } },
-            select: { userId: true, queue: { select: { id: true, name: true } } },
-        }),
-        prisma.groupMember.findMany({
-            where: { userId: { in: [...userIds] } },
-            select: { userId: true, group: { select: { queueAssignments: { where: { role: { in: ['agent', 'admin'] } }, select: { queue: { select: { id: true, name: true } } } } } } },
-        }),
-    ]);
-    const add = (userId: string, queue: Department) => {
-        if (!result.has(userId)) result.set(userId, new Map());
-        result.get(userId)!.set(queue.id, queue.name);
-    };
-    for (const row of direct) add(row.userId, row.queue);
-    for (const row of viaGroups) for (const assignment of row.group.queueAssignments) add(row.userId, assignment.queue);
-    return new Map([...result].map(([userId, queues]) => [
-        userId,
-        [...queues].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name)),
-    ]));
+    const users = await prisma.user.findMany({
+        where: { id: { in: [...userIds] }, role: { not: 'USER' } },
+        select: {
+            id: true, role: true,
+            queueMemberships: QUEUE_GRANTS, categoryMemberships: CATEGORY_GRANTS, organizationMemberships: ORGANIZATION_GRANTS,
+            groupMemberships: { select: { group: { select: {
+                queueAssignments: QUEUE_GRANTS, categoryAssignments: CATEGORY_GRANTS, organizationAssignments: ORGANIZATION_GRANTS,
+            } } } },
+        },
+    });
+    const byName = (left: NamedId, right: NamedId) => left.name.localeCompare(right.name);
+    return new Map(users.map((user) => {
+        const groups = user.groupMemberships.map(({ group }) => group);
+        const whole = new Map<string, NamedId>();
+        for (const { role, queue } of [...user.queueMemberships, ...groups.flatMap((group) => group.queueAssignments)]) {
+            if (role === 'agent' || user.role !== 'AGENT') whole.set(queue.id, queue);
+        }
+        if (user.role !== 'AGENT') {
+            for (const { organization } of [...user.organizationMemberships, ...groups.flatMap((group) => group.organizationAssignments)]) {
+                for (const queue of organization.departments) whole.set(queue.id, queue);
+            }
+        }
+        const partial = new Map<string, NamedId & { categories: Map<string, NamedId> }>();
+        for (const { category: { queue, ...category } } of [...user.categoryMemberships, ...groups.flatMap((group) => group.categoryAssignments)]) {
+            if (whole.has(queue.id)) continue;
+            if (!partial.has(queue.id)) partial.set(queue.id, { ...queue, categories: new Map() });
+            partial.get(queue.id)!.categories.set(category.id, category);
+        }
+        return [user.id, [
+            ...[...whole.values()].map((queue) => ({ ...queue, categories: null })),
+            ...[...partial.values()].map((queue) => ({ ...queue, categories: [...queue.categories.values()].sort(byName) })),
+        ].sort(byName)] as const;
+    }));
+}
+
+/**
+ * Departments where the viewer and this person can work on the same tickets. Two agents who hold
+ * different categories of one department share nothing.
+ */
+export function sharedDepartments(scope: StaffScope, departments: readonly Department[]): Department[] {
+    return departments.filter(({ id, categories }) => categories
+        ? categories.some((category) => scopeCovers(scope, { queueId: id, categoryId: category.id }))
+        : scopeCovers(scope, { queueId: id, categoryId: null }) || scope.categories.some(({ queueId }) => queueId === id));
 }
 
 const normalizedName = (name: string) => name.trim().toLocaleLowerCase();

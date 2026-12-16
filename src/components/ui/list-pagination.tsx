@@ -16,7 +16,7 @@ export function ListPagination({ page, limit, total, onChange, busy }: {
         <nav className="flex flex-wrap items-center justify-between gap-2 text-sm" aria-label={t('Pagination')}>
             <div className="flex items-center gap-2 text-muted-foreground">
                 <Select value={String(limit)} disabled={busy} onValueChange={(value) => onChange(1, Number(value))}>
-                    <SelectTrigger aria-label={t('Page size')} className="h-9 w-20"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label={t('Page size')} className="w-20"><SelectValue /></SelectTrigger>
                     <SelectContent>
                         {PAGE_SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}
                     </SelectContent>

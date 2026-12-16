@@ -52,7 +52,7 @@ export function upgradeNotes(hasMigrations) {
     return 'Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together. '
         + 'Use this release\'s pinned Docker Compose asset, preserve existing volumes and deployment settings, then run docker compose pull and docker compose up -d. '
         + (hasMigrations
-            ? 'This release applies additive database migrations automatically on start; an older image alone is not a recovery point.'
+            ? 'Review the upgrade notes before starting. Migrations run automatically and may change existing data. To roll back, restore the complete backup with the previous image.'
             : 'This release has no database migrations; an older image alone is not a recovery point.');
 }
 

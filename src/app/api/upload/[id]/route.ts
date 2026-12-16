@@ -3,11 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import { prisma } from '@/lib/prisma';
-import { canAccessTicket } from '@/lib/permissions';
+import { canReply, ticketAccess } from '@/lib/teams';
 import { canDeleteTicketAttachment } from '@/lib/ticket-moderation';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import { resolveStoredAttachmentPath } from '@/lib/attachment-storage';
-import { isAttachmentDownloadable } from '@/lib/attachment-security';
+import { isAttachmentRefusal, loadReadableAttachment } from '@/lib/attachment-access';
+import { removeCachedPreviews } from '@/lib/attachment-preview';
 import { requestSourceIp } from '@/lib/request-ip';
 import logger from '@/lib/logger';
 import { ticketAttachmentVisibleToRole } from '@/lib/ticket-form/privacy';
@@ -20,24 +21,10 @@ export async function GET(
         const session = await auth();
         if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        const { id } = await params;
-        const attachment = await prisma.attachment.findUnique({
-            where: { id },
-            include: { ticket: { select: { id: true, requesterId: true, queueId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
-        });
-        if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
-        if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, session.user.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        if (!(await canAccessTicket(session.user.id, session.user.role, attachment.ticket))) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        }
-        if (attachment.deletedAt) return NextResponse.json({ error: 'Attachment was removed' }, { status: 410 });
-        if (!isAttachmentDownloadable(attachment.scanStatus)) {
-            return NextResponse.json({ error: 'Attachment is quarantined and unavailable' }, { status: 423 });
-        }
-
-        const filePath = resolveStoredAttachmentPath(attachment.path, attachment.ticketId);
-        if (!filePath) return NextResponse.json({ error: 'Attachment path is invalid' }, { status: 404 });
-        const file = await readFile(filePath).catch(() => null);
+        // The same check as previews: ticket access, attachment visibility, removal and quarantine.
+        const attachment = await loadReadableAttachment(session.user, (await params).id);
+        if (isAttachmentRefusal(attachment)) return NextResponse.json({ error: attachment.error }, { status: attachment.status });
+        const file = await readFile(attachment.filePath).catch(() => null);
         if (!file) return NextResponse.json({ error: 'Attachment file is missing' }, { status: 404 });
 
         const fallbackName = attachment.filename.replace(/[^a-zA-Z0-9._-]/g, '_') || 'attachment';
@@ -71,12 +58,12 @@ export async function DELETE(
         const { id } = await params;
         const attachment = await prisma.attachment.findUnique({
             where: { id },
-            include: { ticket: { select: { id: true, requesterId: true, queueId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
+            include: { ticket: { select: { id: true, requesterId: true, queueId: true, categoryId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
         });
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
         if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, session.user.role, true)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-        const hasTicketAccess = await canAccessTicket(session.user.id, session.user.role, attachment.ticket);
+        const hasTicketAccess = canReply(await ticketAccess(session.user, attachment.ticket));
         if (attachment.deletedAt) {
             if (!hasTicketAccess) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             return NextResponse.json({ success: true, deletedAt: attachment.deletedAt, retained: true });
@@ -103,6 +90,7 @@ export async function DELETE(
         if (fileRemoved) {
             await prisma.attachment.update({ where: { id }, data: { blobRemovedAt: new Date() } });
         }
+        await removeCachedPreviews(attachment.ticketId, attachment.id);
         void auditLog({
             userId: session.user.id,
             action: 'attachment.removed',

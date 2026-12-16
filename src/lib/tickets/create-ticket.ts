@@ -1,16 +1,15 @@
 import { reserveNextTicketCount } from '@/lib/ticket-counter';
-import { createHash, randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
-import { mkdir, readFile, rename, stat } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
 import { Prisma, Role, type User } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, projectTicketFormForRole } from '@/lib/api-dto';
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessQueue, canAccessTicket } from '@/lib/permissions';
-import { generateTicketKey } from '@/lib/utils';
+import { canAccessTicket, canRequestAt } from '@/lib/permissions';
+import { generateTicketKey, sanitizeHtml } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
+import { cleanRichDocument, normalizeRichDocument, richTextToPlainText, RichTextError, type RichDocument } from '@/lib/rich-text';
 import {
     buildTicketFormSchemaSnapshot,
     resolveTicketFormTemplate,
@@ -22,10 +21,13 @@ import {
 } from '@/lib/ticket-form/validation';
 import type { TicketFormFieldDefinition, UploadedFieldFile } from '@/lib/ticket-form/types';
 import logger from '@/lib/logger';
-import { authenticatedAttachmentUrl, privateAttachmentLocation, resolveTemporaryAttachmentPath } from '@/lib/attachment-storage';
-import { attachmentLimits, isAttachmentDownloadable } from '@/lib/attachment-security';
+import { authenticatedAttachmentUrl } from '@/lib/attachment-storage';
+import { commitAttachments, prepareUploadedFiles, restoreMovedFiles, type PreparedAttachment } from '@/lib/tickets/commit-attachments';
 import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
+import { shareNewTicket } from '@/lib/teams';
+import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
+import { holdAccounts } from '@/lib/tickets/current-access';
 
 export interface TicketCreationActor {
     id: string;
@@ -41,22 +43,26 @@ export interface CreateTicketOptions {
     apiClient?: { id: string; name: string; allowedQueueIds: string[]; allowAllQueues: boolean };
 }
 
-interface PreparedAttachment {
-    id: string;
-    temporaryId: string;
-    file: UploadedFieldFile;
-    sourcePath: string;
-    destinationPath: string;
-    reference: string;
-    sha256: string;
-    scanStatus: 'NOT_CONFIGURED' | 'CLEAN' | 'INFECTED' | 'ERROR';
-    scannedAt: Date | null;
+/** The formatted description, validated. Images are not allowed: the ticket does not exist yet, so files go in its attachments. */
+function formattedDescription(input: CreateTicketInput): RichDocument | null {
+    if (input.descriptionRich === undefined || input.descriptionRich === null) return null;
+    try {
+        const document = cleanRichDocument(normalizeRichDocument(input.descriptionRich, { allowImages: false }), sanitizeHtml);
+        const text = richTextToPlainText(document);
+        if (sanitizeHtml(text) !== text) throw new RichTextError('The message contains markup that cannot be kept. Remove it and try again.');
+        return document;
+    }
+    catch (error) {
+        if (error instanceof RichTextError) throw new TicketFormValidationError({ description: error.message });
+        throw error;
+    }
 }
 
-function submissionValues(input: CreateTicketInput): Record<string, unknown> {
+function submissionValues(input: CreateTicketInput, description: RichDocument | null): Record<string, unknown> {
     const values: Record<string, unknown> = { ...(input.formData ?? {}), ...(input.values ?? {}) };
     if (input.title !== undefined) values.title = input.title;
     if (input.description !== undefined) values.description = input.description;
+    if (description) values.description = richTextToPlainText(description);
     if (input.priority !== undefined) values.priority = input.priority;
     if (input.severity !== undefined) values.severity = input.severity;
     if (input.tagIds !== undefined) values.tags = input.tagIds;
@@ -79,84 +85,6 @@ function fileValuesForFields(values: Record<string, unknown>, fields: TicketForm
     return [...new Map(files.map((file) => [file.url, file])).values()];
 }
 
-function safeTempSource(url: string, userId: string): { absolutePath: string; filename: string } | null {
-    const match = /^temporary\/[a-zA-Z0-9-]+\/([a-zA-Z0-9-]+\.[a-zA-Z0-9]+)$/.exec(url);
-    if (!match) return null;
-    const absolutePath = resolveTemporaryAttachmentPath(url, userId);
-    return absolutePath ? { absolutePath, filename: match[1] } : null;
-}
-
-async function prepareUploadedFiles(
-    ticketId: string,
-    files: UploadedFieldFile[],
-    userId: string
-): Promise<PreparedAttachment[]> {
-    const limits = attachmentLimits();
-    if (files.length > limits.maxFilesPerTicket) {
-        throw new TicketFormValidationError({ attachments: `A ticket may contain at most ${limits.maxFilesPerTicket} attachments` });
-    }
-    const prepared: PreparedAttachment[] = [];
-    let totalBytes = 0;
-    for (const file of files) {
-        const source = safeTempSource(file.url, userId);
-        if (!source) throw new TicketFormValidationError({ attachments: 'An uploaded file reference is invalid or expired' });
-        const temporary = await prisma.temporaryAttachment.findUnique({ where: { path: file.url } });
-        if (!temporary || temporary.userId !== userId || temporary.expiresAt <= new Date()) {
-            throw new TicketFormValidationError({ attachments: 'An uploaded file reference is invalid or expired' });
-        }
-        if (!isAttachmentDownloadable(temporary.scanStatus)) {
-            throw new TicketFormValidationError({ attachments: `Uploaded file ${temporary.filename} did not pass malware scanning` });
-        }
-        const [info, buffer] = await Promise.all([
-            stat(source.absolutePath).catch(() => null),
-            readFile(source.absolutePath).catch(() => null),
-        ]);
-        if (!info?.isFile() || !buffer || info.size !== temporary.size) {
-            throw new TicketFormValidationError({ attachments: `Uploaded file ${temporary.filename} is missing or invalid` });
-        }
-        const checksum = createHash('sha256').update(buffer).digest('hex');
-        if (checksum !== temporary.sha256) {
-            throw new TicketFormValidationError({ attachments: `Uploaded file ${temporary.filename} failed its integrity check` });
-        }
-        totalBytes += temporary.size;
-        if (totalBytes > limits.maxBytesPerTicket) {
-            throw new TicketFormValidationError({ attachments: 'The combined attachment size exceeds the ticket limit' });
-        }
-        const location = privateAttachmentLocation(ticketId, source.filename);
-        prepared.push({
-            id: randomUUID(),
-            temporaryId: temporary.id,
-            file: {
-                url: temporary.path,
-                filename: temporary.filename,
-                mimetype: temporary.detectedMimetype,
-                size: temporary.size,
-            },
-            sourcePath: source.absolutePath,
-            destinationPath: location.absolutePath,
-            reference: location.reference,
-            sha256: temporary.sha256,
-            scanStatus: temporary.scanStatus,
-            scannedAt: temporary.scannedAt,
-        });
-    }
-    return prepared;
-}
-async function restoreMovedFiles(files: PreparedAttachment[]): Promise<void> {
-    for (const file of [...files].reverse()) {
-        try {
-            await mkdir(dirname(file.sourcePath), { recursive: true });
-            await rename(file.destinationPath, file.sourcePath);
-        } catch (error) {
-            logger.error('Failed to restore a temporary attachment after ticket creation rollback', {
-                error,
-                sourcePath: file.sourcePath,
-                destinationPath: file.destinationPath,
-            });
-        }
-    }
-}
-
 function replaceUploadedUrls(
     values: Record<string, unknown>,
     fields: TicketFormFieldDefinition[],
@@ -175,7 +103,8 @@ function replaceUploadedUrls(
 
 export async function createTicketFromResolvedTemplate(options: CreateTicketOptions) {
     const { actor, requester, input, source, apiClient } = options;
-    const replay = async <T extends { queueId: string; requesterId: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }>(existing: T) => {
+    const location = { queueId: input.queueId, categoryId: input.categoryId ?? null };
+    const replay = async <T extends { queueId: string; categoryId: string | null; requesterId: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }>(existing: T) => {
         if (existing.queueId !== input.queueId) {
             throw new TemplateResolutionError('IDEMPOTENCY_CONFLICT', 'This idempotency key belongs to a different department. Use a new key.', 409);
         }
@@ -186,17 +115,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
         return { ticket: projectTicketFormForRole(existing, requester.role), replayed: true };
     };
     if (source === 'web') {
-        if ((actor.role === Role.AGENT || actor.role === Role.ADMIN)
-            && !(await canAccessQueue(actor.id, actor.role, input.queueId))) {
-            throw new Error('FORBIDDEN_QUEUE');
-        }
-        if (actor.role === Role.USER) {
-            const publicQueue = await prisma.queue.findFirst({
-                where: { id: input.queueId, isActive: true, isPublic: true },
-                select: { id: true },
-            });
-            if (!publicQueue) throw new Error('FORBIDDEN_QUEUE');
-        }
+        if (!(await canRequestAt(actor.id, actor.role, location))) throw new Error('FORBIDDEN_QUEUE');
     }
 
     if (input.idempotencyKey) {
@@ -208,7 +127,8 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
     }
 
     const resolved = await resolveTicketFormTemplate(input.queueId, input.categoryId, requester.role);
-    const validated = validateTicketFormSubmission(resolved, submissionValues(input));
+    const descriptionRich = formattedDescription(input);
+    const validated = validateTicketFormSubmission(resolved, submissionValues(input, descriptionRich));
 
     const uniqueTagIds = [...new Set(validated.tagIds)];
     if (uniqueTagIds.length > 0) {
@@ -218,32 +138,25 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
 
     const ticketId = randomUUID();
     const uploadedFiles = fileValuesForFields(validated.submittedValues, resolved.allFields);
-    const preparedAttachments = await prepareUploadedFiles(ticketId, uploadedFiles, actor.id);
+    const preparedAttachments = await prepareUploadedFiles(ticketId, uploadedFiles.map((file) => ({ path: file.url })), actor.id);
     const urlMap = new Map(preparedAttachments.map((item) => [item.file.url, authenticatedAttachmentUrl(item.id)]));
     const storedValues = replaceUploadedUrls(validated.submittedValues, resolved.allFields, urlMap);
 
-    const [sla, groupAgents, directAgents] = await Promise.all([
-        prisma.slaPolicy.findUnique({
-            where: { queueId_priority: { queueId: input.queueId, priority: validated.priority } },
-        }),
-        prisma.groupMember.findMany({
-            where: { user: { isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } }, group: { queueAssignments: { some: { queueId: input.queueId, role: 'agent' } } } },
-            select: { userId: true },
-        }),
-        prisma.queueMember.findMany({
-            where: { queueId: input.queueId, role: 'agent', user: { isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } } },
-            select: { userId: true },
-        }),
-    ]);
+    const sla = await prisma.slaPolicy.findUnique({
+        where: { queueId_priority: { queueId: input.queueId, priority: validated.priority } },
+    });
     const dueAt = sla ? new Date(Date.now() + sla.resolutionMinutes * 60000) : null;
     const snapshot = buildTicketFormSchemaSnapshot(resolved);
-    const agentIds = new Set([...groupAgents, ...directAgents].map(({ userId }) => userId));
-    agentIds.delete(requester.id);
     const movedFiles: PreparedAttachment[] = [];
 
     let ticket;
     try {
         ticket = await prisma.$transaction(async (tx) => {
+            // Reading the uploaded files can take a while; the department may have been closed to this person since.
+            if (source === 'web') {
+                const role = (await holdAccounts(tx, [actor.id])).get(actor.id);
+                if (!role || !(await canRequestAt(actor.id, role, location, tx))) throw new Error('FORBIDDEN_QUEUE');
+            }
             const year = new Date().getFullYear();
             const ticketKey = generateTicketKey(year, await reserveNextTicketCount(tx, year));
             await tx.ticket.create({
@@ -253,6 +166,8 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                     idempotencyKey: input.idempotencyKey,
                     title: validated.title,
                     description: validated.description,
+                    // Kept only when the template has a description that was filled in.
+                    ...(descriptionRich && validated.description ? { descriptionRich: descriptionRich as unknown as Prisma.InputJsonValue } : {}),
                     status: 'NEW',
                     priority: validated.priority,
                     severity: validated.severity,
@@ -267,6 +182,8 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 },
             });
 
+            await assertCategoryInDepartment(tx, location);
+            await shareNewTicket(tx, { id: ticketId, requesterId: requester.id, queueId: input.queueId }, input.sharedTeamIds);
             if (uniqueTagIds.length > 0) {
                 await tx.ticketTag.createMany({
                     data: uniqueTagIds.map((tagId) => ({ ticketId, tagId })),
@@ -274,43 +191,10 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 });
             }
 
-            if (preparedAttachments.length > 0) {
-                const limits = attachmentLimits();
-                await tx.$executeRaw`SELECT pg_advisory_xact_lock(1449756210)`;
-                const globalUsage = await tx.attachment.aggregate({ where: { blobRemovedAt: null }, _sum: { size: true } });
-                const incomingBytes = preparedAttachments.reduce((total, item) => total + item.file.size, 0);
-                if ((globalUsage._sum.size ?? 0) + incomingBytes > limits.globalMaxBytes) {
-                    throw new TicketFormValidationError({ attachments: 'Global attachment storage limit reached' });
-                }
-                for (const file of preparedAttachments) {
-                    await mkdir(dirname(file.destinationPath), { recursive: true, mode: 0o700 });
-                    await rename(file.sourcePath, file.destinationPath);
-                    movedFiles.push(file);
-                }
-                await tx.attachment.createMany({
-                    data: preparedAttachments.map((item) => ({
-                        id: item.id,
-                        ticketId,
-                        uploaderId: actor.id,
-                        filename: item.file.filename,
-                        mimetype: item.file.mimetype,
-                        detectedMimetype: item.file.mimetype,
-                        size: item.file.size,
-                        path: item.reference,
-                        sha256: item.sha256,
-                        scanStatus: item.scanStatus,
-                        scannedAt: item.scannedAt,
-                    })),
-                });
-                await tx.temporaryAttachment.deleteMany({
-                    where: { id: { in: preparedAttachments.map((item) => item.temporaryId) }, userId: actor.id },
-                });
-            }
+            await commitAttachments(tx, { ticketId, uploaderId: actor.id, isInternal: false }, preparedAttachments, movedFiles);
 
-            await tx.ticketWatcher.createMany({
-                data: [requester.id, ...agentIds].map((userId) => ({ ticketId, userId })),
-                skipDuplicates: true,
-            });
+            // Nobody follows a new ticket: its requester is told as the requester, and agents
+            // find it in the new tickets queue and are told once they claim it or choose to follow it.
             await tx.timelineEvent.create({
                 data: {
                     ticketId,
@@ -321,10 +205,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 },
             });
 
-            await enqueueTicketEmails(tx, ticketId,
-                { event: 'TICKET_CREATED', recipientIds: [requester.id] },
-                { event: 'DEPARTMENT_TICKET_CREATED', recipientIds: [...agentIds] },
-            );
+            await enqueueTicketEmails(tx, ticketId, { event: 'TICKET_CREATED', recipientIds: [requester.id] });
             return tx.ticket.findUniqueOrThrow({
                 where: { id: ticketId },
                 include: { queue: true, requester: { select: PUBLIC_REQUESTER_SELECT }, assignments: { include: { user: { select: STAFF_USER_SELECT } } } },

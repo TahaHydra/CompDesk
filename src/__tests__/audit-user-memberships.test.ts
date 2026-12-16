@@ -2,6 +2,7 @@ const mockAuth = jest.fn();
 const mockPrisma = {
     user: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), count: jest.fn() },
     queue: { count: jest.fn() }, queueMember: { findMany: jest.fn(), deleteMany: jest.fn(), createMany: jest.fn() },
+    categoryMember: { count: jest.fn() },
     $executeRaw: jest.fn(), $transaction: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
@@ -9,7 +10,7 @@ jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@/lib/audit', () => ({ auditLog: jest.fn() }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 jest.mock('@/lib/login-throttle', () => ({ clearLoginFailures: jest.fn() }));
-jest.mock('@/lib/permissions', () => ({ isAgentRole: () => true, getAgentAccessibleQueueIds: jest.fn(), getQueueInboxQueueIds: jest.fn() }));
+jest.mock('@/lib/permissions', () => ({ isAgentRole: () => true }));
 import { NextRequest } from 'next/server';
 import { GET, PATCH } from '@/app/api/users/route';
 const userId = '550e8400-e29b-41d4-a716-446655440000';
@@ -22,6 +23,7 @@ beforeEach(() => {
     mockPrisma.user.update.mockResolvedValue({ id: userId, role: 'AGENT' });
     mockPrisma.queueMember.findMany.mockResolvedValue([{ queueId: archivedId }]);
     mockPrisma.queue.count.mockResolvedValue(1);
+    mockPrisma.categoryMember.count.mockResolvedValue(0);
 });
 function update(queueIds: string[]) { return PATCH(new NextRequest('http://localhost/api/users', { method: 'PATCH', body: JSON.stringify({ userId, queueIds }), headers: { 'Content-Type': 'application/json' } })); }
 test('directory projects membership role so agent and administration access remain distinct', async () => {
@@ -49,6 +51,13 @@ test('existing archived membership can remain while another assignment is change
     const response = await update([archivedId, activeId]);
     expect(response.status).toBe(200);
     expect(mockPrisma.queue.count).toHaveBeenCalledWith({ where: { id: { in: [activeId] }, isActive: true } });
+});
+test('a whole department is refused beside selected categories of the same department', async () => {
+    mockPrisma.categoryMember.count.mockResolvedValue(1);
+    const response = await update([activeId]);
+    expect(response.status).toBe(400);
+    expect(mockPrisma.categoryMember.count).toHaveBeenCalledWith({ where: { userId, category: { queueId: { in: [activeId] } } } });
+    expect(mockPrisma.queueMember.createMany).not.toHaveBeenCalled();
 });
 test('archived agent membership can be removed and replaced with an active one', async () => {
     expect((await update([activeId])).status).toBe(200);

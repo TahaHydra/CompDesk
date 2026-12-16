@@ -70,11 +70,17 @@ CompDesk is a self-hosted helpdesk for small organizations: department-scoped ti
 
 ## What it provides
 
+Upgrading from beta.7? Read the [beta.8 upgrade notes](docs/releases/v0.9.0-beta.8.md#upgrade-and-rollback) before deploying this source. Existing private department memberships can grant request access, and staff notifications change.
+
 - Department-scoped ticket routing, searchable queues, templates, custom fields, SLA policies, escalation, tags, comments, internal notes, and immutable timeline history.
-- Four server-enforced roles: User, Agent, department Admin, and Super Admin.
-- Local credentials and optional Microsoft Entra ID authentication.
-- Runtime branding, SMTP notifications, signed webhooks, and department-scoped external API clients.
-- Private ticket attachments with signature validation, quarantine state, quotas, audited removal, and optional ClamAV scanning.
+- Four server-enforced roles: User, Agent, department Admin, and Super Admin. Agents can be limited to selected categories of a department.
+- Optional organizations that group departments under their own administrators, off by default.
+- Optional teams that let requesters share tickets with colleagues in selected departments. Team access excludes internal notes and files.
+- Staff notifications for assigned and followed tickets. New requests appear in the department inbox.
+- Local credentials and optional Microsoft Entra ID or OpenID Connect sign-in, with a client secret or a certificate.
+- Runtime branding, SMTP or Microsoft 365 notifications, signed webhooks, and department-scoped external API clients.
+- Formatted replies and descriptions with inline screenshots, stored as validated structured content rather than HTML.
+- Private ticket attachments with signature validation, quarantine state, quotas, audited removal, and optional ClamAV scanning; image thumbnails and text/CSV previews re-checked on every request.
 - Optimistic ticket concurrency, PostgreSQL-backed throttling, session revocation after security changes, and normalized email identities.
 - English and French interface and Help Center content.
 
@@ -127,7 +133,7 @@ Normal application startup requires a completed installation and a migrated data
 
 | Capability | User | Agent | Department Admin | Super Admin |
 | --- | --- | --- | --- | --- |
-| View tickets | Own requested tickets | Assigned departments | Administered or assigned departments | Global |
+| View tickets | Own requested tickets | Assigned departments or selected categories | Administered or assigned departments, or every department of an administered organization | Global |
 | Public comments | Own tickets | Accessible tickets | Accessible tickets | All tickets |
 | Internal notes and assignment | No | Accessible departments | Accessible departments | All departments |
 | Configure departments | No | No | Administered departments | All departments |
@@ -152,6 +158,7 @@ Read [SECURITY.md](SECURITY.md), the [threat model](docs/THREAT_MODEL.md), and [
 | --- | --- |
 | [First-run setup](docs/FIRST_RUN_SETUP.md) | Bootstrap token, wizard, recovery, and setup modes |
 | [Configuration](docs/CONFIGURATION.md) | Runtime variables and their actual behavior |
+| [Microsoft 365 mail](docs/MICROSOFT_365_MAIL.md) | Sending ticket email through Microsoft Graph with a secret or a certificate |
 | [Single sign-on](docs/SINGLE_SIGN_ON.md) | Microsoft Entra ID and OpenID Connect providers, SSO migration, IdP and SMTP certificates |
 | [Migrate from GLPI 11](docs/GLPI_MIGRATION.md) | Guided preview and import of users, tickets, history, attachments, and draft help articles |
 | [Docker deployment](docs/DEPLOY_DOCKER.md) | Recommended deployment (bundled PostgreSQL); external-PostgreSQL topology is documented but not yet validated |

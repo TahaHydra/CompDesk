@@ -26,6 +26,7 @@ export function TicketOverview({ data, queueId }: { data: Overview; queueId?: st
                 <summary className="w-fit cursor-pointer font-medium hover:text-foreground">{t('How are these figures calculated?')}</summary>
                 <p className="mt-2 max-w-3xl leading-relaxed">{t('We count each ticket on its creation date and its latest resolution date, using the closure date if needed. Reopened tickets count again only once resolved. Withdrawn tickets are excluded.')}</p>
                 <p className="mt-2 max-w-3xl leading-relaxed">{t('Times run from creation to the first public staff reply or resolution recorded by CompDesk in this period. Medians use only valid timestamps and include nights and weekends.')}</p>
+                <p className="mt-2 max-w-3xl leading-relaxed">{t('Periods are counted in whole days, from midnight to midnight in universal time (UTC).')}</p>
             </details>
         </>
     );

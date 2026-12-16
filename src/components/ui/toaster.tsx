@@ -1,5 +1,6 @@
 "use client"
 
+import { useLanguage } from "@/components/providers/language-provider"
 import { useToast } from "@/components/ui/use-toast"
 import {
     Toast,
@@ -12,9 +13,10 @@ import {
 
 export function Toaster() {
     const { toasts } = useToast()
+    const { t } = useLanguage()
 
     return (
-        <ToastProvider>
+        <ToastProvider label={t("Notification")}>
             {toasts.map(function ({ id, title, description, action, ...props }) {
                 return (
                     <Toast key={id} {...props}>
@@ -23,11 +25,11 @@ export function Toaster() {
                             {description && <ToastDescription>{description}</ToastDescription>}
                         </div>
                         {action}
-                        <ToastClose />
+                        <ToastClose aria-label={t("Close")} />
                     </Toast>
                 )
             })}
-            <ToastViewport />
+            <ToastViewport label={`${t("Notifications")} ({hotkey})`} />
         </ToastProvider>
     )
 }

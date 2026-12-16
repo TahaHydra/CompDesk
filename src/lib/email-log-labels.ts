@@ -7,6 +7,7 @@ export const emailEventLabels: Record<EmailNotificationEvent, string> = {
     TICKET_UPDATED: 'Ticket updated',
     TICKET_ESCALATED: 'Ticket escalated',
     PUBLIC_COMMENT: 'New public reply',
+    INTERNAL_NOTE: 'New internal note',
 };
 
 export const emailStateLabels: Record<EmailDeliveryState, string> = {

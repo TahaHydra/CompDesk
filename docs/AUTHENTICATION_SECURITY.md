@@ -10,7 +10,25 @@ Every email is trimmed and lowercased. PostgreSQL stores `normalized_email`, enf
 
 Microsoft sign-in uses the stored provider account identity. An email claim alone never links a Microsoft identity to an existing local account or changes that account's email/name. Existing Microsoft account bindings continue to work.
 
-To link an existing local account, sign in to that account first and use **Link my Microsoft account** in **Profile**. Auth.js requires that authenticated session before creating the binding. A new Microsoft identity whose email does not match an existing account follows the normal new-user flow. If local login is disabled and an account has no Microsoft binding, an administrator must arrange account recovery; matching an email address does not bypass ownership verification.
+To link an existing local account, sign in to that account first and use **Link my Microsoft account** in **Profile**. Auth.js requires that authenticated session before creating the binding. A new Microsoft identity whose email does not match an existing account follows the normal new-user flow. If local login is disabled and an account has neither a Microsoft binding nor a stored Entra object ID, an administrator must arrange account recovery; matching an email address does not bypass ownership verification.
+
+### First sign-in by Entra object ID
+
+An account can store the person's Entra object ID before it has any Microsoft binding, for example after a GLPI import. On the first Microsoft sign-in of such an account, CompDesk creates the binding itself when the `oid` claim of the verified ID token equals the stored object ID (compared as GUIDs, ignoring case). The object ID is issued by Microsoft Entra ID and immutable; no CompDesk page or API lets a user or administrator edit it. Email, name, and UPN are never compared, and a different email claim does not change the stored address.
+
+This applies only to Microsoft Entra ID as the active provider, never to generic OpenID Connect or to a migration target, and only after the usual sign-in checks (SSO enabled, provider active, email claim present). The sign-in is refused, without creating a binding, and audited as `auth.login_failed` with the reason shown when:
+
+- the account is deactivated (`account_deactivated`);
+- the token's `tid` claim is missing or is not the configured tenant, or the configured tenant is not a tenant ID such as `common` (`entra_tenant_unverified`);
+- the account already has a Microsoft binding for another subject, which happens after a change of tenant or application ID (`entra_identity_already_linked`): the user relinks from **Profile**, as before;
+- another account is signed in (`entra_object_id_owned_by_another_user`): a Microsoft identity whose object ID belongs to one account cannot be linked to a different one;
+- several accounts store the same object ID in different letter case (`entra_object_id_ambiguous`).
+
+This also covers any existing account that once signed in with Microsoft and lost its binding, for example after an SSO migration pruned old bindings: its stored object ID links it again on the next Microsoft sign-in from the configured tenant.
+
+The binding is written just before Auth.js completes the sign-in. If the sign-in then fails, for example because the account was disabled at that moment, the binding stays; it always belongs to the account that holds the object ID, and a disabled account still cannot sign in.
+
+A binding created this way is audited as `auth.account_linked` with `method: entra_object_id`. Two simultaneous first sign-ins create one binding: the database's unique index on the provider identity decides, and both complete as the same account.
 
 ## Single sign-on providers
 

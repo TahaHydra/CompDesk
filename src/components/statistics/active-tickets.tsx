@@ -2,49 +2,59 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
+import { formatTicketValue } from '@/lib/ticket-display';
 import { ACTIVE_STATUSES, activeTotal, ticketListHref, type ActiveCounts } from '@/lib/statistics';
 import type { TicketView } from '@/lib/ticket-search';
 
-const statuses = {
+const classicStatuses = {
     NEW: { label: 'New', color: 'bg-primary' },
     OPEN: { label: 'Open', color: 'bg-sky-500' },
     PENDING_USER: { label: 'Waiting for requester', color: 'bg-amber-500' },
     PENDING_AGENT: { label: 'Waiting for agent', color: 'bg-violet-500' },
 };
 
+type Row = { status: keyof ActiveCounts | 'pending'; label: string; color: string; count: number };
+
 export function ActiveTickets({ active, view, queueId, assigneeId }: {
     active: ActiveCounts; view: TicketView; queueId?: string; assigneeId?: string;
 }) {
     const { t, language } = useLanguage();
+    const { mode } = useStatusMode();
     const number = new Intl.NumberFormat(language).format;
     const total = activeTotal(active);
-    function href(status: keyof ActiveCounts | 'active') {
+    const rows: Row[] = mode === 'standard' ? [
+        { status: 'NEW', label: formatTicketValue('NEW', language, mode), color: 'bg-green-600', count: active.NEW },
+        { status: 'OPEN', label: formatTicketValue('OPEN', language, mode), color: 'bg-green-300', count: active.OPEN },
+        { status: 'pending', label: formatTicketValue('PENDING_USER', language, mode), color: 'bg-amber-500', count: active.PENDING_USER + active.PENDING_AGENT },
+    ] : ACTIVE_STATUSES.map((status) => ({ status, label: t(classicStatuses[status].label), color: classicStatuses[status].color, count: active[status] }));
+    function href(status: Row['status'] | 'active') {
         return ticketListHref(view, status, queueId) + (assigneeId ? '&assigneeId=' + encodeURIComponent(assigneeId) : '');
     }
     return (
         <Card>
             <CardHeader className="pb-3">
-                <CardTitle className="text-lg">{t(assigneeId ? 'Assigned to me' : 'Active tickets')}</CardTitle>
+                <CardTitle>{t(assigneeId ? 'Assigned to me' : 'Active tickets')}</CardTitle>
                 <p className="text-sm text-muted-foreground">{t('Current status across all dates')}</p>
             </CardHeader>
             <CardContent>
                 <Link className="group flex items-center justify-between gap-3 rounded-md py-2 text-primary hover:underline"
                     href={href('active')}>
-                    <span className="text-3xl font-bold tabular-nums">{number(total)}</span>
+                    <span className="text-2xl font-bold tabular-nums">{number(total)}</span>
                     <span className="inline-flex items-center gap-1 text-sm font-medium">{t('View all')}<ArrowRight className="h-4 w-4" /></span>
                 </Link>
                 <div className="mb-4 mt-2 flex h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                    {ACTIVE_STATUSES.map((status) => (
-                        <span key={status} className={statuses[status].color} style={{ flex: active[status] }} />
+                    {rows.map(({ status, color, count }) => (
+                        <span key={status} className={color} style={{ flex: count }} />
                     ))}
                 </div>
                 <div className="divide-y">
-                    {ACTIVE_STATUSES.map((status) => (
+                    {rows.map(({ status, label, color, count }) => (
                         <Link key={status} href={href(status)}
                             className="flex items-center gap-3 py-3 text-sm hover:text-primary hover:underline">
-                            <span className={'h-2.5 w-2.5 shrink-0 rounded-full ' + statuses[status].color} />
-                            {t(statuses[status].label)}
-                            <span className="ml-auto font-semibold tabular-nums">{number(active[status])}</span>
+                            <span className={'h-2.5 w-2.5 shrink-0 rounded-full ' + color} />
+                            {label}
+                            <span className="ml-auto font-semibold tabular-nums">{number(count)}</span>
                         </Link>
                     ))}
                 </div>

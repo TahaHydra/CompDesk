@@ -1,5 +1,5 @@
 import { Prisma, type Role } from '@prisma/client';
-import { getQueueInboxQueueIds } from '@/lib/permissions';
+import { canNavigateQueue, isEmptyScope, loadStaffScope, navigableQueueWhere, scopeWithin, ticketScopeSql, ticketScopeWhere } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { broadestTicketView } from '@/lib/ticket-search';
 import {
@@ -21,23 +21,16 @@ async function statisticsScope(userId: string, role: Role, queueId: string | nul
         return { departments: [], where: { requesterId: userId }, predicate: Prisma.sql`t.requester_id = ${userId}`, empty: false };
     }
 
-    const allowed = await getQueueInboxQueueIds(userId, role);
-    const ids = role === 'SUPER_ADMIN' ? null : allowed ?? [];
-    if (ids && queueId && !ids.includes(queueId)) return null;
+    const allowed = await loadStaffScope(userId, role);
+    if (queueId && !canNavigateQueue(allowed, queueId)) return null;
     const departments = await prisma.queue.findMany({
-        where: ids ? { id: { in: ids } } : {},
+        where: navigableQueueWhere(allowed),
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
     });
     if (queueId && !departments.some((department) => department.id === queueId)) return null;
-    const selected = queueId ? [queueId] : ids;
-    if (selected === null) return { departments, where: {}, predicate: Prisma.sql`TRUE`, empty: false };
-    return {
-        departments,
-        where: { queueId: { in: selected } },
-        predicate: selected.length ? Prisma.sql`t.queue_id IN (${Prisma.join(selected)})` : Prisma.sql`FALSE`,
-        empty: !selected.length,
-    };
+    const selected = queueId ? scopeWithin(allowed, queueId) : allowed;
+    return { departments, where: ticketScopeWhere(selected), predicate: ticketScopeSql(selected), empty: isEmptyScope(selected) };
 }
 
 function emptyCounts(): ActiveCounts {

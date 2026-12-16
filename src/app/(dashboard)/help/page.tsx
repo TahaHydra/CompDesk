@@ -17,6 +17,8 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHeader } from '@/components/layout/page-header';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/components/providers/language-provider';
 import type { LocalizedHelpArticle, LocalizedHelpCollection } from '@/lib/help-center';
@@ -57,38 +59,23 @@ export default function HelpCenterPage() {
     const articles = articlesQuery.data ?? [];
 
     const readError = collectionsQuery.error || articlesQuery.error;
-    if (readError && !collectionsQuery.data && !articlesQuery.data) return <div role="alert" className="rounded-lg border p-6">{readError instanceof Error ? readError.message : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div>;
+    if (readError && !collectionsQuery.data && !articlesQuery.data) return <div role="alert" className="rounded-lg border p-6">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div>;
 
     return (
-        <div className="mx-auto max-w-6xl space-y-10 pb-10">
-            {readError ? <div role="alert" className="rounded-lg border p-4">{readError instanceof Error ? readError.message : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div> : null}
-            <section className="rounded-2xl border bg-card px-5 py-10 text-center shadow-sm sm:px-10 sm:py-14">
-                <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border bg-muted/40">
-                    <BookOpen className="h-5 w-5 text-primary" />
-                </div>
-                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t('Help Center')}</h1>
-                <p className="mx-auto mt-3 max-w-xl text-muted-foreground">{t('Find answers and step-by-step guidance')}</p>
-                <div className="relative mx-auto mt-7 max-w-2xl">
-                    <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                        placeholder={t('Search the help center...')}
-                        className="h-12 bg-background pl-12 text-base shadow-sm"
-                        aria-label={t('Search the help center...')}
-                    />
-                </div>
-                {admin ? (
-                    <Button asChild variant="ghost" size="sm" className="mt-4 text-muted-foreground">
-                        <Link href="/admin/help">{t('Manage Help Center')}</Link>
-                    </Button>
-                ) : null}
-            </section>
+        <div className="space-y-6">
+            {readError ? <div role="alert" className="rounded-lg border p-4">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button className="ml-3" onClick={() => { void collectionsQuery.refetch(); void articlesQuery.refetch(); }}>{t('Try again')}</Button></div> : null}
+            <PageHeader icon={BookOpen} title={t('Help Center')} description={t('Find answers and step-by-step guidance')}>
+                {admin ? <Button asChild variant="outline" className="gap-2"><Link href="/admin/help"><Settings className="h-4 w-4" aria-hidden="true" />{t('Manage Help Center')}</Link></Button> : null}
+            </PageHeader>
+            <div className="relative max-w-2xl">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search the help center...')} aria-label={t('Search the help center...')} className="pl-9" />
+            </div>
 
             {deferredSearch ? (
                 <section className="space-y-4" aria-live="polite">
                     <div className="flex items-end justify-between gap-4">
-                        <h2 className="text-xl font-semibold">{t('Search results')}</h2>
+                        <h2 className="text-lg font-semibold">{t('Search results')}</h2>
                         <span className="text-sm text-muted-foreground">{articles.length} {t(articles.length === 1 ? 'article' : 'articles')}</span>
                     </div>
                     {articlesQuery.isLoading ? <LoadingRows /> : articles.length ? (
@@ -105,16 +92,18 @@ export default function HelpCenterPage() {
                             ))}
                         </div>
                     ) : (
-                        <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{t('No articles match your search.')}</div>
+                        <EmptyState icon={Search}>{t('No articles match your search.')}</EmptyState>
                     )}
                 </section>
             ) : (
                 <section className="space-y-5">
                     <div className="flex items-end justify-between gap-4">
-                        <h2 className="text-xl font-semibold">{t('Browse by topic')}</h2>
+                        <h2 className="text-lg font-semibold">{t('Browse by topic')}</h2>
                         <span className="text-sm text-muted-foreground">{articles.length} {t(articles.length === 1 ? 'article' : 'articles')}</span>
                     </div>
-                    {collectionsQuery.isLoading || articlesQuery.isLoading ? <LoadingGrid /> : (
+                    {collectionsQuery.isLoading || articlesQuery.isLoading ? <LoadingGrid /> : !collections.length ? (
+                        <EmptyState icon={BookOpen} action={admin ? <Button asChild variant="outline"><Link href="/admin/help">{t('Manage Help Center')}</Link></Button> : null}>{t('No articles yet.')}</EmptyState>
+                    ) : (
                         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                             {collections.map((collection) => {
                                 const Icon = icons[collection.icon || 'book'] || BookOpen;
@@ -125,7 +114,7 @@ export default function HelpCenterPage() {
                                             <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg border bg-muted/45">
                                                 <Icon className="h-4.5 w-4.5 text-primary" />
                                             </div>
-                                            <CardTitle className="text-lg">{collection.title}</CardTitle>
+                                            <CardTitle as="h3">{collection.title}</CardTitle>
                                             {collection.description ? <p className="text-sm leading-relaxed text-muted-foreground">{collection.description}</p> : null}
                                         </CardHeader>
                                         <CardContent className="space-y-1">

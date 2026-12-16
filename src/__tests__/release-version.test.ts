@@ -77,6 +77,8 @@ describe('release:prepare and release:announce', () => {
         const announced = announceManifest(manifest, { version: '0.9.0-beta.7', publishedAt: '2026-12-01T10:00:00Z', summary, hasMigrations: true });
         expect(parseUpdateManifest(announced)).toMatchObject({ latest: '0.9.0-beta.7', release_url: 'https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.7' });
         expect(announced.upgrade_notes).toBe(upgradeNotes(true));
+        expect(announced.upgrade_notes).not.toMatch(/additive/i);
+        expect(announced.upgrade_notes).toContain('restore');
         const announcedStaging = announceManifest(staging, { version: '0.9.0-beta.7', publishedAt: '2026-12-01T10:00:00Z', summary, hasMigrations: true, staging: true });
         expect(announcedStaging.upgrade_notes).toBe(staging.upgrade_notes);
     });

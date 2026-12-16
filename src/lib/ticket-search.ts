@@ -1,6 +1,10 @@
-import { Prisma, type Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
+import { visibleFieldsForRole } from '@/lib/people-privacy';
+import type { PrivacyContext } from '@/lib/people-privacy-server';
+import { ticketScopeWhere, type StaffScope } from '@/lib/permissions';
 
-export type TicketView = 'my' | 'queue' | 'all';
+/** `team` holds the tickets colleagues share with a requester; see src/lib/teams.ts. */
+export type TicketView = 'my' | 'queue' | 'all' | 'team';
 export type TicketTagMode = 'any';
 
 export function broadestTicketView(role: Role): TicketView {
@@ -12,25 +16,25 @@ export function broadestTicketView(role: Role): TicketView {
 export function normalizeTicketView(role: Role, requested: string | null, hasSearch: boolean): TicketView {
     const fallback = hasSearch ? broadestTicketView(role) : 'my';
     if (!requested) return fallback;
-    if (role === 'USER') return 'my';
+    if (role === 'USER') return requested === 'team' ? 'team' : 'my';
     if (role === 'AGENT') return requested === 'my' ? 'my' : 'queue';
     if (role === 'ADMIN') return requested === 'my' ? 'my' : 'all';
     return requested === 'my' ? 'my' : 'all';
 }
 
 export function ticketScopeLabel(role: Role, view: TicketView): string {
+    if (view === 'team') return 'Tickets shared by your teams';
     if (view === 'my') return role === 'USER' ? 'My requested tickets' : 'My requested or assigned tickets';
     if (role === 'SUPER_ADMIN') return 'All tickets globally';
     return role === 'AGENT' ? 'All tickets in accessible departments' : 'All tickets in accessible or administered departments';
 }
 
-export function buildTicketVisibilityWhere(userId: string, role: Role, view: TicketView, accessibleQueueIds: string[] | null): Prisma.TicketWhereInput {
+export function buildTicketVisibilityWhere(userId: string, role: Role, view: TicketView, scope: StaffScope): Prisma.TicketWhereInput {
     if (role === 'USER') return { requesterId: userId };
-    const personal: Prisma.TicketWhereInput = { OR: [{ assignments: { some: { userId } } }, { requesterId: userId }] };
-    if (role === 'SUPER_ADMIN') return view === 'my' ? personal : {};
-    const queueIds = accessibleQueueIds ?? [];
-    const departments = { queueId: { in: queueIds.length > 0 ? queueIds : ['__none__'] } };
-    return view === 'my' ? { AND: [departments, personal] } : departments;
+    const visible = ticketScopeWhere(scope);
+    if (view !== 'my') return visible;
+    // Being assigned to a ticket or having requested it never replaces current access.
+    return { AND: [visible, { OR: [{ assignments: { some: { userId } } }, { requesterId: userId }] }] };
 }
 
 /** Gate searchable columns in PostgreSQL so matching/pagination/counts cannot reveal hidden values. */
@@ -46,7 +50,29 @@ export function ticketBuiltInVisibilityWhere(fieldKey: string, role: Role): Pris
     return { AND: [gate({ fieldKey }), gate({ builtIn: fieldKey.toUpperCase() })] };
 }
 
-export function buildTicketTextSearch(search: string, role: Role = 'USER'): Prisma.TicketWhereInput {
+/** Apply the same contact policy to matches, counts and sorted pages as to the returned people. */
+function emailMatches(search: string, { viewer, policy }: PrivacyContext): Prisma.TicketWhereInput[] {
+    const managed = [...viewer.administeredQueueIds];
+    const matches = (requester: boolean, queues: string[]): Prisma.TicketWhereInput => {
+        const roles = Object.values(Role).filter((role) =>
+            visibleFieldsForRole(policy, viewer, role, queues, { subjectIsTicketRequester: requester }).email);
+        const person: Prisma.UserWhereInput = {
+            email: { contains: search, mode: 'insensitive' },
+            OR: [{ id: viewer.id }, { role: { in: roles } }],
+        };
+        return {
+            ...(queues.length ? { queueId: { in: queues } } : {}),
+            ...(requester ? { requester: { is: person } } : { assignments: { some: { user: person } } }),
+        };
+    };
+    // Department administrators have agent rights everywhere and additional rights only in managed queues.
+    const conditions = [matches(true, []), matches(false, [])];
+    if (managed.length) conditions.push(matches(true, managed), matches(false, managed));
+    return conditions;
+}
+
+/** Team lists and callers without a privacy context never match email addresses. */
+export function buildTicketTextSearch(search: string, role: Role = 'USER', privacy?: PrivacyContext): Prisma.TicketWhereInput {
     return {
         OR: [
             { id: search },
@@ -55,10 +81,9 @@ export function buildTicketTextSearch(search: string, role: Role = 'USER'): Pris
             { AND: [ticketBuiltInVisibilityWhere('description', role), { description: { contains: search, mode: 'insensitive' } }] },
             { requesterId: search },
             { requester: { is: { name: { contains: search, mode: 'insensitive' } } } },
-            { requester: { is: { email: { contains: search, mode: 'insensitive' } } } },
             { assignments: { some: { userId: search } } },
             { assignments: { some: { user: { name: { contains: search, mode: 'insensitive' } } } } },
-            { assignments: { some: { user: { email: { contains: search, mode: 'insensitive' } } } } },
+            ...(privacy ? emailMatches(search, privacy) : []),
             { AND: [ticketBuiltInVisibilityWhere('tags', role), { tags: { some: { tag: { name: { contains: search, mode: 'insensitive' } } } } }] },
             { category: { is: { name: { contains: search, mode: 'insensitive' } } } },
             { queue: { is: { name: { contains: search, mode: 'insensitive' } } } },

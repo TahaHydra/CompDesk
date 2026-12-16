@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import { prisma } from '@/lib/prisma';
-import { canAccessTicket } from '@/lib/permissions';
+import { canReply, ticketAccess } from '@/lib/teams';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import logger from '@/lib/logger';
 import {
@@ -71,16 +71,16 @@ export async function POST(req: NextRequest) {
         const inspection = await inspectAttachment(fileValue.name, fileValue.type, buffer);
         const uniqueName = `${randomBytes(16).toString('hex')}${inspection.extension}`;
 
-        let ticket: { id: string; requesterId: string; queueId: string } | null = null;
+        let ticket: { id: string; requesterId: string; queueId: string; categoryId: string | null } | null = null;
         if (ticketId) {
             if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ticketId)) {
                 return NextResponse.json({ error: 'Invalid ticket id' }, { status: 400 });
             }
             ticket = await prisma.ticket.findUnique({
-                where: { id: ticketId }, select: { id: true, requesterId: true, queueId: true },
+                where: { id: ticketId }, select: { id: true, requesterId: true, queueId: true, categoryId: true },
             });
             if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
-            if (!(await canAccessTicket(session.user.id, session.user.role, ticket))) {
+            if (!canReply(await ticketAccess(session.user, ticket))) {
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
         }
@@ -193,6 +193,8 @@ export async function POST(req: NextRequest) {
             });
             return NextResponse.json({
                 id: null,
+                temporaryId: temporary.id,
+                expiresAt: temporary.expiresAt,
                 filename: temporary.filename,
                 mimetype: temporary.detectedMimetype,
                 size: temporary.size,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MICROSOFT_AUTH_METHODS } from '@/lib/entra-config';
 import { isAllowedOidcUrl, OIDC_AUTH_METHODS, SSO_PROVIDER_OPTIONS } from '@/lib/sso-presets';
 
 export class SettingsValidationError extends Error {}
@@ -16,6 +17,9 @@ const booleanKeys = new Set([
     'feature_dashboard_links_enabled',
     'feature_external_api_enabled',
     'feature_webhooks_enabled',
+    'feature_organizations_enabled',
+    'feature_requester_statistics_enabled',
+    'feature_teams_enabled',
     'updates_automatic',
 ]);
 
@@ -65,6 +69,8 @@ export function normalizeSettingValue(key: string, rawValue: unknown): string {
         parsed = oidcIssuerSchema.safeParse(value);
     } else if (key === 'oidc_client_auth_method') {
         parsed = z.enum(OIDC_AUTH_METHODS).safeParse(value);
+    } else if (key === 'azure_ad_client_auth_method') {
+        parsed = z.enum(MICROSOFT_AUTH_METHODS).safeParse(value);
     } else if (key === 'sso_provider') {
         parsed = z.enum(SSO_PROVIDER_OPTIONS).safeParse(value);
     } else if (key === 'sso_button_text') {

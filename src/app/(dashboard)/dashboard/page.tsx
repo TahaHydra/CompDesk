@@ -1,154 +1,157 @@
 'use client';
 
+import { useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import {
-    AlertCircle,
-    AlertTriangle,
-    ArrowRight,
-    CheckCircle2,
-    Clock,
-    Flame,
-    Link as LinkIcon,
-    Plus,
-    Ticket,
-    TrendingUp,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { AlertCircle, ArrowRight, CheckCircle2, Clock, Flame, Hourglass, LayoutDashboard, Link as LinkIcon, Plus, Ticket, TrendingUp, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/layout/page-header';
 import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
-import { AssigneeSummary } from '@/components/tickets/assignee-summary';
-import { PersonName } from '@/components/people/person-name';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
+import { TicketFiltersButton } from '@/components/tickets/ticket-filters';
+import { TicketTable } from '@/components/tickets/ticket-table';
+import { useTicketList } from '@/components/tickets/use-ticket-list';
 import type { DashboardLink } from '@/lib/dashboard-links';
-
-interface RecentTicket {
-    id: string;
-    key: string;
-    title: string;
-    status: string;
-    priority: string | null;
-    createdAt: string;
-    slaBreached?: boolean;
-    requester?: { id: string; name: string } | null;
-    assignments?: Array<{ user: { id: string; name: string } }>;
-}
+import { broadestView, ticketColumns, writeTicketFilters } from '@/lib/ticket-list';
+import { cn } from '@/lib/utils';
 
 interface DashboardData {
-    stats: { total: number; open: number; pending: number; resolved: number; urgent: number; escalated: number };
-    recentTickets: RecentTicket[];
+    /** `open` counts new tickets and tickets in progress together. */
+    stats: { total: number; new: number; open: number; pending: number; resolved: number; urgent: number };
     customLinks: DashboardLink[];
-    ticketView: 'my' | 'queue' | 'all';
 }
+
+interface StatCard {
+    label: string;
+    value: number;
+    icon: LucideIcon;
+    className: string;
+    /** The tickets this number counts; none for the total. */
+    statuses: string[];
+    priorities?: string[];
+}
+
+const linkClass = 'inline-flex min-h-11 max-w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
+const sameValues = (left: string[], right: string[]) => left.length === right.length && left.every((value) => right.includes(value));
 
 export default function DashboardPage() {
     const branding = useBranding();
-    const { t, language } = useLanguage();
+    const { t } = useLanguage();
+    const { mode } = useStatusMode();
+    const tickets = useRef<HTMLDivElement>(null);
     const { data, isLoading, error, refetch } = useQuery<DashboardData>({
         queryKey: ['dashboard-stats'],
         queryFn: async () => {
             const response = await fetch('/api/dashboard/stats');
             const payload = await response.json();
             if (!response.ok) throw new Error(payload.error || 'Failed to fetch dashboard');
-            if (!payload.stats || !['total', 'open', 'pending', 'resolved', 'urgent', 'escalated'].every((key) => typeof payload.stats[key] === 'number') || !Array.isArray(payload.recentTickets) || !Array.isArray(payload.customLinks)) throw new Error('The server returned an invalid dashboard');
+            if (!payload.stats || !['total', 'new', 'open', 'pending', 'resolved', 'urgent'].every((key) => typeof payload.stats[key] === 'number') || !Array.isArray(payload.customLinks)) throw new Error('The server returned an invalid dashboard');
             return payload;
         },
     });
+    const list = useTicketList({
+        path: '/dashboard',
+        defaultOrder: { column: 'updatedAt', direction: 'desc' },
+        defaultView: broadestView,
+        defaultLimit: 10,
+    });
 
-    if (error && !data) return <div role="alert" className="rounded-lg border p-6">{error instanceof Error ? error.message : t('Request failed')}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div>;
+    if (error && !data) return <div role="alert" className="rounded-lg border p-6">{t(error.message)}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div>;
 
-    const stats = data?.stats ?? { total: 0, open: 0, pending: 0, resolved: 0, urgent: 0, escalated: 0 };
-    const recentTickets = data?.recentTickets ?? [];
+    const stats = data?.stats ?? { total: 0, new: 0, open: 0, pending: 0, resolved: 0, urgent: 0 };
     const customLinks = data?.customLinks ?? [];
-    const ticketView = data?.ticketView ?? 'my';
-    const ticketHref = (filters = '') => `/tickets?view=${ticketView}${filters}`;
-    const statCards = [
-        { label: 'Total Tickets', value: stats.total, icon: Ticket, className: 'text-primary', href: ticketHref() },
-        { label: 'Open', value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', href: ticketHref('&status=NEW,OPEN') },
-        { label: 'Pending', value: stats.pending, icon: Clock, className: 'text-amber-700 dark:text-amber-300', href: ticketHref('&status=pending') },
-        { label: 'Resolved', value: stats.resolved, icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-300', href: ticketHref('&status=RESOLVED,CLOSED') },
-        { label: 'Urgent', value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', href: ticketHref('&priority=URGENT&status=NEW,OPEN,PENDING_USER,PENDING_AGENT') },
+    const columns = ticketColumns(list.role);
+    const standard = mode === 'standard';
+    const statCards: StatCard[] = [
+        { label: t('Total Tickets'), value: stats.total, icon: Ticket, className: 'text-primary', statuses: [] },
+        ...(standard ? [
+            { label: t('New tickets'), value: stats.new, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', statuses: ['NEW'] },
+            { label: t('In progress'), value: stats.open - stats.new, icon: Hourglass, className: 'text-violet-700 dark:text-violet-300', statuses: ['OPEN'] },
+        ] : [
+            { label: t('Open'), value: stats.open, icon: AlertCircle, className: 'text-sky-700 dark:text-sky-300', statuses: ['NEW', 'OPEN'] },
+        ]),
+        { label: t('Pending'), value: stats.pending, icon: Clock, className: 'text-amber-700 dark:text-amber-300', statuses: ['PENDING_USER', 'PENDING_AGENT'] },
+        { label: t('Resolved'), value: stats.resolved, icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-300', statuses: ['RESOLVED', 'CLOSED'] },
+        ...(standard ? [] : [{ label: t('Urgent'), value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', statuses: ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'], priorities: ['URGENT'] }]),
     ];
-    const dateFormatter = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', { dateStyle: 'short' });
+    // A card is lit only while the table shows exactly the tickets it counts.
+    const { statuses, priorities } = list.filters;
+    const shown = list.filterCount <= 2 && list.filterCount === Number(statuses.length > 0) + Number(priorities.length > 0)
+        ? statCards.find((card) => sameValues(card.statuses, statuses) && sameValues(card.priorities ?? [], priorities))
+        : undefined;
+    const show = (card: StatCard) => {
+        list.reset(card === shown ? {} : { statuses: card.statuses, priorities: card.priorities ?? [] });
+        // On a phone the table can be below the screen, and a tap would seem to do nothing.
+        const table = tickets.current;
+        if (table && table.getBoundingClientRect().top > window.innerHeight * 0.75) {
+            table.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
+    };
+    const fullList = writeTicketFilters({ ...list.filters, view: list.view, page: 1, limit: null });
 
     return (
         <div className="space-y-8">
-            {error ? <div role="alert" className="rounded-lg border p-4">{error instanceof Error ? error.message : t('Request failed')}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div> : null}
-            <PageHeader eyebrow={t('Overview')} title={t('Dashboard')} description={t('A snapshot of activity across {name}', { name: branding.shortApplicationName })}>
+            {error ? <div role="alert" className="rounded-lg border p-4">{t(error.message)}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div> : null}
+            <PageHeader icon={LayoutDashboard} title={t('Dashboard')} description={t('A snapshot of activity across {name}', { name: branding.shortApplicationName })}>
                 <Button asChild><Link href="/tickets/new"><Plus className="mr-2 h-4 w-4" />{t('New Ticket')}</Link></Button>
             </PageHeader>
 
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
-                {statCards.map((stat, index) => (
-                    <Link key={stat.label} href={stat.href} className="animate-rise" style={{ '--i': index } as React.CSSProperties}>
-                        <Card className="group h-full border shadow-sm transition-colors hover:border-primary/40">
-                            <CardContent className="p-4 sm:p-5">
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="min-w-0"><p className="truncate text-xs font-medium text-muted-foreground sm:text-sm">{t(stat.label)}</p><p className={`mt-1 text-2xl font-bold tabular-nums sm:text-3xl ${stat.className}`}>{isLoading ? <span className="inline-block h-7 w-10 animate-pulse rounded bg-muted align-middle" /> : stat.value}</p></div>
-                                    <div className="shrink-0 rounded-lg border bg-muted/40 p-2.5"><stat.icon className={`h-5 w-5 ${stat.className}`} /></div>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </Link>
+            <div role="group" aria-label={t('Show the tickets of one status')} className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
+                {statCards.map((card, index) => (
+                    <button key={card.label} type="button" aria-pressed={card === shown} aria-controls="dashboard-tickets" onClick={() => show(card)}
+                        className={cn('animate-rise rounded-lg border bg-card p-4 text-left text-card-foreground shadow-sm max-xl:first:col-span-2 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', card === shown && 'border-primary bg-primary/5 hover:border-primary')}
+                        style={{ '--i': index } as React.CSSProperties}>
+                        {/* The icon stands beside the number, so the label keeps the whole width and is never cut. */}
+                        <span className="block text-sm font-medium text-muted-foreground">{card.label}</span>{' '}
+                        <span className="mt-1 flex items-center justify-between gap-2">
+                            <span className="text-2xl font-bold tabular-nums">{isLoading ? <span className="inline-block h-7 w-10 animate-pulse rounded bg-muted align-middle" /> : card.value}</span>
+                            <card.icon className={cn('h-5 w-5 shrink-0', card.className)} aria-hidden="true" />
+                        </span>
+                    </button>
                 ))}
             </div>
 
             {customLinks.length ? (
-                <section className="space-y-4">
-                    <h2 className="flex items-center gap-2 text-lg font-semibold"><LinkIcon className="h-5 w-5 text-primary" />{t('Quick Links')}</h2>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <section className="space-y-2.5">
+                    <h2 className="text-lg font-semibold">{t('Quick Links')}</h2>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
                         {customLinks.map((link) => {
-                            const content = <Card className="h-full border shadow-sm transition-colors hover:border-primary/45"><CardContent className="flex items-center gap-3 p-4"><div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/35">{link.iconUrl ? <Image src={link.iconUrl} alt="" width={32} height={32} className="h-8 w-8 object-contain" unoptimized /> : <LinkIcon className="h-4 w-4 text-muted-foreground" />}</div><p className="min-w-0 flex-1 truncate text-sm font-medium">{link.title}</p><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" /></CardContent></Card>;
+                            const content = (
+                                <>
+                                    {link.iconUrl ? <Image src={link.iconUrl} alt="" width={24} height={24} className="h-6 w-6 shrink-0 object-contain" unoptimized /> : <LinkIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                                    <span className="min-w-0 break-words">{link.title}</span>
+                                </>
+                            );
                             if (link.type === 'ticket_form') {
                                 const params = new URLSearchParams({ queueId: link.queueId });
                                 if (link.categoryId) params.set('categoryId', link.categoryId);
-                                return <Link href={`/tickets/new?${params}`} key={`ticket_form:${link.queueId}:${link.categoryId ?? ''}`} className="group block">{content}</Link>;
+                                return <Link href={`/tickets/new?${params}`} key={`ticket_form:${link.queueId}:${link.categoryId ?? ''}`} className={linkClass}>{content}</Link>;
                             }
-                            return <a href={link.url} target="_blank" rel="noopener noreferrer" key={`external:${link.url}`} className="group block">{content}</a>;
+                            return <a href={link.url} target="_blank" rel="noopener noreferrer" key={`external:${link.url}`} className={linkClass}>{content}</a>;
                         })}
                     </div>
                 </section>
             ) : null}
 
-            <Card className="border shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                    <CardTitle className="flex items-center gap-2 text-lg"><TrendingUp className="h-5 w-5 text-primary" />{t('Recent Activity')}</CardTitle>
-                    <Button asChild variant="ghost" size="sm" className="text-primary"><Link href="/tickets">{t('View all')}<ArrowRight className="ml-1 h-3.5 w-3.5" /></Link></Button>
-                </CardHeader>
-                <CardContent className="px-0 pb-0">
-                    {isLoading ? (
-                        <div className="space-y-2 px-4 pb-4">{Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-11 animate-pulse rounded-lg bg-muted/60" />)}</div>
-                    ) : !recentTickets.length ? (
-                        <div className="flex flex-col items-center justify-center py-12 text-center"><div className="mb-4 rounded-full border bg-muted/40 p-4"><Ticket className="h-7 w-7 text-muted-foreground" /></div><p className="text-lg font-medium">{t('No tickets yet')}</p><p className="mt-1 text-sm text-muted-foreground">{t('Create your first ticket to get started')}</p><Button asChild size="sm" className="mt-4"><Link href="/tickets/new"><Plus className="mr-2 h-3.5 w-3.5" />{t('Create Ticket')}</Link></Button></div>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead><tr className="border-b bg-muted/35"><Header>{t('ID')}</Header><Header>{t('Title')}</Header><Header className="hidden md:table-cell">{t('Requester')}</Header><Header className="hidden lg:table-cell">{t('Assignee')}</Header><Header>{t('Status')}</Header><Header className="hidden sm:table-cell">{t('Priority')}</Header><Header className="hidden lg:table-cell">{t('Date')}</Header></tr></thead>
-                                <tbody className="divide-y">
-                                    {recentTickets.map((ticket) => (
-                                        <tr key={ticket.id} className="transition-colors hover:bg-muted/30">
-                                            <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-muted-foreground">{ticket.key}{ticket.slaBreached ? <AlertTriangle className="ml-1 inline h-3 w-3 text-destructive" /> : null}</td>
-                                            <td className="max-w-[200px] px-4 py-3 font-medium"><Link href={`/tickets/${ticket.id}`} className="block truncate rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{ticket.title}</Link></td>
-                                            <td className="hidden px-4 py-3 text-muted-foreground md:table-cell"><PersonName person={ticket.requester} ticketId={ticket.id} /></td>
-                                            <td className="hidden px-4 py-3 lg:table-cell"><AssigneeSummary assignees={(ticket.assignments ?? []).map((assignment) => assignment.user)} ticketId={ticket.id} /></td>
-                                            <td className="px-4 py-3"><Badge className={`status-${ticket.status.toLowerCase()} text-xs`}>{ticket.status.replaceAll('_', ' ')}</Badge></td>
-                                            <td className="hidden px-4 py-3 sm:table-cell">{ticket.priority ? <Badge variant="outline" className={`priority-${ticket.priority.toLowerCase()} text-xs`}>{ticket.priority}</Badge> : null}</td>
-                                            <td className="hidden whitespace-nowrap px-4 py-3 text-xs text-muted-foreground lg:table-cell">{dateFormatter.format(new Date(ticket.createdAt))}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </CardContent>
+            <Card id="dashboard-tickets" ref={tickets} className="scroll-mt-4 overflow-hidden border shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3 sm:px-4">
+                    <CardTitle className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-primary" aria-hidden="true" />{shown?.statuses.length ? shown.label : t('Recent Activity')}</CardTitle>
+                    <div className="flex items-center gap-1">
+                        <TicketFiltersButton list={list} columns={columns} />
+                        <Button asChild variant="ghost" size="sm" className="text-primary"><Link href={`/tickets?${fullList}`}>{t('View all')}<ArrowRight className="ml-1 h-3.5 w-3.5" /></Link></Button>
+                    </div>
+                </div>
+                <TicketTable list={list} columns={columns} empty={(
+                    <EmptyState icon={Ticket} className="rounded-none border-0" title={t('No tickets yet')}
+                        action={<Button asChild variant="outline"><Link href="/tickets/new"><Plus className="mr-2 h-4 w-4" />{t('New Ticket')}</Link></Button>}>
+                        {t('Create your first ticket to get started')}
+                    </EmptyState>
+                )} />
             </Card>
         </div>
     );
-}
-
-function Header({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-    return <th className={`px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground ${className}`}>{children}</th>;
 }

@@ -17,6 +17,8 @@ module.exports = {
             screens: { '2xl': '1400px' },
         },
         extend: {
+            // A `ch` is the width of a zero, wider than the average letter: this is 72 to 80 characters of prose.
+            maxWidth: { reading: '60ch' },
             fontFamily: {
                 sans: ['var(--font-sans)', 'Inter', 'system-ui', 'sans-serif'],
                 display: ['var(--font-display)', 'Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],
@@ -57,9 +59,13 @@ module.exports = {
                 },
             },
             borderRadius: {
+                // Three corners: what sits inside a control, controls, and containers.
+                DEFAULT: '6px',
+                sm: '6px',
+                md: '10px',
                 lg: 'var(--radius)',
-                md: 'calc(var(--radius) - 2px)',
-                sm: 'calc(var(--radius) - 4px)',
+                xl: 'var(--radius)',
+                '2xl': 'var(--radius)',
             },
             keyframes: {
                 'accordion-down': {

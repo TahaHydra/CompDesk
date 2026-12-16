@@ -7,7 +7,10 @@ import type { Session } from 'next-auth';
 import type { LucideIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { localizedBrandingText } from '@/lib/branding-schema';
+import { formatRole } from '@/lib/ticket-display';
 import { notificationText } from '@/lib/notification-text';
+import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -29,6 +32,7 @@ import {
     Inbox,
     Settings,
     Users,
+    Building2,
     FolderKanban,
     Tags,
     Tag,
@@ -52,7 +56,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
-import { BrandLogo } from '@/components/branding/brand-logo';
+import { BrandLogo, CompDeskLink } from '@/components/branding/brand-logo';
 import { AboutDialog } from '@/components/layout/about-dialog';
 import { UpdateDialog, UpdateFooterControl } from '@/components/layout/update-dialog';
 import { UpdateProvider } from '@/components/providers/update-provider';
@@ -71,7 +75,7 @@ interface NavigationItem {
 
 const navItems: NavigationItem[] = [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
-    { href: '/tickets', label: 'My Tickets', icon: Ticket, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
+    { href: '/tickets', label: 'Tickets', icon: Ticket, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
     { href: '/tickets/new', label: 'New Ticket', icon: Plus, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
     { href: '/queue', label: 'Department Inbox', icon: Inbox, roles: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] },
     { href: '/statistics', label: 'Statistics', icon: ChartColumn, roles: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'] },
@@ -79,6 +83,7 @@ const navItems: NavigationItem[] = [
 ];
 
 const adminItems: NavigationItem[] = [
+    { href: '/admin/organizations', label: 'Organizations', icon: Building2, roles: ['SUPER_ADMIN'] },
     { href: '/admin/departments', label: 'Departments', icon: FolderKanban, roles: ['ADMIN', 'SUPER_ADMIN'] },
     { href: '/admin/categories', label: 'Categories', icon: Tags, roles: ['ADMIN', 'SUPER_ADMIN'] },
     { href: '/admin/templates', label: 'Ticket Templates', icon: FileText, roles: ['ADMIN', 'SUPER_ADMIN'] },
@@ -105,14 +110,20 @@ export default function AppShell({
     children,
     initialSession,
     version,
+    organizationsEnabled = false,
+    statisticsEnabled = true,
 }: {
     children: React.ReactNode;
     initialSession: Session;
     version: string;
+    organizationsEnabled?: boolean;
+    /** Off for requesters unless a Super Admin shows them the page. */
+    statisticsEnabled?: boolean;
 }) {
     const { data: clientSession, status } = useSession();
     const branding = useBranding();
     const { t, language } = useLanguage();
+    const { mode: statusMode } = useStatusMode();
     const pathname = usePathname();
     const router = useRouter();
     const queryClient = useQueryClient();
@@ -130,6 +141,7 @@ export default function AppShell({
     const accountMenuButton = useRef<HTMLButtonElement>(null);
 
     const userRole = session.user.role;
+    const showProjectLinks = branding.projectLinks === 'staff' ? userRole !== 'USER' : branding.projectLinks !== 'nobody';
     const isAdminUser = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
     const initials = session?.user?.name?.split(' ').map(n => n[0]).join('').toUpperCase() ?? '?';
 
@@ -190,7 +202,10 @@ export default function AppShell({
 
     const unreadCount = notifications?.unreadCount ?? 0;
 
-    const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/');
+    // The longest address that matches, so that one entry is lit on `/tickets/new` and not also `/tickets`.
+    const activeHref = [...navItems, ...adminItems].map((item) => item.href)
+        .filter((href) => pathname === href || pathname.startsWith(href + '/')).sort((left, right) => right.length - left.length)[0];
+    const isActive = (href: string) => href === activeHref;
 
     // Primary navigation deliberately uses native anchors. The App Router can be
     // left in a stale client state after a standalone rebuild or Edge back/forward
@@ -203,16 +218,17 @@ export default function AppShell({
             onClick={() => setMobileOpen(false)}
             aria-current={active ? 'page' : undefined}
             className={cn(
-                'group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-200',
+                'group relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors duration-200 max-lg:min-h-10',
                 active
                     ? 'bg-primary/10 text-primary'
-                    : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                    : 'text-foreground/90 hover:bg-accent hover:text-accent-foreground'
             )}
         >
             {active && (
                 <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" />
             )}
-            <item.icon className={cn('h-5 w-5 shrink-0', collapsed && 'lg:mx-auto')} />
+            {/* Only the icons are grey, so that a long menu still reads as words. */}
+            <item.icon strokeWidth={1.75} className={cn('h-4 w-4 shrink-0', !active && 'text-muted-foreground group-hover:text-accent-foreground', collapsed && 'lg:mx-auto lg:h-5 lg:w-5')} />
             <span className={cn('truncate', collapsed && 'lg:hidden')}>{item.label}</span>
         </a>
     );
@@ -233,26 +249,28 @@ export default function AppShell({
                 id="primary-navigation"
                 aria-label={t('Primary navigation')}
                 className={cn(
-                    'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-card transition-transform duration-300 ease-in-out',
+                    'fixed inset-y-0 left-0 z-50 flex w-60 flex-col border-r bg-card transition-transform duration-300 ease-in-out',
                     'lg:static lg:z-auto lg:translate-x-0 lg:transition-[width]',
                     mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full',
-                    collapsed ? 'lg:w-16' : 'lg:w-64'
+                    collapsed ? 'lg:w-16' : 'lg:w-60'
                 )}
             >
                 {/* Logo */}
-                <Link href="/" className="flex h-16 items-center gap-3 border-b px-4 transition-colors hover:bg-accent/50">
-                    <BrandLogo compact={collapsed} className="h-9 w-9 shrink-0 rounded-xl shadow-md shadow-primary/25" />
-                    <div className={cn('min-w-0', collapsed && 'lg:hidden')}>
-                        <h1 className="truncate font-display text-lg font-bold leading-tight gradient-text">{branding.shortApplicationName}</h1>
-                        <p className="-mt-0.5 truncate text-[10px] uppercase tracking-widest text-muted-foreground">{branding.subtitle}</p>
+                <Link href="/" className={cn('flex h-16 items-center gap-3 border-b px-4 transition-colors hover:bg-accent/50', collapsed && 'lg:justify-center')}>
+                    {branding.showNavigationLogo !== false ? <BrandLogo compact={collapsed} decorative className="h-9 w-9 shrink-0 rounded-xl shadow-md shadow-primary/25" /> : collapsed ? (
+                        <span className="hidden font-display text-lg font-bold text-primary lg:inline" aria-hidden="true">{branding.shortApplicationName.charAt(0)}</span>
+                    ) : null}
+                    <div className={cn('min-w-0', collapsed && 'lg:sr-only')}>
+                        <p className="truncate text-lg font-bold leading-tight gradient-text">{branding.shortApplicationName}</p>
+                        <p className="-mt-0.5 truncate text-xs uppercase tracking-widest text-muted-foreground">{localizedBrandingText('subtitle', branding.subtitle, t)}</p>
                     </div>
                 </Link>
 
                 {/* Nav */}
-                <ScrollArea className="flex-1 px-3 py-4">
-                    <nav className="space-y-1">
+                <ScrollArea type="auto" className="min-h-0 flex-1 px-2 [&>[data-radix-scroll-area-viewport]>div]:py-3">
+                    <nav className="space-y-0.5">
                         {navItems
-                            .filter((item) => item.roles?.includes(userRole))
+                            .filter((item) => item.roles?.includes(userRole) && (statisticsEnabled || item.href !== '/statistics'))
                             .map((item) => (
                                 <NavLink key={item.href} item={{ ...item, label: t(item.label) }} active={isActive(item.href)} />
                             ))}
@@ -260,15 +278,15 @@ export default function AppShell({
 
                     {isAdminUser && (
                         <>
-                            <Separator className="my-4" />
+                            <Separator className="my-2.5" />
                             <p className={cn(
-                                'mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground',
+                                'mb-1 px-2.5 text-xs font-medium text-primary',
                                 collapsed && 'lg:hidden'
                             )}>
                                 {t('Administration')}
                             </p>
-                            <nav className="space-y-1">
-                                {adminItems.filter((item) => item.roles?.includes(userRole)).map((item) => (
+                            <nav className="space-y-0.5">
+                                {adminItems.filter((item) => item.roles?.includes(userRole) && (organizationsEnabled || item.href !== '/admin/organizations')).map((item) => (
                                     <NavLink key={item.href} item={{ ...item, label: t(item.label) }} active={isActive(item.href)} />
                                 ))}
                             </nav>
@@ -276,34 +294,38 @@ export default function AppShell({
                     )}
                 </ScrollArea>
 
-                {/* Attribution footer */}
-                <div className={cn('shrink-0 border-t px-3 py-3', collapsed ? 'flex flex-col items-center gap-2' : 'space-y-1')}>
-                    <UpdateFooterControl sidebarCollapsed={collapsed} />
-                    <div className={cn('flex items-center text-[11px] font-medium text-muted-foreground', collapsed ? 'flex-col gap-2' : 'gap-1.5')}>
-                        <a
-                            href="https://xhydra.fr"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
-                            aria-label={collapsed ? `${t('Built by xHydra')} — xhydra.fr` : undefined}
-                        >
-                            <Image src="/brand/xhydra-mark-black.png" alt="" aria-hidden="true" width={12} height={12} className="dark:hidden" />
-                            <Image src="/brand/xhydra-mark-white.png" alt="" aria-hidden="true" width={12} height={12} className="hidden dark:block" />
-                            {!collapsed && <span>{t('Built by xHydra')}</span>}
-                        </a>
-                        {!collapsed && <span aria-hidden="true">·</span>}
-                        <a
-                            href="https://github.com/TahaHydra/CompDesk"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
-                            aria-label={collapsed ? 'GitHub — github.com/TahaHydra/CompDesk' : undefined}
-                        >
-                            <Github className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            {!collapsed && <span>GitHub</span>}
-                        </a>
+                {/* Updates and project links */}
+                {showProjectLinks ? (
+                    <div className={cn('shrink-0 border-t px-3 py-3', collapsed ? 'flex flex-col items-center gap-2' : 'space-y-1')}>
+                        <UpdateFooterControl sidebarCollapsed={collapsed} />
+                        <div className={cn('flex items-center text-xs font-medium text-muted-foreground', collapsed ? 'flex-col gap-2' : 'gap-1.5')}>
+                            <a
+                                href="https://xhydra.fr"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
+                                aria-label={collapsed ? `${t('Built by xHydra')} — xhydra.fr` : undefined}
+                            >
+                                <Image src="/brand/xhydra-mark-black.png" alt="" aria-hidden="true" width={12} height={12} className="dark:hidden" />
+                                <Image src="/brand/xhydra-mark-white.png" alt="" aria-hidden="true" width={12} height={12} className="hidden dark:block" />
+                                {!collapsed && <span>{t('Built by xHydra')}</span>}
+                            </a>
+                            {!collapsed && <span aria-hidden="true">·</span>}
+                            <a
+                                href="https://github.com/TahaHydra/CompDesk"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
+                                aria-label={collapsed ? t('GitHub — github.com/TahaHydra/CompDesk') : undefined}
+                            >
+                                <Github className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                {!collapsed && <span>GitHub</span>}
+                            </a>
+                        </div>
                     </div>
-                </div>
+                ) : (
+                    <div className={cn('shrink-0 border-t p-3', collapsed && 'lg:hidden')}><CompDeskLink /></div>
+                )}
 
                 {/* Collapse button — desktop only */}
                 <button
@@ -332,6 +354,7 @@ export default function AppShell({
                         <div className="relative w-full max-w-xs sm:max-w-sm">
                             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                             <Input
+                                type="search"
                                 placeholder={t('Search tickets...')}
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -363,10 +386,10 @@ export default function AppShell({
                                 <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
                                     <div className="flex min-w-0 items-center gap-2">
                                         <h3 className="text-sm font-semibold">{t('Notifications')}</h3>
-                                        {unreadCount > 0 ? <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-5 text-primary-foreground">{unreadCount > 99 ? '99+' : unreadCount}</span> : null}
+                                        {unreadCount > 0 ? <span className="rounded-full bg-primary px-1.5 text-xs font-semibold leading-5 text-primary-foreground">{unreadCount > 99 ? '99+' : unreadCount}</span> : null}
                                     </div>
                                     {unreadCount > 0 && (
-                                        <Button variant="ghost" size="sm" className="h-7 shrink-0 text-xs text-primary" onClick={markAllRead}>
+                                        <Button variant="ghost" size="sm" className="shrink-0 text-xs text-primary" onClick={markAllRead}>
                                             {t('Mark all as read')}
                                         </Button>
                                     )}
@@ -382,7 +405,7 @@ export default function AppShell({
                                     ) : (
                                         <div className="divide-y">
                                             {notifications.items.map((n: any) => {
-                                                const { title, detail } = notificationText(n, t);
+                                                const { title, detail } = notificationText(n, t, language, statusMode);
                                                 return (
                                                     <Link
                                                         key={n.id}
@@ -398,7 +421,7 @@ export default function AppShell({
                                                             </div>
                                                             <p className="truncate text-xs text-foreground/80"><span className="font-mono">{n.ticketKey}</span> · {n.ticketTitle}</p>
                                                             {detail ? <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">{detail}</p> : null}
-                                                            <p className="mt-1 truncate text-[11px] text-muted-foreground/70">
+                                                            <p className="mt-1 truncate text-xs text-muted-foreground/70">
                                                                 {n.userName} · {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true, locale: language === 'fr' ? fr : undefined })}
                                                             </p>
                                                         </div>
@@ -421,7 +444,7 @@ export default function AppShell({
                                     </Avatar>
                                     <div className="hidden text-left sm:block">
                                         <p className="max-w-[140px] truncate text-sm font-medium leading-tight">{session?.user?.name}</p>
-                                        <p className="text-xs text-muted-foreground">{userRole.replace('_', ' ')}</p>
+                                        <p className="text-xs text-muted-foreground">{formatRole(userRole, language)}</p>
                                     </div>
                                 </Button>
                             </DropdownMenuTrigger>
@@ -439,9 +462,12 @@ export default function AppShell({
                                         <Shield className="mr-2 h-4 w-4" /> {t('Profile')}
                                     </Link>
                                 </DropdownMenuItem>
-                                <DropdownMenuItem className="cursor-pointer" onSelect={() => { openAboutAfterMenu.current = true; }}>
-                                    <Info className="mr-2 h-4 w-4" /> {t('About')}
-                                </DropdownMenuItem>
+                                {/* Staff keep the window: it also shows the version, the updates and the license. */}
+                                {showProjectLinks || userRole !== 'USER' ? (
+                                    <DropdownMenuItem className="cursor-pointer" onSelect={() => { openAboutAfterMenu.current = true; }}>
+                                        <Info className="mr-2 h-4 w-4" /> {t('About')}
+                                    </DropdownMenuItem>
+                                ) : null}
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                     onSelect={(event) => {
@@ -452,7 +478,7 @@ export default function AppShell({
                                         event.preventDefault();
                                         void signOut({ callbackUrl: '/auth/signin' });
                                     }}
-                                    className="cursor-pointer text-red-500 focus:text-red-500"
+                                    className="cursor-pointer"
                                 >
                                     <LogOut className="mr-2 h-4 w-4" />
                                     <span>{t('Sign out')}</span>

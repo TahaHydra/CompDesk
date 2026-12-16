@@ -8,16 +8,16 @@ const mockPrisma = {
     queue: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     slaPolicy: { findMany: jest.fn(), findUnique: jest.fn() },
     user: { upsert: jest.fn(), findMany: jest.fn() },
-    groupMember: { findMany: jest.fn() },
-    queueMember: { findMany: jest.fn() },
+    category: { findMany: jest.fn().mockResolvedValue([]) },
     timelineEvent: { createManyAndReturn: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('@/lib/tickets/current-access', () => ({ holdAccounts: async (_tx: unknown, ids: string[]) => { const { user } = await mockAuth(); return new Map(ids.map((id) => [id, user.role])); } }));
 jest.mock('@/lib/permissions', () => ({
-    canAccessQueue: mockCanAccessQueue, canAccessTicket: mockCanAccessTicket,
-    getQueueInboxQueueIds: jest.fn().mockResolvedValue([]),
+    ...jest.requireActual('@/lib/permissions'),
+    canRequestAt: mockCanAccessQueue, canHandleTicketsAt: mockCanAccessQueue, canAccessTicket: mockCanAccessTicket,
 }));
 jest.mock('@/lib/api-clients', () => ({
     authenticateApiRequest: mockAuthenticate,
@@ -71,8 +71,8 @@ beforeEach(() => {
     mockPrisma.ticket.count.mockResolvedValue(1);
     mockPrisma.slaPolicy.findMany.mockResolvedValue([]);
     mockPrisma.slaPolicy.findUnique.mockResolvedValue(null);
-    mockPrisma.groupMember.findMany.mockResolvedValue([]);
-    mockPrisma.queueMember.findMany.mockResolvedValue([]);
+    mockPrisma.queue.findMany.mockResolvedValue([]);
+    mockPrisma.category.findMany.mockResolvedValue([]);
     mockPrisma.user.upsert.mockResolvedValue(user);
     mockPrisma.user.findMany.mockResolvedValue([]);
     mockPrisma.ticket.findUnique.mockResolvedValue(rawTicket());
@@ -166,13 +166,10 @@ it('rejects replay when the current API client has lost access to the stored dep
     })).rejects.toMatchObject({ status: 403 });
 });
 
-test('dashboard omits hidden historical form defaults and values for requesters', async () => {
- const response = await dashboardStats();
- expect(response.status).toBe(200);
- const data = await response.json();
- expect(JSON.stringify(data.recentTickets)).not.toContain('private-default');
- expect(JSON.stringify(data.recentTickets)).not.toContain('private-value');
- expect(JSON.stringify(data.recentTickets)).toContain('visible');
+test('the dashboard answers counts and links only; its tickets come from the projected list', async () => {
+    const response = await dashboardStats();
+    expect(response.status).toBe(200);
+    expect(Object.keys(await response.json()).sort()).toEqual(['customLinks', 'stats']);
 });
 
 test('dashboard urgent count applies the same role visibility as priority filters', async () => {
@@ -183,13 +180,11 @@ test('dashboard urgent count applies the same role visibility as priority filter
     expect(mockPrisma.ticket.count.mock.calls[0][0].where).toEqual({ AND: [{ requesterId: user.id }, { status: { not: 'WITHDRAWN' } }] });
 });
 
-test('creation selects only active staff for watchers and department mail', async () => {
+test('creation looks up no department staff to notify or subscribe', async () => {
  prepareCreation();
  mockPrisma.$transaction.mockResolvedValueOnce(rawTicket());
  await createTicketFromResolvedTemplate({ source: 'web', actor: user, requester: user, input: { queueId, idempotencyKey: idempotencyId } });
- for (const model of [mockPrisma.groupMember, mockPrisma.queueMember]) {
-  expect(model.findMany.mock.calls[0][0].where.user).toEqual({ isActive: true, role: { in: ['AGENT', 'ADMIN', 'SUPER_ADMIN'] } });
- }
+ expect(mockPrisma.user.findMany).not.toHaveBeenCalled();
 });
 
 test('escalation projects private fields for the acting agent', async () => {

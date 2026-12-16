@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import { getBrandingConfig, saveBrandingConfig } from '@/lib/branding';
@@ -8,14 +9,18 @@ import { assertProposedAuthentication, assessActiveEntraChange, assessActiveIssu
 import { MANAGED_ENV_NAMES, ManagedEnvironmentError, readManagedEnvironment } from '@/lib/managed-env';
 import { OidcConfigError } from '@/lib/oidc-provider';
 import { prisma } from '@/lib/prisma';
+import { LEVEL_COLORS_SETTING, levelColorsSchema } from '@/lib/ticket-levels';
+import { STATUS_MODE_SETTING } from '@/lib/ticket-statuses';
 import { removeUploadedImage } from '@/lib/uploaded-image';
 import { getEmailDeliveryStatus } from '@/lib/email';
 import { normalizeSettingValue, SettingsValidationError, validateSmtpSecurityCombination } from '@/lib/settings-validation';
 import { decryptSettingSecret, encryptSettingSecret, getEnvironmentSmtpPassword, hasIgnoredEnvironmentSmtpPlaceholder, hasSettingsEncryptionKey, isEncryptedSettingSecret, SettingsSecretError } from '@/lib/settings-secret';
-import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, normalizeOidcSetting, OIDC_KEYS, prefixOf, ssoSettingsSummary, type SettingValue } from '@/lib/sso-settings';
+import { applyEntraSettings, applyOidcSettings, certificateSummary, ENTRA_KEYS, normalizeEntraSetting, normalizeOidcSetting, OIDC_KEYS, prefixOf, ssoSettingsSummary, type SettingValue } from '@/lib/sso-settings';
 import { defaultSsoButtonText, isDefaultSsoButtonText, parseSsoProvider, SSO_OIDC_SLOT_KEY } from '@/lib/sso-presets';
-import { assertKeyMatchesCertificate, normalizePem, parseCertificates, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
+import { assertKeyMatchesCertificate, certificatesForDisplay, normalizePem, parseCertificates, parseCertificatesToSave, parsePrivateKey, TlsMaterialError } from '@/lib/tls-material';
 import { AuthenticationPolicyError } from '../../../../scripts/auth-policy.mjs';
+import { lockOrganizations, ORGANIZATIONS_IN_USE, OrganizationError, organizationsInUse } from '@/lib/organizations';
+import { MicrosoftCredentialError } from '../../../../scripts/microsoft-credential.mjs';
 
 const SMTP_PEM_KEYS = new Set(['smtp_ca_certificate', 'smtp_client_certificate', 'smtp_client_key']);
 const SSO_LOGIN_KEYS = new Set(['sso_provider', 'login_sso_enabled', 'sso_button_text']);
@@ -26,9 +31,9 @@ const ALLOWED_KEYS = new Set([
     ...SMTP_PEM_KEYS,
     'email_on_ticket_created', 'email_on_ticket_assigned', 'email_on_ticket_updated', 'email_on_new_comment',
     ...ENV_ONLY_KEYS, ...SSO_LOGIN_KEYS,
-    'dashboard_links', 'login_local_enabled',
+    'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING, STATUS_MODE_SETTING,
     'feature_attachments_enabled', 'feature_dashboard_links_enabled', 'feature_external_api_enabled',
-    'feature_webhooks_enabled', 'updates_automatic',
+    'feature_webhooks_enabled', 'feature_organizations_enabled', 'feature_requester_statistics_enabled', 'feature_teams_enabled', 'updates_automatic',
 ]);
 // Stored outside this route's GET read model; the SSO tab reads them from the summary instead.
 const DB_READ_KEYS = [...ALLOWED_KEYS].filter((key) => !ENV_ONLY_KEYS.has(key)).concat(SSO_OIDC_SLOT_KEY, 'sso_migration_target', 'sso_migration_phase');
@@ -56,9 +61,9 @@ function mergeSettingSources(dbSettings: Record<string, string>, ssoSummary: Rec
         smtp_password_migration_required: dbSettings.smtp_password && !isEncryptedSettingSecret(dbSettings.smtp_password) ? 'true' : 'false',
         smtp_encryption_key_configured: hasSettingsEncryptionKey() ? 'true' : 'false',
         smtp_require_tls: dbSettings.smtp_require_tls ?? process.env.SMTP_REQUIRE_TLS ?? ((dbSettings.smtp_secure ?? process.env.SMTP_SECURE) === 'true' ? 'false' : 'true'),
-        smtp_ca_certificate: dbSettings.smtp_ca_certificate || '',
+        smtp_ca_certificate: certificatesForDisplay(dbSettings.smtp_ca_certificate),
         smtp_ca_summary: dbSettings.smtp_ca_certificate ? certificateSummary(dbSettings.smtp_ca_certificate) : process.env.SMTP_CA_FILE ? 'Provided by SMTP_CA_FILE' : '',
-        smtp_client_certificate: dbSettings.smtp_client_certificate || '',
+        smtp_client_certificate: certificatesForDisplay(dbSettings.smtp_client_certificate),
         smtp_client_certificate_summary: dbSettings.smtp_client_certificate ? certificateSummary(dbSettings.smtp_client_certificate) : process.env.SMTP_CLIENT_CERT_FILE ? 'Provided by SMTP_CLIENT_CERT_FILE' : '',
         smtp_client_key: '',
         smtp_client_key_configured: dbSettings.smtp_client_key ? 'true' : 'false',
@@ -97,7 +102,7 @@ function normalizeSmtpPem(key: string, raw: unknown): SettingValue {
         throw new SettingsValidationError(`Send null to remove ${key}; an empty value is ambiguous.`);
     }
     if (key === 'smtp_client_key') parsePrivateKey(pem, 'SMTP client key');
-    else parseCertificates(pem, key === 'smtp_ca_certificate' ? 'SMTP CA certificate' : 'SMTP client certificate');
+    else parseCertificatesToSave(pem, key === 'smtp_ca_certificate' ? 'SMTP CA certificate' : 'SMTP client certificate');
     return pem;
 }
 
@@ -151,8 +156,17 @@ export async function PATCH(request: Request) {
                 previousIcons = new Set(parseDashboardLinks(previous?.value).map((link) => link.iconUrl).filter(Boolean));
                 nextIcons = new Set(parsed.data.map((link) => link.iconUrl).filter(Boolean));
                 values.set(key, JSON.stringify(parsed.data));
+            } else if (key === LEVEL_COLORS_SETTING) {
+                const colors = levelColorsSchema.safeParse(rawValue);
+                if (!colors.success) return NextResponse.json({ error: 'Choose a preset color for every priority and severity' }, { status: 400 });
+                values.set(key, JSON.stringify(colors.data));
+            } else if (key === STATUS_MODE_SETTING) {
+                if (rawValue !== 'standard' && rawValue !== 'classic') return NextResponse.json({ error: 'Choose one of the available status sets' }, { status: 400 });
+                values.set(key, rawValue);
             } else if (SMTP_PEM_KEYS.has(key)) {
                 values.set(key, normalizeSmtpPem(key, rawValue));
+            } else if ((ENTRA_KEYS as readonly string[]).includes(key)) {
+                values.set(key, normalizeEntraSetting(key, rawValue));
             } else if (OIDC_KEYS.includes(key)) {
                 values.set(key, normalizeOidcSetting(key, rawValue));
             } else {
@@ -161,6 +175,12 @@ export async function PATCH(request: Request) {
             }
         }
         const submitted = (key: string) => values.get(key) ?? undefined;
+
+        // Hiding organizations that still grant access would leave administrators nobody can see or remove.
+        const disablesOrganizations = submitted('feature_organizations_enabled') === 'false';
+        if (disablesOrganizations && await organizationsInUse() > 0) {
+            return NextResponse.json({ error: ORGANIZATIONS_IN_USE }, { status: 409 });
+        }
 
         // Authentication policy: one shared guard for lockout prevention and provider switching.
         const submittedProvider = values.has('sso_provider') ? parseSsoProvider(submitted('sso_provider')) : undefined;
@@ -234,13 +254,23 @@ export async function PATCH(request: Request) {
         const dbEntries = [...values].filter(([key]) => !ENV_ONLY_KEYS.has(key) && key !== 'sso_button_text');
         const upserts = dbEntries.filter((entry): entry is [string, string] => entry[1] !== null && !(DB_SECRET_KEYS.has(entry[0]) && entry[1].trim() === ''));
         const removals = dbEntries.filter(([, value]) => value === null).map(([key]) => key);
-        await prisma.$transaction([
+        const writes = (db: Pick<Prisma.TransactionClient, 'appSetting'>) => [
             ...upserts.map(([key, value]) => {
                 const stored = (key === 'smtp_password' || key === 'smtp_client_key') ? encryptSettingSecret(value) : value;
-                return prisma.appSetting.upsert({ where: { key }, update: { value: stored }, create: { key, value: stored } });
+                return db.appSetting.upsert({ where: { key }, update: { value: stored }, create: { key, value: stored } });
             }),
-            ...(removals.length ? [prisma.appSetting.deleteMany({ where: { key: { in: removals } } })] : []),
-        ]);
+            ...(removals.length ? [db.appSetting.deleteMany({ where: { key: { in: removals } } })] : []),
+        ];
+        if (disablesOrganizations) {
+            // Checked again under the lock organization changes take, so none can be filled meanwhile.
+            await prisma.$transaction(async (tx) => {
+                await lockOrganizations(tx);
+                if (await organizationsInUse(tx) > 0) throw new OrganizationError(ORGANIZATIONS_IN_USE, 409);
+                for (const write of writes(tx)) await write;
+            });
+        } else {
+            await prisma.$transaction(writes(prisma));
+        }
         const submittedButtonText = submitted('sso_button_text');
         if (submittedProvider || submittedButtonText) {
             // The button text lives in the public branding config. Without an explicit text, follow the
@@ -261,10 +291,10 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ success: true, restartRequired, ...(warning ? { warning } : {}) });
     } catch (error) {
         logger.error('Failed to update settings', { error });
-        if (error instanceof SettingsValidationError || error instanceof TlsMaterialError || error instanceof OidcConfigError) {
+        if (error instanceof SettingsValidationError || error instanceof TlsMaterialError || error instanceof OidcConfigError || error instanceof MicrosoftCredentialError) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
-        if (error instanceof AuthenticationPolicyError || error instanceof SettingsSecretError || error instanceof ManagedEnvironmentError) {
+        if (error instanceof AuthenticationPolicyError || error instanceof SettingsSecretError || error instanceof ManagedEnvironmentError || error instanceof OrganizationError) {
             return NextResponse.json({ error: error.message }, { status: 409 });
         }
         return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/use-toast';
 import { useLanguage } from '@/components/providers/language-provider';
-import { LANGUAGE_LABELS, type AppLanguage } from '@/lib/i18n';
+import { LANGUAGE_LABELS, translate, type AppLanguage } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 export function LanguagePreference({ initialLanguage }: { initialLanguage: AppLanguage }) {
@@ -31,12 +31,12 @@ export function LanguagePreference({ initialLanguage }: { initialLanguage: AppLa
             if (!response.ok) throw new Error(payload.error || t('Could not update language'));
             await Promise.all(['help-collections', 'help-articles', 'help-article'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
             setLanguage(payload.preferredLanguage);
-            toast({ title: selected === 'fr' ? 'Langue mise à jour' : 'Language updated' });
+            toast({ title: translate(selected, 'Language updated') });
             router.refresh();
         } catch (error) {
             toast({
                 title: t('Could not update language'),
-                description: error instanceof Error ? error.message : undefined,
+                description: error instanceof Error ? t(error.message) : undefined,
                 variant: 'destructive',
             });
         } finally {
@@ -47,7 +47,7 @@ export function LanguagePreference({ initialLanguage }: { initialLanguage: AppLa
     return (
         <Card className="border shadow-sm">
             <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base"><Globe2 className="h-4 w-4" />{t('Interface language')}</CardTitle>
+                <CardTitle className="flex items-center gap-2"><Globe2 className="h-4 w-4" />{t('Interface language')}</CardTitle>
                 <CardDescription>{t('Choose the language used across your workspace.')}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
