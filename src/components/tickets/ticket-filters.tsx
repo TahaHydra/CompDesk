@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, SlidersHorizontal, X } from 'lucide-react';
-import { DepartmentOptions } from '@/components/department-options';
+import { DepartmentSelect } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { TagChip } from '@/components/tags/tag-chip';
@@ -12,6 +12,7 @@ import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import type { TicketList } from '@/components/tickets/use-ticket-list';
 import { UserSearchCombobox } from '@/components/tickets/user-search-combobox';
 import { Button } from '@/components/ui/button';
+import { ChoiceSelect } from '@/components/ui/choice-select';
 import { orderLabel } from '@/components/ui/column-menu';
 import { DateRangeCalendar } from '@/components/ui/date-range-calendar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -115,7 +116,7 @@ function PriorityField({ list }: FieldProps) {
 
 function ReferenceField({ list }: FieldProps) {
     const { t } = useLanguage();
-    return <FilterInput aria-label={t('Ticket reference')} placeholder={t('2524, TCK-2026-000001 or UUID')} value={list.filters.reference} onChange={(reference) => list.change({ reference })} />;
+    return <FilterInput aria-label={t('Ticket reference')} placeholder={list.tickets[0] ? t('e.g. {example}', { example: list.tickets[0].key }) : undefined} value={list.filters.reference} onChange={(reference) => list.change({ reference })} />;
 }
 
 function TitleField({ list }: FieldProps) {
@@ -133,22 +134,14 @@ function DepartmentField({ list }: FieldProps) {
     const error = departments.error ?? categories.error;
     return (
         <div className="space-y-2">
-            <Select value={queueId} onValueChange={(value) => list.change({ queueId: value, categoryId: 'all' })}>
-                <SelectTrigger aria-label={t('Department')}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                    <SelectItem value="all">{t('All departments')}</SelectItem>
-                    {unlisted ? <SelectItem disabled value={queueId}>{list.tickets.find((ticket) => ticket.queue?.id === queueId)?.queue?.name ?? t('Unavailable department')}</SelectItem> : null}
-                    <DepartmentOptions departments={departments.data ?? []} />
-                </SelectContent>
-            </Select>
+            <DepartmentSelect aria-label={t('Department')} value={queueId} departments={departments.data ?? []} onChange={(value) => list.change({ queueId: value, categoryId: 'all' })}
+                before={[
+                    { value: 'all', label: t('All departments') },
+                    ...(unlisted ? [{ value: queueId, label: list.tickets.find((ticket) => ticket.queue?.id === queueId)?.queue?.name ?? t('Unavailable department'), disabled: true }] : []),
+                ]} />
             {queueId !== 'all' ? (
-                <Select value={categoryId} onValueChange={(value) => list.change({ categoryId: value })}>
-                    <SelectTrigger aria-label={t('Category')}><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">{t('All categories')}</SelectItem>
-                        {(categories.data ?? []).map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}
-                    </SelectContent>
-                </Select>
+                <ChoiceSelect aria-label={t('Category')} value={categoryId} onChange={(value) => list.change({ categoryId: value })}
+                    options={[{ value: 'all', label: t('All categories') }, ...(categories.data ?? []).map((category) => ({ value: category.id, label: category.name }))]} />
             ) : null}
             {error ? <p role="alert" className="text-xs text-destructive">{t(error.message)}</p> : null}
         </div>
@@ -178,13 +171,13 @@ function DateField({ list }: FieldProps) {
         <div className="relative">
             <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger asChild>
-                    <Button type="button" variant="outline" aria-label={`${t('Created')}: ${text}`} className={cn('h-10 w-full justify-start gap-2 px-3 font-normal', from || to ? 'pr-10' : '')}>
+                    <Button type="button" variant="outline" aria-label={`${t('Created')}: ${text}`} className={cn('w-full justify-start gap-2 px-3 font-normal', from || to ? 'pr-10' : '')}>
                         <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="truncate">{text}</span>
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" collisionPadding={8} aria-label={t('Created')} className="w-auto max-w-[calc(100vw-1rem)]"><DateMenu list={list} close={() => setOpen(false)} /></PopoverContent>
             </Popover>
-            {from || to ? <Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1 h-8 w-8" aria-label={t('Clear dates')} onClick={() => list.change({ from: '', to: '' })}><X className="h-4 w-4" aria-hidden="true" /></Button> : null}
+            {from || to ? <Button type="button" variant="ghost" size="icon" className="absolute right-0 top-0" aria-label={t('Clear dates')} onClick={() => list.change({ from: '', to: '' })}><X className="h-4 w-4" aria-hidden="true" /></Button> : null}
         </div>
     );
 }
@@ -253,12 +246,12 @@ export function TicketFiltersButton({ list, columns }: FieldProps & { columns: r
         return filter ? [{ column, Field: filter.Field }] : [];
     });
     return (
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogTrigger asChild>
-                    <Button variant="outline" className="h-9 gap-2">
+                    <Button variant="outline" className="shrink-0 gap-2">
                         <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{t('Filters')}
-                        {filterCount ? <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-5 text-primary-foreground">{filterCount}</span> : null}
+                        {filterCount ? <span className="rounded-full bg-primary px-1.5 text-xs font-semibold leading-5 text-primary-foreground">{filterCount}</span> : null}
                     </Button>
                 </DialogTrigger>
                 <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
@@ -298,7 +291,7 @@ export function TicketFiltersButton({ list, columns }: FieldProps & { columns: r
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-            {filterCount ? <Button variant="ghost" size="sm" className="h-9 gap-1 px-2" onClick={reset}><X className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{t('Reset filters')}</span></Button> : null}
+            {filterCount ? <Button variant="ghost" className="shrink-0 gap-1 px-2" onClick={reset}><X className="h-4 w-4" aria-hidden="true" /><span className="max-xl:sr-only">{t('Reset filters')}</span></Button> : null}
         </div>
     );
 }

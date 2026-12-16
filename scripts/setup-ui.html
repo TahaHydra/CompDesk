@@ -58,7 +58,7 @@ docker compose logs --tail=50 compdesk</code></pre><button type="button" class="
             <p id="defaultLanguageHint" class="full hint">Used for sign-in and new accounts. Change it later in Settings → Language. People who pick a language in My Profile keep it.</p>
             <label>Primary color<input name="primaryColor" value="#4f46e5" pattern="#[0-9A-Fa-f]{6}" required></label>
             <label>Accent color<input name="accentColor" value="#8b5cf6" pattern="#[0-9A-Fa-f]{6}" required></label>
-            <label class="choice full"><input name="reverseProxy" type="checkbox"> Trust a configured reverse proxy (review forwarded-header documentation)</label>
+            <label class="choice full"><input name="reverseProxy" type="checkbox"> CompDesk runs behind Nginx, Caddy or another reverse proxy. Without this, all visitors share one address for the sign-in limits. The proxy must replace any forwarding header that a visitor sends.</label>
         </fieldset></section>
         <section data-step="4" class="hidden"><h2>5. First Super Admin and authentication</h2><fieldset>
             <div class="full" role="radiogroup" aria-label="Sign-in methods">

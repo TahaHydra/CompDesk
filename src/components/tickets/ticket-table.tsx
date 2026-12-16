@@ -12,7 +12,9 @@ import { COLUMN_LABELS, columnFilter, isDateColumn } from '@/components/tickets/
 import type { ListedTicket, TicketList } from '@/components/tickets/use-ticket-list';
 import { Button } from '@/components/ui/button';
 import { ariaSort, ColumnMenu } from '@/components/ui/column-menu';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { TableScroll } from '@/components/ui/table-scroll';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatDateMinute } from '@/lib/dates';
 import { PAGE_SIZES, type TicketSort } from '@/lib/ticket-list';
@@ -93,7 +95,7 @@ export function TicketTable({ list, columns, departments = false, empty }: {
     return (
         <>
             {result.isError ? <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">{failure}</p> : null}
-            <div className={cn('overflow-x-auto transition-opacity', result.isPlaceholderData && 'opacity-60')} aria-busy={result.isPlaceholderData}>
+            <TableScroll className={cn('transition-opacity', result.isPlaceholderData && 'opacity-60')} busy={result.isPlaceholderData}>
                 <table className="w-full text-sm max-md:block">
                     {/* The headings stay when nothing matches, so a filter can be taken off where it was set. */}
                     <thead className="max-md:hidden">
@@ -131,19 +133,18 @@ export function TicketTable({ list, columns, departments = false, empty }: {
                         ))}
                     </tbody>
                 </table>
-            </div>
+            </TableScroll>
             {tickets.length ? null : empty && !filterCount ? empty : (
-                <div className="px-4 py-16 text-center">
-                    <Ticket className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
-                    <p>{t(filterCount ? 'No tickets matching your filters' : 'No tickets found')}</p>
-                    {filterCount ? <Button variant="outline" size="sm" className="mt-3" onClick={() => list.reset({ view: list.filters.view })}>{t('Reset filters')}</Button> : null}
-                </div>
+                <EmptyState icon={Ticket} className="rounded-none border-0"
+                    action={filterCount ? <Button variant="outline" onClick={() => list.reset({ view: list.filters.view })}>{t('Reset filters')}</Button> : null}>
+                    {t(filterCount ? 'No tickets matching your filters' : 'No tickets found')}
+                </EmptyState>
             )}
             {pagination.total > PAGE_SIZES[0] ? (
                 <nav aria-label={t('Pagination')} className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-sm text-muted-foreground">
                     <div className="flex items-center gap-2">
                         <Select value={String(list.limit)} onValueChange={(value) => list.setLimit(Number(value))}>
-                            <SelectTrigger aria-label={t('Page size')} className="h-9 w-20"><SelectValue>{list.limit}</SelectValue></SelectTrigger>
+                            <SelectTrigger aria-label={t('Page size')} className="w-20"><SelectValue>{list.limit}</SelectValue></SelectTrigger>
                             <SelectContent>{PAGE_SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}</SelectContent>
                         </Select>
                         <span className="max-sm:hidden">{t('per page')}</span>
@@ -172,7 +173,7 @@ function TicketTagChips({ tags }: { tags: NonNullable<ListedTicket['tags']> }) {
             {hidden.length ? (
                 <TooltipProvider delayDuration={150}>
                     <Tooltip>
-                        <TooltipTrigger asChild><span tabIndex={0} className="rounded-full px-1.5 text-[11px] leading-5 text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">+{hidden.length}</span></TooltipTrigger>
+                        <TooltipTrigger asChild><span tabIndex={0} className="rounded-full px-1.5 text-xs leading-5 text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">+{hidden.length}</span></TooltipTrigger>
                         <TooltipContent>{hidden.map((tag) => tag.name).join(', ')}</TooltipContent>
                     </Tooltip>
                 </TooltipProvider>

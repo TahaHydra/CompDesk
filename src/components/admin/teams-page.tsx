@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
 import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/components/ui/use-toast';
@@ -42,7 +43,7 @@ export function TeamsPage() {
 
     const readers = (team: Team) => team.members.filter(({ access }) => access !== 'OWN').map(({ user }) => user.name);
     const shared = (team: Team) => team.departments.filter(({ use }) => use === 'SHARED_TICKETS').map(({ queue }) => queue.name);
-    const none = <span className="text-muted-foreground">{t('Nobody')}</span>;
+    const none = <span className="text-muted-foreground">{t('None')}</span>;
     const columns: AdminColumn<Team>[] = [
         { id: 'name', label: t('Team'), order: (team) => team.name, render: (team) => <AdminNameCell name={team.name} editLabel={t('Edit')} onEdit={() => setEditing(team)} /> },
         { id: 'members', label: t('Members'), order: (team) => team.members.length, render: (team) => team.members.length },
@@ -53,13 +54,13 @@ export function TeamsPage() {
     const listed = (teams.data ?? []).filter((team) => matchesSearch(search, team.name, ...shared(team), ...team.members.map(({ user }) => user.name)));
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-6">
             <PageHeader icon={UsersRound} title={t('Teams')} description={t('Let requesters see each other’s tickets, and answer them, without becoming agents.')}>
-                <Button onClick={() => setEditing('new')} disabled={!places.data}><Plus className="mr-1 h-4 w-4" />{t('Add team')}</Button>
+                <Button onClick={() => setEditing('new')} disabled={!places.data}><Plus className="mr-1 h-4 w-4" />{t('Create team')}</Button>
             </PageHeader>
             {error ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{t(error.message)}<Button variant="outline" className="ml-3" onClick={() => { void teams.refetch(); void places.refetch(); }}>{t('Try again')}</Button></div> : null}
             {teams.isLoading ? <p role="status">{t('Loading...')}</p> : null}
-            {teams.data?.length === 0 ? <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('No teams yet. Until you create one, requesters only see their own tickets.')}</div> : null}
+            {teams.data?.length === 0 ? <EmptyState icon={UsersRound}>{t('No teams yet. Until you create one, requesters only see their own tickets.')}</EmptyState> : null}
             {teams.data?.length ? (
                 <>
                     <AdminSearch label={t('Search teams or members…')} value={search} onChange={setSearch} />
@@ -71,7 +72,7 @@ export function TeamsPage() {
                                 <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleting(team)}><Trash2 className="mr-2 h-4 w-4" />{t('Delete')}</DropdownMenuItem>
                             </>
                         )} />
-                    ) : <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('No teams match this search.')}</div>}
+                    ) : <EmptyState icon={UsersRound}>{t('No teams match this search.')}</EmptyState>}
                 </>
             ) : null}
             <ConfirmDestructiveAction open={Boolean(deleting)} onOpenChange={(open) => { if (!open) setDeleting(null); }}

@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { Archive, ChevronDown, CopyPlus, FileText, MoreHorizontal, Pencil, RotateCcw, Ticket, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ColumnMenu } from '@/components/ui/column-menu';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLanguage } from '@/components/providers/language-provider';
-import type { AdminCategory, CategoryDepartment, CategoryTemplate } from '@/components/admin/category-types';
+import type { AdminCategory, CategoryDepartment, CategoryOrder, CategoryTemplate } from '@/components/admin/category-types';
 import { activationLabel } from '@/lib/i18n';
 import { localizedTemplateText } from '@/lib/ticket-form/built-in-text';
 import { cn } from '@/lib/utils';
@@ -22,13 +23,27 @@ export interface CategoryActions {
 }
 
 /** Headings for the wide layout; narrow rows name their values instead. */
-export function CategoryListHeader() {
+export function CategoryListHeader({ order, onOrder }: { order: CategoryOrder; onOrder: (order: CategoryOrder) => void }) {
     const { t } = useLanguage();
+    const columns = [['name', 'Category'], ['status', 'Status'], ['form', 'Ticket form'], ['tickets', 'Tickets']] as const;
     return (
-        <div aria-hidden="true" className={cn('hidden gap-x-4 border-b px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid', COLUMNS)}>
-            <span /><span>{t('Category')}</span><span>{t('Status')}</span><span>{t('Ticket form')}</span><span>{t('Tickets')}</span><span />
+        <div role="group" aria-label={t('Order by')} className={cn('hidden gap-x-4 border-b bg-muted/40 px-4 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid', COLUMNS)}>
+            <span />
+            {columns.map(([column, label]) => (
+                <span key={column} className="-ml-2">
+                    <ColumnMenu label={t(label)} className="uppercase tracking-wide" sort={{ direction: order.column === column ? order.direction : undefined, onChange: (direction) => onOrder({ column, direction }) }} />
+                </span>
+            ))}
+            <span />
         </div>
     );
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+/** The name of the form a ticket of this category gets. */
+export function categoryForm(category: AdminCategory, department: CategoryDepartment, systemTemplate: CategoryTemplate | undefined, t: Translate): string {
+    return category.template?.name ?? department.defaultTemplate?.name ?? (systemTemplate ? localizedTemplateText(systemTemplate, t).name : t('System default'));
 }
 
 export function CategorySection({ department, categories, total, systemTemplate, isSuperAdmin, collapsed, selected, onToggleCollapsed, onSelect, actions }: {
@@ -107,7 +122,7 @@ export function CategoryRow({ category, department, systemTemplate, isSuperAdmin
     actions: CategoryActions;
 }) {
     const { t, language } = useLanguage();
-    const form = category.template?.name ?? department.defaultTemplate?.name ?? (systemTemplate ? localizedTemplateText(systemTemplate, t).name : t('System default'));
+    const form = categoryForm(category, department, systemTemplate, t);
     const tickets = category._count.tickets;
     const ticketsHref = `/tickets?view=all&queueId=${category.queueId}&categoryId=${category.id}`;
     const editLabel = isSuperAdmin ? t('Edit') : t('Category settings');
@@ -120,7 +135,7 @@ export function CategoryRow({ category, department, systemTemplate, isSuperAdmin
                     onClick={() => actions.onEdit(category)}
                     className={cn('block max-w-full truncate rounded-sm text-left font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', !category.isActive && 'text-muted-foreground')}
                 >
-                    <span className="sr-only">{editLabel}: </span>{category.name}
+                    <span className="sr-only">{t('{label}:', { label: editLabel })} </span>{category.name}
                 </button>
                 {category.description ? <p className="truncate text-xs text-muted-foreground" title={category.description}>{category.description}</p> : null}
             </div>
@@ -129,7 +144,7 @@ export function CategoryRow({ category, department, systemTemplate, isSuperAdmin
                 <span><Badge variant={category.isActive ? 'active' : 'inactive'}>{activationLabel(language, 'category', category.isActive)}</Badge></span>
                 <span className="min-w-0 truncate" title={form}>
                     <span className="sr-only">{t('Effective template:')} </span>{form}
-                    <span className="text-muted-foreground"> · {category.template ? t('Override') : t('Inherited')}</span>
+                    <span className="text-muted-foreground"> · {t(category.template ? 'Own form' : 'From the department')}</span>
                 </span>
                 {tickets ? (
                     <Link href={ticketsHref} className="w-fit whitespace-nowrap text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
@@ -140,7 +155,7 @@ export function CategoryRow({ category, department, systemTemplate, isSuperAdmin
             <div className="col-start-3 row-start-1 lg:col-start-auto lg:row-start-auto">
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                        <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={t('Actions for {name}', { name: category.name })}><MoreHorizontal className="h-4 w-4" /></Button>
+                        <Button type="button" variant="ghost" size="icon" aria-label={t('Actions for {name}', { name: category.name })}><MoreHorizontal className="h-4 w-4" /></Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-64">
                         <DropdownMenuItem onSelect={() => actions.onEdit(category)}>

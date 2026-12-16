@@ -143,13 +143,13 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled?: boolean }) {
         <div role="toolbar" aria-label={t('Formatting')} className="flex flex-wrap items-center gap-0.5 border-b px-1.5 py-1">
             <Popover>
                 <PopoverTrigger asChild>
-                    <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs" disabled={disabled} aria-label={t('Text size: {size}', { size: sizeLabel })} onMouseDown={(event) => event.preventDefault()}>
+                    <Button type="button" variant="ghost" size="sm" className="gap-1 px-2 text-xs" disabled={disabled} aria-label={t('Text size: {size}', { size: sizeLabel })} onMouseDown={(event) => event.preventDefault()}>
                         <Type className="h-3.5 w-3.5" aria-hidden="true" />{sizeLabel}
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-44 p-1" align="start">
                     {([['heading', t('Heading')], ['subheading', t('Subheading')], ['large', t('Large')], ['normal', t('Normal')], ['small', t('Small')]] as const).map(([size, label]) => (
-                        <Button key={size} type="button" variant="ghost" size="sm" className="h-8 w-full justify-start" onMouseDown={(event) => event.preventDefault()} onClick={() => setSize(size)}>{label}</Button>
+                        <Button key={size} type="button" variant="ghost" size="sm" className="w-full justify-start" onMouseDown={(event) => event.preventDefault()} onClick={() => setSize(size)}>{label}</Button>
                     ))}
                 </PopoverContent>
             </Popover>
@@ -316,7 +316,7 @@ export default function RichTextEditor({
                 </Button>
                 {tools}
                 <span className="ml-auto flex items-center gap-2">
-                    {onSubmit ? <span className="hidden text-[11px] text-muted-foreground sm:inline">{t('Ctrl+Enter to send')}</span> : null}
+                    {onSubmit ? <span className="hidden text-xs text-muted-foreground sm:inline">{t('Ctrl+Enter to send')}</span> : null}
                     {actions}
                 </span>
             </div>

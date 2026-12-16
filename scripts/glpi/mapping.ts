@@ -297,6 +297,11 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
     options: MapperOptions = {}) {
     const rows = (table: SourceTable) => data.get(table) ?? [];
     const id = (type: string, key: number | string) => migrationId(source, type, key);
+    // The title makes a readable address; the end of the record's ID keeps two equal titles apart.
+    const slug = (title: string, recordId: string) => [
+        title.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, ''),
+        recordId.replace(/[^a-z0-9]/gi, '').slice(-8).toLowerCase(),
+    ].filter(Boolean).join('-');
     const ticketKey = (key: number) => ticketKeyPrefix(source, options.plainTicketKeys) + key;
     const named = (row: SourceRow | undefined, defaultName: string) => nameText(row?.completename) || nameText(row?.name) || defaultName;
     const indexed = (table: SourceTable) => new Map(rows(table).map(row => [row.id, row]));
@@ -712,13 +717,14 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
         const primaryCategory = number(articleCategories.get(row.id)?.[0]?.knowbaseitemcategories_id);
         const collectionId = id('help-collection', primaryCategory);
         const knowledgeCategory = knowledgeCategories.get(primaryCategory);
-        const collectionTitle = nameText(knowledgeCategory?.name) || named(knowledgeCategory, 'Knowledge base');
-        collections.set(primaryCategory, { id: collectionId, slug: `glpi-${source}-kb-${primaryCategory}`,
-            titleEn: collectionTitle, titleFr: collectionTitle, isPublished: false });
+        const collectionName = nameText(knowledgeCategory?.name) || named(knowledgeCategory, '');
+        collections.set(primaryCategory, { id: collectionId, slug: slug(collectionName || 'knowledge-base', collectionId),
+            titleEn: collectionName || 'Knowledge base', titleFr: collectionName || 'Base de connaissances', isPublished: false });
         const title = nameText(row.name) || `GLPI article #${row.id}`;
         const content = plain(row.answer);
+        const articleId = id('help-article', row.id);
         return {
-            id: id('help-article', row.id), collectionId, slug: `glpi-${source}-article-${row.id}`, isPublished: false,
+            id: articleId, collectionId, slug: slug(title, articleId), isPublished: false,
             titleEn: nameText(en?.name) || title, titleFr: nameText(fr?.name) || title,
             contentEn: plain(en?.answer) || content, contentFr: plain(fr?.answer) || content,
             summaryEn: plain(row.description) || null, summaryFr: plain(row.description) || null,

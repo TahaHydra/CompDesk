@@ -6,6 +6,7 @@ import { Archive, Copy, FileText, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 }
 import { AdminNameCell, AdminSearch, AdminTable, matchesSearch, type AdminColumn } from '@/components/admin/admin-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -105,18 +106,18 @@ export default function AdminTemplatesPage() {
         { id: 'tickets', label: t('Tickets'), order: (template) => template.usage.historicalTickets, render: (template) => template.usage.historicalTickets },
         {
             id: 'updated', label: t('Updated'), date: true, className: 'md:hidden xl:table-cell xl:whitespace-nowrap', order: (template) => template.updatedAt,
-            render: (template) => <span className="text-xs tabular-nums text-muted-foreground">{formatDateMinute(template.updatedAt, language)} · v{template.version}</span>,
+            render: (template) => <span className="text-xs tabular-nums text-muted-foreground">{formatDateMinute(template.updatedAt, language)}</span>,
         },
     ];
     return (
         <div className="space-y-6">
             <PageHeader icon={FileText} title={t('Ticket Templates')} description={t('Build reusable forms and assign them to departments or category overrides.')}>
-                <Button onClick={() => setCreateOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> {t('New template')}</Button>
+                <Button onClick={() => setCreateOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> {t('Create form')}</Button>
             </PageHeader>
 
             {templatesQuery.isLoading ? <div className="rounded-lg border p-10 text-center text-muted-foreground">{t('Loading templates…')}</div> : null}
             {templatesQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-destructive">{t(templatesQuery.error.message)}</div> : null}
-            {!templatesQuery.isLoading && templates.length === 0 ? <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">{t('No ticket templates are available yet.')}</div> : null}
+            {!templatesQuery.isLoading && templates.length === 0 ? <EmptyState icon={FileText}>{t('No ticket templates are available yet.')}</EmptyState> : null}
 
             {templates.length ? (
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -147,7 +148,7 @@ export default function AdminTemplatesPage() {
                         )}
                     </>
                 )} />
-            ) : templates.length ? <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('No forms match these filters.')}</div> : null}
+            ) : templates.length ? <EmptyState icon={FileText}>{t('No forms match these filters.')}</EmptyState> : null}
             <ConfirmDestructiveAction
                 open={Boolean(deleting)}
                 onOpenChange={(open) => { if (!open) setDeleting(null); }}
@@ -158,7 +159,7 @@ export default function AdminTemplatesPage() {
             />
 
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-                <DialogContent><DialogHeader><DialogTitle>{t('Create Ticket Template')}</DialogTitle></DialogHeader><div className="space-y-4"><div className="space-y-2"><Label>{t('Name')}</Label><Input value={name} onChange={(event) => setName(event.target.value)} autoFocus /></div><div className="space-y-2"><Label>{t('Description')}</Label><Textarea value={description} onChange={(event) => setDescription(event.target.value)} /></div><p className="text-sm text-muted-foreground">{t('The new template will clone the current protected system default and can then be customized.')}</p></div><DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>{t('Cancel')}</Button><Button disabled={!name.trim() || createTemplate.isPending} onClick={() => createTemplate.mutate({ name, description: description || null })}>{t('Create and edit')}</Button></DialogFooter></DialogContent>
+                <DialogContent><DialogHeader><DialogTitle>{t('Create form')}</DialogTitle></DialogHeader><div className="space-y-4"><div className="space-y-2"><Label>{t('Name')}</Label><Input value={name} onChange={(event) => setName(event.target.value)} autoFocus /></div><div className="space-y-2"><Label>{t('Description')}</Label><Textarea value={description} onChange={(event) => setDescription(event.target.value)} /></div><p className="text-sm text-muted-foreground">{t('The new template will clone the current protected system default and can then be customized.')}</p></div><DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>{t('Cancel')}</Button><Button disabled={!name.trim() || createTemplate.isPending} onClick={() => createTemplate.mutate({ name, description: description || null })}>{t('Create form')}</Button></DialogFooter></DialogContent>
             </Dialog>
             <TemplateEditor template={editing} open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(null); }} onSaved={() => void refresh()} />
         </div>

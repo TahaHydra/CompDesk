@@ -46,7 +46,7 @@ export function TicketViewers({ viewers, currentUserId, className }: { viewers?:
                             </g>
                         ) : <path d="M2 10c2.3 3.3 5.7 5 10 5s7.7-1.7 10-5M12 15v3.5M6.6 13.8l-1.6 3M17.4 13.8l1.6 3" />}
                     </svg>
-                    {others.length > 1 ? <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground">{others.length}</span> : null}
+                    {others.length > 1 ? <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold leading-none text-primary-foreground">{others.length}</span> : null}
                 </button>
             </PopoverTrigger>
             <PopoverContent align="end" collisionPadding={8} className="w-60 p-3 text-sm" onPointerEnter={show} onPointerLeave={hide} onOpenAutoFocus={keepFocus} onCloseAutoFocus={keepFocus}>
@@ -56,7 +56,7 @@ export function TicketViewers({ viewers, currentUserId, className }: { viewers?:
                         <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
                             {others.map((viewer) => (
                                 <li key={viewer.id} className="flex items-center gap-2">
-                                    <Avatar className="h-6 w-6"><AvatarFallback className="text-[10px]">{initials(viewer.name)}</AvatarFallback></Avatar>
+                                    <Avatar className="h-6 w-6"><AvatarFallback className="text-xs">{initials(viewer.name)}</AvatarFallback></Avatar>
                                     <span className="min-w-0 truncate">{viewer.name}</span>
                                 </li>
                             ))}

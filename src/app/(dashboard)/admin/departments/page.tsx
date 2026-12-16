@@ -8,6 +8,7 @@ import { FolderKanban, Pencil, Plus, Tags, Ticket, Trash2 } from 'lucide-react';
 import { AdminNameCell, AdminSearch, AdminTable, matchesSearch, type AdminColumn } from '@/components/admin/admin-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -189,9 +190,9 @@ export default function AdminDepartmentsPage() {
         },
         {
             id: 'form', label: t('Ticket form'), className: 'md:hidden lg:table-cell', order: formName,
-            render: (department) => <>{formName(department)}<span className="text-muted-foreground"> · {department.defaultTemplateId ? t("Explicit") : t("System fallback")}</span></>,
+            render: (department) => <span className={department.defaultTemplateId ? undefined : 'text-muted-foreground'}>{formName(department)}</span>,
         },
-        ...(isSuperAdmin ? [{ id: 'administrators', label: t('Administrators'), className: 'md:hidden xl:table-cell', order: administrators, render: (department: Department) => administrators(department) || <span className="text-muted-foreground">{t('Nobody')}</span> }] : []),
+        ...(isSuperAdmin ? [{ id: 'administrators', label: t('Administrators'), className: 'md:hidden xl:table-cell', order: administrators, render: (department: Department) => administrators(department) || <span className="text-muted-foreground">{t('None')}</span> }] : []),
         { id: 'categories', label: t('Categories'), order: (department) => department._count.categories, render: (department) => <CountLink count={department._count.categories} href={categoriesHref(department)} /> },
         { id: 'tickets', label: t('Tickets'), order: (department) => department._count.tickets, render: (department) => <CountLink count={department._count.tickets} href={ticketsHref(department)} /> },
     ];
@@ -211,7 +212,7 @@ export default function AdminDepartmentsPage() {
                     ? t("Manage departments, their administrators, and default ticket templates.")
                     : t("Assign the default ticket form for departments you administer.")}
             >
-                {isSuperAdmin ? <Button onClick={openCreate}><Plus className="mr-1 h-4 w-4" /> {t("Add department")}</Button> : null}
+                {isSuperAdmin ? <Button onClick={openCreate}><Plus className="mr-1 h-4 w-4" /> {t("Create department")}</Button> : null}
             </PageHeader>
 
             {departmentsQuery.data?.length ? (
@@ -231,9 +232,9 @@ export default function AdminDepartmentsPage() {
             ) : null}
 
             {!hasContent ? null : departments.length === 0 ? (
-                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+                <EmptyState icon={FolderKanban}>
                     {departmentsQuery.data?.length ? t('No departments match these filters.') : isSuperAdmin ? t("No departments have been created.") : t("You are not assigned as an administrator of any department. Ask a super administrator to assign you.")}
-                </div>
+                </EmptyState>
             ) : (
                 <AdminTable name="departments" rows={departments} columns={columns} actions={(department) => {
                     const { tickets, categories } = department._count;
@@ -278,7 +279,7 @@ export default function AdminDepartmentsPage() {
                             <Select value={defaultTemplateId} onValueChange={setDefaultTemplateId}>
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="system">{t("System default (fallback)")}</SelectItem>
+                                    <SelectItem value="system">{t("System default form")}</SelectItem>
                                     {(templatesQuery.data ?? []).filter((template) => !template.isSystemDefault && !template.archivedAt).map((template) => (
                                         <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>
                                     ))}
@@ -290,7 +291,7 @@ export default function AdminDepartmentsPage() {
                                 <div className="grid gap-3 sm:grid-cols-2">
                                     <div className="flex items-center justify-between rounded-md border p-3">
                                         <Label htmlFor="department-active">{activationLabel(language, 'department', true)}</Label>
-                                        <Switch id="department-active" variant="activation" checked={isActive} onCheckedChange={setIsActive} />
+                                        <Switch id="department-active" checked={isActive} onCheckedChange={setIsActive} />
                                     </div>
                                     <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="department-auto-assign">{t("Auto-assign")}</Label><Switch id="department-auto-assign" checked={autoAssign} onCheckedChange={setAutoAssign} /></div>
                                     <div className="flex items-center justify-between gap-4 rounded-md border p-3 sm:col-span-2">
@@ -324,7 +325,7 @@ export default function AdminDepartmentsPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setDialogOpen(false)}>{t("Cancel")}</Button>
                         <Button onClick={() => save.mutate()} disabled={(isSuperAdmin && !name.trim()) || !editing && !isSuperAdmin || save.isPending}>
-                            {isSuperAdmin ? t("Save department") : t("Assign template")}
+                            {isSuperAdmin ? t(editing ? "Save department" : "Create department") : t("Assign template")}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

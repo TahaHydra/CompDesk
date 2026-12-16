@@ -57,9 +57,13 @@ module.exports = {
                 },
             },
             borderRadius: {
+                // Three corners: what sits inside a control, controls, and containers.
+                DEFAULT: '6px',
+                sm: '6px',
+                md: '10px',
                 lg: 'var(--radius)',
-                md: 'calc(var(--radius) - 2px)',
-                sm: 'calc(var(--radius) - 4px)',
+                xl: 'var(--radius)',
+                '2xl': 'var(--radius)',
             },
             keyframes: {
                 'accordion-down': {

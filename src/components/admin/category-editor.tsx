@@ -139,14 +139,14 @@ export function CategoryEditor({ category, defaultQueueId, departments, template
                                 <Label htmlFor="category-active">{activationLabel(language, 'category', true)}</Label>
                                 <p className="text-xs text-muted-foreground">{t('Archived categories remain on historical tickets.')}</p>
                             </div>
-                            <Switch id="category-active" variant="activation" checked={isActive} onCheckedChange={setIsActive} />
+                            <Switch id="category-active" checked={isActive} onCheckedChange={setIsActive} />
                         </div>
                     ) : null}
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={onClose}>{t('Cancel')}</Button>
                     <Button onClick={() => save.mutate()} disabled={(isSuperAdmin ? !name.trim() || !queueId : !category) || save.isPending}>
-                        {isSuperAdmin ? t('Save category') : t('Save')}
+                        {t(!isSuperAdmin ? 'Save' : category ? 'Save category' : 'Create category')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

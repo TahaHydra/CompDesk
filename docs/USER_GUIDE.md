@@ -46,7 +46,7 @@ Staff can select **Departments** to compare current workloads, busiest first. Se
 - A resolution counts for the person who made the latest recorded resolution, or a direct closure when there is no resolution date. A later closure does not replace the resolver. Reopened and withdrawn tickets are excluded. A missing actor in imported history leaves the resolution unattributed.
 - Current work counts a shared ticket for each assignee. **Profile** lifetime resolution totals follow assignment, so they can differ from the resolutions you personally performed.
 
-Agent comparisons and User Management show 25 people per page by default. Choose 10, 25, 50 or 100 per page. Searches and sorting apply across pages. Select up to 50 agents across pages to compare them together. Changing the department, period or authorized roster clears the selection.
+Agent comparisons and Users show 25 people per page by default. Choose 10, 25, 50 or 100 per page. Searches and sorting apply across pages. Select up to 50 agents across pages to compare them together. Changing the department, period or authorized roster clears the selection.
 
 Use the **All agents** filter to find people with or without active tickets, with resolutions, or with no public replies or resolutions. Indigo bars show current assignments relative to the highest count across all matching pages. Teal highlights tickets resolved during the chosen period.
 
@@ -84,7 +84,7 @@ Visible required fields and configured rules are shown in the browser, then inde
 
 ### Follow a ticket
 
-**My Tickets** lists your requests. Open a ticket to see its current department/category, form version, submitted custom data, conversation, attachments, status, and SLA information. Historical form labels and values remain as submitted even if an administrator later edits or archives the current form or category.
+**Tickets** lists your requests. Open a ticket to see its current department/category, form version, submitted custom data, conversation, attachments, status, and SLA information. Historical form labels and values remain as submitted even if an administrator later edits or archives the current form or category.
 
 You can add public comments and view notifications. Internal notes are never shown to end users.
 
@@ -174,7 +174,7 @@ Disabling a login method is enforced by the authentication server, not only hidd
 
 Teams let requesters see tickets of their colleagues, and answer them, without becoming agents. They are off by default. A Super Admin turns them on in **Settings → Features**; a **Teams** tab then appears in **Admin → Users**. Until a team exists, every requester only sees their own tickets.
 
-1. Select **Add team** and name it.
+1. Select **Create team** and name it.
 2. Add requesters and choose each person's right. Several people can have the same one.
    - **Own tickets only**: their tickets can be shared, but they do not see the others'. This is what new members get.
    - **Sees them**: reads the tickets shared with the team, with their conversation and files.
@@ -194,7 +194,7 @@ Access is checked on every request. It ends at once when the reader or the reque
 
 Organizations group departments when several branches or companies share one CompDesk. They are off by default. A Super Admin turns them on in **Settings → Features**; without them nothing else changes.
 
-1. Select **Add organization** and give it a name.
+1. Select **Create organization** and give it a name.
 2. Choose its **Departments**. A department belongs to one organization at most.
 3. Choose its **Administrators** among people with the Department admin role. They administer every department of the organization, including those added later.
 

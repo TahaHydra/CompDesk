@@ -183,7 +183,7 @@ describe('category list', () => {
             department: { ...departments[0], isActive: false }, categories, total: 5, isSuperAdmin: true, collapsed: false, selected: new Set([ACCESS]),
             onToggleCollapsed: () => undefined, onSelect: () => undefined, actions: { onEdit: jest.fn(), onCopy: jest.fn(), onArchive: jest.fn(), onRestore: jest.fn(), onDelete: jest.fn() },
         }));
-        for (const text of ['Département inactif', '2 sur 5 catégories', 'Active', 'Archivée', 'IT form', 'Hérité', '12 tickets', 'Aucun ticket']) expect(html).toContain(text);
+        for (const text of ['Département inactif', '2 sur 5 catégories', 'Active', 'Archivée', 'IT form', 'celui du département', '12 tickets', 'Aucun ticket']) expect(html).toContain(text);
         expect(html).toContain('aria-expanded="true"');
         expect(html).toContain(`aria-controls="categories-${IT}"`);
         expect(html).toContain('aria-label="Actions pour VPN"');

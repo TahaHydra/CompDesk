@@ -57,7 +57,7 @@ export function AgentComparison({ data, page, setPage, busy, query }: { data: Pe
         return (
             <th key={key} scope="col" className={cn('px-3 py-3 font-semibold', key === 'name' && 'pl-6 text-left')}
                 aria-sort={!current ? 'none' : ascending ? 'ascending' : 'descending'}>
-                <button type="button" className={cn('inline-flex items-center gap-1 rounded-sm hover:text-primary', current && 'text-primary')}
+                <button type="button" className={cn('inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-primary', current && 'text-primary')}
                     onClick={() => setPage({ ...page, page: 1, sort: key,
                         direction: (current ? !ascending : key === 'name' || key.endsWith('Seconds')) ? 'asc' : 'desc' })}>
                     {t(key === 'name' ? 'Agent' : measures[key])}
@@ -72,12 +72,12 @@ export function AgentComparison({ data, page, setPage, busy, query }: { data: Pe
             <CardHeader className="gap-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                        <CardTitle className="flex items-center gap-2 text-lg">
+                        <CardTitle className="flex items-center gap-2">
                             {t('Compare agents')}
                             <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-medium tabular-nums text-primary">{number(total)}</span>
                         </CardTitle>
                         <p className="mt-1 text-sm text-muted-foreground">
-                            {date.formatRange(new Date(data.start), new Date(data.end))} · UTC · {t('Active work covers all dates.')}
+                            {date.formatRange(new Date(data.start), new Date(data.end))} · {t('Active work covers all dates.')}
                         </p>
                     </div>
                     <AgentExportMenu query={query} total={total} selection={selection} onlySelected={onlySelected}
@@ -111,7 +111,7 @@ export function AgentComparison({ data, page, setPage, busy, query }: { data: Pe
             </CardHeader>
             <CardContent className="px-0 pb-2" aria-busy={busy}>
                 <table className="block w-full text-sm lg:table">
-                    <thead className="hidden border-y bg-muted/60 text-xs text-muted-foreground lg:table-header-group">
+                    <thead className="hidden border-y bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground lg:table-header-group">
                         <tr>{header('name')}{keys.map(header)}</tr>
                     </thead>
                     <tbody className="block divide-y lg:table-row-group">
@@ -152,7 +152,7 @@ export function AgentComparison({ data, page, setPage, busy, query }: { data: Pe
                                                     <span className={count ? 'text-indigo-700 dark:text-indigo-300' : 'text-muted-foreground'}>{number(count ?? 0)}</span>
                                                 </span>
                                             ) : key === 'resolved' && !!count ? (
-                                                <span className="inline-flex items-center gap-1.5 rounded-md bg-teal-500/10 px-2 py-0.5 font-semibold text-teal-700 dark:text-teal-300">
+                                                <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/10 px-2 py-0.5 font-semibold text-teal-700 dark:text-teal-300">
                                                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />{number(count)}
                                                 </span>
                                             ) : (

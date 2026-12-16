@@ -4,9 +4,10 @@ import { useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, ArrowUpRight, CheckCircle2, Clock, Flame, Hourglass, Link as LinkIcon, Plus, Ticket, TrendingUp, type LucideIcon } from 'lucide-react';
+import { AlertCircle, ArrowRight, ArrowUpRight, CheckCircle2, Clock, Flame, Hourglass, LayoutDashboard, Link as LinkIcon, Plus, Ticket, TrendingUp, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/layout/page-header';
 import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
@@ -95,21 +96,20 @@ export default function DashboardPage() {
     return (
         <div className="space-y-8">
             {error ? <div role="alert" className="rounded-lg border p-4">{t(error.message)}<Button className="ml-3" onClick={() => void refetch()}>{t('Try again')}</Button></div> : null}
-            <PageHeader eyebrow={t('Overview')} title={t('Dashboard')} description={t('A snapshot of activity across {name}', { name: branding.shortApplicationName })}>
+            <PageHeader icon={LayoutDashboard} title={t('Dashboard')} description={t('A snapshot of activity across {name}', { name: branding.shortApplicationName })}>
                 <Button asChild><Link href="/tickets/new"><Plus className="mr-2 h-4 w-4" />{t('New Ticket')}</Link></Button>
             </PageHeader>
 
-            <div role="group" aria-label={t('Show the tickets of one status')} className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+            <div role="group" aria-label={t('Show the tickets of one status')} className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
                 {statCards.map((card, index) => (
                     <button key={card.label} type="button" aria-pressed={card === shown} aria-controls="dashboard-tickets" onClick={() => show(card)}
-                        className={cn('animate-rise rounded-xl border bg-card p-4 text-left text-card-foreground shadow-sm max-lg:first:col-span-2 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:p-5', card === shown && 'border-primary bg-primary/5 hover:border-primary')}
+                        className={cn('animate-rise rounded-lg border bg-card p-4 text-left text-card-foreground shadow-sm max-xl:first:col-span-2 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', card === shown && 'border-primary bg-primary/5 hover:border-primary')}
                         style={{ '--i': index } as React.CSSProperties}>
-                        <span className="flex items-center justify-between gap-2">
-                            <span className="min-w-0">
-                                <span className="block truncate text-xs font-medium text-muted-foreground sm:text-sm">{card.label}</span>{' '}
-                                <span className={cn('mt-1 block text-2xl font-bold tabular-nums sm:text-3xl', card.className)}>{isLoading ? <span className="inline-block h-7 w-10 animate-pulse rounded bg-muted align-middle" /> : card.value}</span>
-                            </span>
-                            <span className="shrink-0 rounded-lg border bg-muted/40 p-2.5 lg:max-xl:hidden"><card.icon className={cn('h-5 w-5', card.className)} aria-hidden="true" /></span>
+                        {/* The icon stands beside the number, so the label keeps the whole width and is never cut. */}
+                        <span className="block text-sm font-medium text-muted-foreground">{card.label}</span>{' '}
+                        <span className="mt-1 flex items-center justify-between gap-2">
+                            <span className="text-2xl font-bold tabular-nums">{isLoading ? <span className="inline-block h-7 w-10 animate-pulse rounded bg-muted align-middle" /> : card.value}</span>
+                            <card.icon className={cn('h-5 w-5 shrink-0', card.className)} aria-hidden="true" />
                         </span>
                     </button>
                 ))}
@@ -117,7 +117,7 @@ export default function DashboardPage() {
 
             {customLinks.length ? (
                 <section className="space-y-2.5">
-                    <h2 className="text-sm font-medium text-muted-foreground">{t('Quick Links')}</h2>
+                    <h2 className="text-lg font-semibold">{t('Quick Links')}</h2>
                     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
                         {customLinks.map((link) => {
                             const content = (
@@ -139,19 +139,17 @@ export default function DashboardPage() {
 
             <Card id="dashboard-tickets" ref={tickets} className="scroll-mt-4 overflow-hidden border shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3 sm:px-4">
-                    <CardTitle className="flex items-center gap-2 text-lg"><TrendingUp className="h-5 w-5 text-primary" aria-hidden="true" />{shown?.statuses.length ? shown.label : t('Recent Activity')}</CardTitle>
+                    <CardTitle className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-primary" aria-hidden="true" />{shown?.statuses.length ? shown.label : t('Recent Activity')}</CardTitle>
                     <div className="flex items-center gap-1">
                         <TicketFiltersButton list={list} columns={columns} />
                         <Button asChild variant="ghost" size="sm" className="text-primary"><Link href={`/tickets?${fullList}`}>{t('View all')}<ArrowRight className="ml-1 h-3.5 w-3.5" /></Link></Button>
                     </div>
                 </div>
                 <TicketTable list={list} columns={columns} empty={(
-                    <div className="flex flex-col items-center justify-center py-12 text-center">
-                        <div className="mb-4 rounded-full border bg-muted/40 p-4"><Ticket className="h-7 w-7 text-muted-foreground" /></div>
-                        <p className="text-lg font-medium">{t('No tickets yet')}</p>
-                        <p className="mt-1 text-sm text-muted-foreground">{t('Create your first ticket to get started')}</p>
-                        <Button asChild size="sm" className="mt-4"><Link href="/tickets/new"><Plus className="mr-2 h-3.5 w-3.5" />{t('Create Ticket')}</Link></Button>
-                    </div>
+                    <EmptyState icon={Ticket} className="rounded-none border-0" title={t('No tickets yet')}
+                        action={<Button asChild variant="outline"><Link href="/tickets/new"><Plus className="mr-2 h-4 w-4" />{t('New Ticket')}</Link></Button>}>
+                        {t('Create your first ticket to get started')}
+                    </EmptyState>
                 )} />
             </Card>
         </div>

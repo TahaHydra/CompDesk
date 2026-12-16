@@ -23,7 +23,7 @@ export function RequestAccessMenu({ name, departments, granted, disabled, onChan
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8 text-xs" aria-label={`${t('Request access')} · ${name} · ${summary}`}>{summary}</Button>
+                <Button variant="outline" size="sm" aria-label={`${t('Request access')} · ${name} · ${summary}`}>{summary}</Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className="w-72" align="end">
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t('Departments where {name} can open tickets', { name })}</DropdownMenuLabel>

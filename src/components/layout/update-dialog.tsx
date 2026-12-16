@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { useLanguage } from '@/components/providers/language-provider';
+import { formatDateMinute } from '@/lib/dates';
 import { useUpdates } from '@/components/providers/update-provider';
 import { copyText } from '@/lib/browser-clipboard';
 import { cn } from '@/lib/utils';
@@ -27,7 +28,7 @@ export function UpdateFooter({ role, version, state, dismissed, sidebarCollapsed
     const label = t(presentation.tone === 'red' ? 'Critical update' : 'Update available');
     const dot = <span className={cn('inline-block h-2 w-2 shrink-0 rounded-full', presentation.tone === 'red' ? 'bg-red-500' : 'bg-blue-500')} aria-hidden="true" />;
     return <>
-        {!sidebarCollapsed && <p className="text-[11px] leading-tight text-muted-foreground">
+        {!sidebarCollapsed && <p className="text-xs leading-tight text-muted-foreground">
             CompDesk v{version}
             {presentation.visible && !presentation.expanded && <button type="button" className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded focus-visible:outline focus-visible:outline-2" onClick={onRestore} aria-label={`${t('Show update notification')} — ${label}`} title={label}>{dot}</button>}
             <br />{t('Open source')} · MIT
@@ -36,7 +37,7 @@ export function UpdateFooter({ role, version, state, dismissed, sidebarCollapsed
         {presentation.visible && presentation.expanded && !sidebarCollapsed && <div className={cn('flex items-start gap-1 rounded-md border p-2', presentation.tone === 'red' ? 'border-red-500/30 bg-red-500/5' : 'border-blue-500/30 bg-blue-500/5')}>
             <button type="button" className="min-w-0 flex-1 text-left text-xs" onClick={onOpen}>
                 <span className="flex items-center gap-1.5 font-medium">{dot}{label}</span>
-                <span className="mt-1 block text-[11px] text-muted-foreground">v{version} → v{state.manifest?.latest}</span>
+                <span className="mt-1 block text-xs text-muted-foreground">v{version} → v{state.manifest?.latest}</span>
             </button>
             <button type="button" className="rounded p-1 text-muted-foreground hover:bg-accent" onClick={onDismiss} aria-label={t('Hide update notification')} title={t('Hide update notification')}><EyeOff className="h-3.5 w-3.5" /></button>
         </div>}
@@ -65,7 +66,7 @@ export function UpdateDetails({ role, state, health, instructions, busy, message
     const manifest = state.manifest;
     const available = Boolean(manifest && compareVersions(manifest.latest, state.installed) > 0);
     const privileged = role === 'SUPER_ADMIN';
-    const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB') : t('Unknown');
+    const date = (value: string | null | undefined) => value ? formatDateMinute(value, language) : t('Unknown');
     const healthItems: [string, boolean | null | undefined][] = [
         ['Application', health?.application], ['Database', health?.database], ['Migrations', health?.migrations], ['Storage', health?.storage],
     ];

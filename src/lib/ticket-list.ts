@@ -1,3 +1,5 @@
+import { startOfDay } from '@/lib/dates';
+
 /**
  * Filters, order and page of a ticket list. The page URL holds them, so a list can be reloaded,
  * bookmarked or linked to; `useTicketList` reads and writes them.
@@ -98,13 +100,6 @@ export function writeTicketFilters(filters: TicketFilters): URLSearchParams {
     if (filters.page > 1) params.set('page', String(filters.page));
     if (filters.limit) params.set('limit', String(filters.limit));
     return params;
-}
-
-/** Midnight at the start of a local day, or of the day after it. */
-function startOfDay(day: string, offset = 0) {
-    const [year, month, date] = day.split('-').map(Number);
-    const start = new Date(year, month - 1, date + offset);
-    return Number.isNaN(start.getTime()) ? null : start.toISOString();
 }
 
 /** The same filters for `GET /api/tickets`, where days become exact moments. */

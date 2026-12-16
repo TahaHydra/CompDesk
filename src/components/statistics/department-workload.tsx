@@ -38,12 +38,12 @@ export function DepartmentWorkload({ data, period }: { data: DepartmentReport; p
             </div>
             <Card>
                 <CardHeader>
-                    <CardTitle className="text-lg">{t('Department workload')}</CardTitle>
+                    <CardTitle>{t('Department workload')}</CardTitle>
                     <p className="text-sm text-muted-foreground">{t('Select a department for its trends or a linked count to view those tickets.')}</p>
                 </CardHeader>
                 <CardContent className="px-0 pb-2">
                     <table className="block w-full text-sm lg:table">
-                        <thead className="hidden border-b bg-muted/35 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:table-header-group">
+                        <thead className="hidden border-b bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:table-header-group">
                             <tr>
                                 <th scope="col" className="px-5 py-3 text-left">{t('Department')}</th>
                                 {COLUMNS.map(({ label }) => <th key={label} scope="col" className="px-4 py-3 text-right">{heading(label)}</th>)}

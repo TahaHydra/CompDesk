@@ -104,10 +104,10 @@ export function TeamDialog({ team, places, onClose }: { team: Team | null; place
                                             <p className="truncate text-xs text-muted-foreground">{user.email}</p>
                                         </div>
                                         <Select value={access} onValueChange={(value) => setMembers((current) => current.map((member) => member.user.id === user.id ? { ...member, access: value as Access } : member))}>
-                                            <SelectTrigger className="h-9 w-52" aria-label={t('Right of {name}', { name: user.name })}><SelectValue /></SelectTrigger>
+                                            <SelectTrigger className="w-52" aria-label={t('Right of {name}', { name: user.name })}><SelectValue /></SelectTrigger>
                                             <SelectContent>{ACCESS.map((item) => <SelectItem key={item.value} value={item.value}>{t(item.label)}</SelectItem>)}</SelectContent>
                                         </Select>
-                                        <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={t('Remove {name}', { name: user.name })} onClick={() => setMembers((current) => current.filter((member) => member.user.id !== user.id))}><X className="h-4 w-4" aria-hidden="true" /></Button>
+                                        <Button type="button" variant="ghost" size="icon" aria-label={t('Remove {name}', { name: user.name })} onClick={() => setMembers((current) => current.filter((member) => member.user.id !== user.id))}><X className="h-4 w-4" aria-hidden="true" /></Button>
                                     </li>
                                 ))}
                             </ul>

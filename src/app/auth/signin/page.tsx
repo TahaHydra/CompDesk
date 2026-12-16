@@ -88,7 +88,7 @@ function SignInForm() {
                 <div className="mb-4 flex justify-center">
                     <BrandLogo className="h-16 w-16 rounded-2xl shadow-lg shadow-primary/30" />
                 </div>
-                <CardTitle className="text-3xl font-bold gradient-text">{localizedBrandingText('loginHeading', branding.loginHeading, t)}</CardTitle>
+                <CardTitle as="h1" className="text-3xl font-bold gradient-text">{localizedBrandingText('loginHeading', branding.loginHeading, t)}</CardTitle>
                 <CardDescription className="mt-2 whitespace-pre-line text-base">{localizedBrandingText('loginDescription', branding.loginDescription, t)}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 pt-4">
@@ -101,7 +101,7 @@ function SignInForm() {
                     <Button
                         onClick={() => handleSso()}
                         disabled={loading}
-                        className="h-12 w-full gap-3 text-base shadow-lg shadow-primary/25"
+                        className="h-10 w-full gap-3"
                     >
                         <SsoMark provider={branding.ssoProvider} />
                         {ssoButtonText}
@@ -123,7 +123,7 @@ function SignInForm() {
 
                 {branding.showMicrosoftLogin && !branding.ssoLoginConfigured ? (
                     <div className="space-y-2">
-                        <Button type="button" disabled className="h-12 w-full gap-3 text-base">
+                        <Button type="button" disabled className="h-10 w-full gap-3">
                             <SsoMark provider={branding.ssoProvider} />
                             {ssoButtonText}
                         </Button>
@@ -148,17 +148,17 @@ function SignInForm() {
                             <Label htmlFor="email">{t('Email')}</Label>
                             <div className="relative">
                                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" className="h-11 pl-9" required />
+                                <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" className="h-10 pl-9" required />
                             </div>
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="password">{t('Password')}</Label>
                             <div className="relative">
                                 <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                <Input id="password" name="password" type="password" autoComplete="current-password" placeholder="••••••••" className="h-11 pl-9" required />
+                                <Input id="password" name="password" type="password" autoComplete="current-password" placeholder="••••••••" className="h-10 pl-9" required />
                             </div>
                         </div>
-                        <Button type="submit" variant={ssoVisible ? 'outline' : 'default'} className="h-11 w-full text-base" disabled={loading || !interactive}>
+                        <Button type="submit" variant={ssoVisible ? 'outline' : 'default'} className="h-10 w-full" disabled={loading || !interactive}>
                             {loading ? <span className="h-4 w-4 animate-spin rounded-full border-b-2 border-current" aria-label={t('Signing in')} /> : t('Sign In')}
                         </Button>
                     </form>
@@ -183,11 +183,11 @@ function SignInForm() {
                     <p className="text-center text-xs text-muted-foreground">
                         {branding.footerText}
                         {branding.footerText && branding.supportEmail ? ' · ' : ''}
-                        {branding.supportEmail ? <>{t('Support contact')}: <a className="hover:text-primary" href={`mailto:${branding.supportEmail}`}>{branding.supportEmail}</a></> : null}
+                        {branding.supportEmail ? <>{t('{label}:', { label: t('Support contact') })} <a className="hover:text-primary" href={`mailto:${branding.supportEmail}`}>{branding.supportEmail}</a></> : null}
                     </p>
                 ) : null}
 
-                {branding.projectLinks === 'everyone' ? <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground/80">
+                {branding.projectLinks === 'everyone' ? <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground/80">
                     {t('An open-source project by')}
                     <a
                         href="https://xhydra.fr"

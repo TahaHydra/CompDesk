@@ -488,8 +488,11 @@ test('departments, organizations, categories and collections arrive under their 
     ]);
     assert.deepEqual(plan.categories.map(category => category.name), ['Logiciel > Outlook', 'Imported category (#9)']);
     assert.deepEqual(plan.groups.map(group => group.name), ['Support > Level 1']);
-    assert.deepEqual(plan.collections.map(collection => [collection.titleEn, collection.titleFr, collection.slug]),
-        [['Accounts', 'Accounts', 'glpi-acme-kb-8'], ['Knowledge base', 'Knowledge base', 'glpi-acme-kb-0']]);
+    assert.deepEqual(plan.collections.map(collection => [collection.titleEn, collection.titleFr]), [['Accounts', 'Accounts'], ['Knowledge base', 'Base de connaissances']]);
+    // Addresses come from the titles, never from the label of the import.
+    assert.match(plan.collections[0].slug, /^accounts-[a-z0-9]{8}$/);
+    assert.match(plan.collections[1].slug, /^knowledge-base-[a-z0-9]{8}$/);
+    assert.match(plan.articles[0].slug, /^reset-a-password-[a-z0-9]{8}$/);
     assert.deepEqual(plan.renamed, []);
 });
 

@@ -9,12 +9,14 @@ import { useLanguage } from '@/components/providers/language-provider';
 import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { DEFAULT_TAG_COLOR, TagChip } from '@/components/tags/tag-chip';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { AdminNameCell, AdminSearch, AdminTable, matchesSearch, type AdminColumn } from '@/components/admin/admin-table';
+import { ChoiceSelect } from '@/components/ui/choice-select';
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MULTI_SELECT_OPEN_ATTRIBUTE, MultiSelect } from '@/components/ui/multi-select';
 import { useToast } from '@/components/ui/use-toast';
 import { describeTagScope, normalizeTagScopes, scopesFromSelection, type NamedTagScope, type TagScopeRule } from '@/lib/tag-scope';
@@ -35,6 +37,8 @@ async function json<T>(response: Response, fallback: string): Promise<T> {
 
 export default function AdminTagsPage() {
     const { t } = useLanguage();
+    const [search, setSearch] = useState('');
+    const [deleting, setDeleting] = useState<ManagedTag | null>(null);
     const { toast } = useToast();
     const queryClient = useQueryClient();
     const { data: session } = useSession();
@@ -64,6 +68,7 @@ export default function AdminTagsPage() {
         mutationFn: async (id: string) => json<{ removedFromTickets: number }>(await fetch(`/api/tags?id=${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Tag could not be deleted'),
         onSuccess: () => { refresh(); toast({ title: t('Tag deleted') }); },
         onError: (error: Error) => toast({ title: t('Tag could not be deleted'), description: t(error.message), variant: 'destructive' }),
+        onSettled: () => setDeleting(null),
     });
 
     const openNew = () => setDraft({
@@ -73,65 +78,41 @@ export default function AdminTagsPage() {
         scopes: !isSuperAdmin && filterQueueId !== 'all' ? [{ queueId: filterQueueId, categoryId: null }] : [],
     });
 
+    const edit = (tag: ManagedTag) => setDraft({ id: tag.id, name: tag.name, color: tag.color, allDepartments: tag.allDepartments, scopes: tag.scopes.map(({ queueId, categoryId }) => ({ queueId, categoryId })) });
+    const listed = visibleTags.filter((tag) => matchesSearch(search, tag.name));
+    const columns: AdminColumn<ManagedTag>[] = [
+        { id: 'name', label: t('Tag'), order: (tag) => tag.name, render: (tag) => tag.canManage
+            ? <AdminNameCell name={tag.name} editLabel={t('Edit')} onEdit={() => edit(tag)} badge={<span aria-hidden="true" className="order-first h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} />} />
+            : <span className="flex items-center gap-2 font-medium" title={t('Also used outside your departments; a Super Admin manages it.')}><span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} />{tag.name}<Lock className="h-3 w-3 text-muted-foreground" role="img" aria-label={t('Read only')} /></span> },
+        { id: 'scope', label: t('Available in'), order: (tag) => describeTagScope(tag), render: (tag) => <span className={cn(!tag.allDepartments && tag.scopes.length === 0 && 'text-muted-foreground')}>{t(describeTagScope(tag))}</span> },
+        { id: 'tickets', label: t('Tickets'), order: (tag) => tag.ticketCount, render: (tag) => tag.ticketCount },
+    ];
+
     return (
         <div className="space-y-6">
-            <PageHeader icon={Tag} title={t('Tags')} description={t('Labels agents add to tickets for triage and reporting. Limit a tag to the departments and categories where it makes sense.')} />
-            <Card className="border shadow-sm pt-4">
-                <CardContent className="space-y-4">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                        <div className="w-full max-w-xs space-y-1.5">
-                            <Label htmlFor="tag-department-filter" className="text-xs text-muted-foreground">{t('Filter by department')}</Label>
-                            <Select value={filterQueueId} onValueChange={setFilterQueueId}>
-                                <SelectTrigger id="tag-department-filter"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">{t('All departments')}</SelectItem>
-                                    {departments.map((department) => <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>)}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <Button size="sm" className="gap-1" onClick={openNew} disabled={!isSuperAdmin && departments.length === 0}><Plus className="h-3.5 w-3.5" /> {t('Add Tag')}</Button>
-                    </div>
-
-                    {tagsQuery.isError ? <p role="alert" className="text-sm text-destructive">{t('Tags could not be loaded')}</p> : null}
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                        {visibleTags.map((tag) => (
-                            <Card key={tag.id} className="border shadow-none">
-                                <CardContent className="flex items-start justify-between gap-3 p-4 py-3">
-                                    <div className="min-w-0 space-y-1.5">
-                                        <TagChip tag={tag} />
-                                        <p className={cn('text-xs', !tag.allDepartments && tag.scopes.length === 0 ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>{t(describeTagScope(tag))}</p>
-                                        <p className="text-[11px] text-muted-foreground">{tag.ticketCount === 1 ? t('Used on 1 ticket') : t('Used on {count} tickets', { count: tag.ticketCount })}</p>
-                                    </div>
-                                    {tag.canManage ? (
-                                        <div className="flex shrink-0 gap-1">
-                                            <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground" aria-label={t('Edit {name}', { name: tag.name })}
-                                                onClick={() => setDraft({ id: tag.id, name: tag.name, color: tag.color, allDepartments: tag.allDepartments, scopes: tag.scopes.map(({ queueId, categoryId }) => ({ queueId, categoryId })) })}>
-                                                <Pencil className="h-4 w-4" />
-                                            </Button>
-                                            <ConfirmDestructiveAction
-                                                title={t('Delete tag?')}
-                                                description={tag.ticketCount > 1
-                                                    ? t('The tag {name} will be removed from the {count} tickets that use it.', { name: tag.name, count: tag.ticketCount })
-                                                    : tag.ticketCount === 1
-                                                        ? t('The tag {name} will be removed from the ticket that uses it.', { name: tag.name })
-                                                        : t('The tag {name} is not used on any ticket.', { name: tag.name })}
-                                                pending={remove.isPending}
-                                                onConfirm={() => remove.mutate(tag.id)}
-                                                trigger={<Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={t('Delete {name}', { name: tag.name })}><Trash2 className="h-4 w-4" /></Button>}
-                                            />
-                                        </div>
-                                    ) : (
-                                        <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground" title={t('Also used outside your departments; a Super Admin manages it.')}><Lock className="h-3 w-3" />{t('Read only')}</span>
-                                    )}
-                                </CardContent>
-                            </Card>
-                        ))}
-                        {tagsQuery.isSuccess && visibleTags.length === 0 ? (
-                            <div className="col-span-full rounded-lg border border-dashed py-8 text-center"><p className="text-sm text-muted-foreground">{t(filterQueueId === 'all' ? 'No tags yet' : 'No tags are available in this department')}</p></div>
-                        ) : null}
-                    </div>
-                </CardContent>
-            </Card>
+            <PageHeader icon={Tag} title={t('Tags')} description={t('Labels agents add to tickets for triage and reporting. Limit a tag to the departments and categories where it makes sense.')}>
+                <Button className="gap-2" onClick={openNew} disabled={!isSuperAdmin && departments.length === 0}><Plus className="h-4 w-4" />{t('Create tag')}</Button>
+            </PageHeader>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <AdminSearch label={t('Search tags…')} value={search} onChange={setSearch} />
+                <ChoiceSelect aria-label={t('Filter by department')} className="sm:w-56" value={filterQueueId} onChange={setFilterQueueId}
+                    options={[{ value: 'all', label: t('All departments') }, ...departments.map((department) => ({ value: department.id, label: department.name }))]} />
+            </div>
+            {tagsQuery.isError ? <p role="alert" className="text-sm text-destructive">{t('Tags could not be loaded')}</p> : null}
+            {listed.length ? (
+                <AdminTable name="tags" rows={listed} columns={columns} actions={(tag) => tag.canManage ? (
+                    <>
+                        <DropdownMenuItem onSelect={() => edit(tag)}><Pencil className="mr-2 h-4 w-4" />{t('Edit')}</DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleting(tag)}><Trash2 className="mr-2 h-4 w-4" />{t('Delete')}</DropdownMenuItem>
+                    </>
+                ) : null} />
+            ) : tagsQuery.isSuccess ? <EmptyState icon={Tag}>{t(search.trim() ? 'No matches' : filterQueueId === 'all' ? 'No tags yet' : 'No tags are available in this department')}</EmptyState> : null}
+            <ConfirmDestructiveAction open={Boolean(deleting)} onOpenChange={(open) => { if (!open) setDeleting(null); }} title={t('Delete tag?')}
+                description={(deleting?.ticketCount ?? 0) > 1
+                    ? t('The tag {name} will be removed from the {count} tickets that use it.', { name: deleting?.name ?? '', count: deleting?.ticketCount ?? 0 })
+                    : t(deleting?.ticketCount === 1 ? 'The tag {name} will be removed from the ticket that uses it.' : 'The tag {name} is not used on any ticket.', { name: deleting?.name ?? '' })}
+                pending={remove.isPending} onConfirm={() => { if (deleting) remove.mutate(deleting.id); }} />
 
             <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open) setDraft(null); }}>
                 {draft ? (
@@ -139,13 +120,13 @@ export default function AdminTagsPage() {
                         // Escape first closes an open department/category list; the dialog closes on the next one.
                         onEscapeKeyDown={(event) => { if (document.querySelector(`[${MULTI_SELECT_OPEN_ATTRIBUTE}]`)) event.preventDefault(); }}>
                         <DialogHeader>
-                            <DialogTitle>{t(draft.id ? 'Edit Tag' : 'New Tag')}</DialogTitle>
+                            <DialogTitle>{t(draft.id ? 'Edit tag' : 'Create tag')}</DialogTitle>
                             <DialogDescription>{t('Narrowing where a tag is available never removes it from tickets that already have it.')}</DialogDescription>
                         </DialogHeader>
                         <TagEditor draft={draft} onChange={setDraft} departments={departments} categories={categories} isSuperAdmin={isSuperAdmin} />
                         <DialogFooter>
                             <Button variant="outline" onClick={() => setDraft(null)}>{t('Cancel')}</Button>
-                            <Button onClick={() => save.mutate(draft)} disabled={!draft.name.trim() || save.isPending || (!draft.allDepartments && draft.scopes.length === 0)}>{t(draft.id ? 'Save changes' : 'Create')}</Button>
+                            <Button onClick={() => save.mutate(draft)} disabled={!draft.name.trim() || save.isPending || (!draft.allDepartments && draft.scopes.length === 0)}>{t(draft.id ? 'Save tag' : 'Create tag')}</Button>
                         </DialogFooter>
                     </DialogContent>
                 ) : null}
@@ -242,7 +223,7 @@ function TagEditor({ draft, onChange, departments, categories, isSuperAdmin }: {
                                 })}
                             </ul>
                         ) : null}
-                        {unlistedScopes.length > 0 ? <p className="text-[11px] text-muted-foreground">{t('Also kept in {count} department(s) not listed here.', { count: new Set(unlistedScopes.map((scope) => scope.queueId)).size })}</p> : null}
+                        {unlistedScopes.length > 0 ? <p className="text-xs text-muted-foreground">{t('Also kept in {count} department(s) not listed here.', { count: new Set(unlistedScopes.map((scope) => scope.queueId)).size })}</p> : null}
                     </div>
                 ) : null}
                 {!draft.allDepartments && draft.scopes.length === 0 ? <p className="text-xs text-amber-700 dark:text-amber-300">{t('Choose at least one department.')}</p> : null}

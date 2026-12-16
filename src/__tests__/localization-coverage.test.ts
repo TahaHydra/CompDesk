@@ -57,7 +57,7 @@ describe('localization audit rules', () => {
 describe('messages completed by the server', () => {
     it('translates the sentence and keeps its values', () => {
         expect(translate('fr', 'Image must be between 1 byte and 5 MB')).toBe('L’image doit faire entre 1 octet et 5 Mo');
-        expect(translate('fr', 'SMTP client key is not a valid PEM private key.')).toBe('SMTP client key : la clé privée PEM n’est pas valide.');
+        expect(translate('fr', 'SMTP client key is not a valid PEM private key.')).toBe('SMTP client key : la clé privée PEM n’est pas valide.');
         expect(translate('en', 'Image must be between 1 byte and 5 MB')).toBe('Image must be between 1 byte and 5 MB');
     });
 

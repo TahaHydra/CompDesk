@@ -68,7 +68,7 @@ export function MultiSelect({ id, options, groups, selected, onChange, placehold
         <div ref={root} className={cn('space-y-1.5', className)} {...(open ? { [MULTI_SELECT_OPEN_ATTRIBUTE]: '' } : {})}>
             <Button id={id} type="button" variant="outline" disabled={disabled} aria-expanded={open} aria-controls={listId}
                 onClick={() => (open ? close() : setOpen(true))}
-                className="h-10 w-full justify-between gap-2 px-3 font-normal">
+                className="w-full justify-between gap-2 px-3 font-normal">
                 <span className={cn('truncate', selectedLabels.length === 0 && 'text-muted-foreground')}>{selectedLabels.length ? summary : placeholder}</span>
                 <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
             </Button>
@@ -84,7 +84,7 @@ export function MultiSelect({ id, options, groups, selected, onChange, placehold
                                 {group ? (
                                     <div role="presentation" className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-popover px-2 pb-1 pt-2 text-xs font-semibold">
                                         <span className="truncate">{group.label}</span>
-                                        {group.hint ? <span className="shrink-0 text-[11px] font-normal text-muted-foreground">{group.hint}</span> : null}
+                                        {group.hint ? <span className="shrink-0 text-xs font-normal text-muted-foreground">{group.hint}</span> : null}
                                     </div>
                                 ) : null}
                                 {sectionOptions.map((option) => {

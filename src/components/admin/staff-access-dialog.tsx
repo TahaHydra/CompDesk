@@ -176,7 +176,7 @@ function AccessForm({ access, categories, departments, onClose, onConflict }: {
                                                 ))}
                                             </div>
                                             <Select value={mode} onValueChange={(value) => setModes((current) => ({ ...current, [department.id]: value as Mode }))}>
-                                                <SelectTrigger className="h-9 sm:w-56" aria-label={t('Direct access to {name}', { name: department.name })}><SelectValue /></SelectTrigger>
+                                                <SelectTrigger className="sm:w-56" aria-label={t('Direct access to {name}', { name: department.name })}><SelectValue /></SelectTrigger>
                                                 <SelectContent>
                                                     <SelectItem value="none">{t('No direct access')}</SelectItem>
                                                     <SelectItem value="all">{t('Whole department')}</SelectItem>

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { Calendar, CheckCircle2, Mail, Shield, Ticket, AlertTriangle } from 'lucide-react';
+import { Calendar, CheckCircle2, Mail, Shield, Ticket, AlertTriangle, UserRound } from 'lucide-react';
 import { auth } from '@/lib/auth';
 import { requestableQueueWhere } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { PageHeader } from '@/components/layout/page-header';
 import { LanguagePreference } from '@/components/profile-language-preference';
+import { formatDate } from '@/lib/dates';
+import { formatRole } from '@/lib/ticket-display';
 import { cn } from '@/lib/utils';
 import { getEffectiveLoginPolicy, getSsoState, isRuntimeProviderConfigured, isUsableBinding, providerAccountFilter } from '@/lib/login-policy';
 import { targetProviderId, type RuntimeSsoProviderId, type SsoProviderOption } from '@/lib/sso-presets';
@@ -55,11 +57,10 @@ export default async function ProfilePage() {
 
     const isAgentRole = ['AGENT', 'ADMIN', 'SUPER_ADMIN'].includes(user.role);
     const initials = (user.name || user.email || '?').split(' ').map((part) => part[0]).join('').toUpperCase().slice(0, 2);
-    const dateFormatter = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', { dateStyle: 'medium' });
 
     return (
-        <div className="mx-auto max-w-4xl space-y-6">
-            <PageHeader title={t('My Profile')} description={t('View your account details, preferences, and helpdesk activity.')} />
+        <div className="space-y-6">
+            <PageHeader icon={UserRound} title={t('My Profile')} description={t('View your account details, preferences, and helpdesk activity.')} />
 
             <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
                 <Card className="flex flex-col items-center space-y-4 border p-6 text-center shadow-sm md:col-span-1">
@@ -67,7 +68,7 @@ export default async function ProfilePage() {
                         <AvatarFallback className="brand-gradient text-3xl font-bold text-white">{initials}</AvatarFallback>
                     </Avatar>
                     <div>
-                        <h2 className="text-xl font-bold text-foreground">{user.name || user.email}</h2>
+                        <h2 className="text-lg font-semibold">{user.name || user.email}</h2>
                         {user.jobTitle ? <p className="text-sm text-muted-foreground">{user.jobTitle}</p> : null}
                         <div className="mt-1 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                             <Mail className="h-3.5 w-3.5" />{user.email}
@@ -76,11 +77,11 @@ export default async function ProfilePage() {
                     <div className="mt-4 flex w-full flex-col gap-2">
                         <div className="flex justify-between border-b py-2 text-sm">
                             <span className="flex items-center gap-1 text-muted-foreground"><Shield className="h-4 w-4" />{t('Role')}</span>
-                            <span className="font-semibold">{user.role.replace('_', ' ')}</span>
+                            <span className="font-semibold">{formatRole(user.role, language)}</span>
                         </div>
                         <div className="flex justify-between border-b py-2 text-sm">
                             <span className="flex items-center gap-1 text-muted-foreground"><Calendar className="h-4 w-4" />{t('Joined')}</span>
-                            <span className="font-semibold">{dateFormatter.format(user.createdAt)}</span>
+                            <span className="font-semibold">{formatDate(user.createdAt, language)}</span>
                         </div>
                     </div>
                 </Card>
@@ -92,7 +93,7 @@ export default async function ProfilePage() {
 
                     <Card className="border shadow-sm">
                         <CardHeader className="bg-muted/30 pb-4">
-                            <CardTitle className="text-lg">{t('Lifetime Ticket Statistics')}</CardTitle>
+                            <CardTitle>{t('Lifetime Ticket Statistics')}</CardTitle>
                             <CardDescription>{t('An overview of your helpdesk activity.')}</CardDescription>
                         </CardHeader>
                         <CardContent className={cn('grid gap-3 p-4 text-center', isAgentRole ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1')}>
@@ -109,7 +110,7 @@ export default async function ProfilePage() {
 
                     <Card className="border shadow-sm">
                         <CardHeader className="bg-muted/30 pb-4">
-                            <CardTitle className="text-lg">{t('Department Access')}</CardTitle>
+                            <CardTitle>{t('Department Access')}</CardTitle>
                             <CardDescription>{t(isRequester ? 'Departments where you can open tickets.' : 'The departments you are assigned to or administer.')}</CardDescription>
                         </CardHeader>
                         <CardContent className="p-4">
@@ -146,7 +147,7 @@ function Stat({
             <p className="flex items-center justify-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {Icon ? <Icon className="h-3.5 w-3.5" /> : null}{label}
             </p>
-            <p className={cn('text-3xl font-bold', className)}>{value}</p>
+            <p className={cn('text-2xl font-bold', className)}>{value}</p>
         </div>
     );
 }

@@ -47,7 +47,7 @@ export function LanguagePreference({ initialLanguage }: { initialLanguage: AppLa
     return (
         <Card className="border shadow-sm">
             <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base"><Globe2 className="h-4 w-4" />{t('Interface language')}</CardTitle>
+                <CardTitle className="flex items-center gap-2"><Globe2 className="h-4 w-4" />{t('Interface language')}</CardTitle>
                 <CardDescription>{t('Choose the language used across your workspace.')}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

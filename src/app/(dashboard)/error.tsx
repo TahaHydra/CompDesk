@@ -18,7 +18,7 @@ export default function DashboardError({
         <div className="mx-auto flex min-h-[45vh] max-w-xl items-center justify-center">
             <div className="w-full rounded-xl border bg-card p-8 text-center shadow-sm">
                 <AlertTriangle className="mx-auto h-9 w-9 text-destructive" />
-                <h1 className="mt-4 text-xl font-semibold">{t('This page could not be loaded')}</h1>
+                <h1 className="mt-4 text-lg font-semibold">{t('This page could not be loaded')}</h1>
                 <p className="mt-2 text-sm text-muted-foreground">
                     {t('Try the page again. If the problem continues, share this reference with support:')}
                     {' '}<span className="font-mono">{error.digest ?? '—'}</span>

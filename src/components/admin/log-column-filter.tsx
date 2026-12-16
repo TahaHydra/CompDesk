@@ -25,7 +25,7 @@ export function LogColumnFilter({ label, active, sort, onApply, onClear, childre
     const [error, setError] = useState('');
 
     return (
-        <ColumnMenu label={label} active={active} sort={sort} className="text-sm font-medium" onOpenChange={() => setError('')}>
+        <ColumnMenu label={label} active={active} sort={sort} className="uppercase tracking-wide" onOpenChange={() => setError('')}>
             {(close) => (
                 <form className="space-y-3" onSubmit={(event) => {
                     event.preventDefault();
@@ -162,11 +162,11 @@ export function LogDateColumnFilter({ label, from, to, sort, onChange }: {
     const { t } = useLanguage();
     const active = Boolean(from || to);
     return (
-        <ColumnMenu label={label} active={active} sort={sort} wide className="text-sm font-medium">
+        <ColumnMenu label={label} active={active} sort={sort} wide className="uppercase tracking-wide">
             {(close) => (
                 <div className="space-y-2">
-                    {/* Days are UTC here, like the times in the list, and an email can be due later. */}
-                    <DateRangeCalendar from={from} to={to} today={new Date().toISOString().slice(0, 10)} future onChange={(first, last) => { onChange(first, last); close(); }} />
+                    {/* An email can be due later. */}
+                    <DateRangeCalendar from={from} to={to} future onChange={(first, last) => { onChange(first, last); close(); }} />
                     {active ? <Button type="button" size="sm" variant="ghost" className="w-full" onClick={() => { onChange('', ''); close(); }}>{t('Clear this filter')}</Button> : null}
                 </div>
             )}

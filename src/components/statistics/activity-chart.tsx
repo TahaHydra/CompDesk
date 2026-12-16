@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ChartColumn } from 'lucide-react';
 import type { ActivityBucket } from '@/lib/statistics';
 import { cn } from '@/lib/utils';
 
@@ -29,16 +31,14 @@ export function ActivityChart({ buckets, monthly, personal = false }: { buckets:
     return (
         <Card className="min-w-0 xl:col-span-2">
             <CardHeader>
-                <CardTitle className="text-lg">{t(personal ? 'My activity' : 'Ticket activity')}</CardTitle>
+                <CardTitle>{t(personal ? 'My activity' : 'Ticket activity')}</CardTitle>
                 <p className="text-sm text-muted-foreground">
-                    {range(buckets[0].start, buckets[buckets.length - 1].end)} · UTC · {monthly ? t('Monthly totals') : daysPerBar === 1 ? t('Daily totals') : t('{count}-day totals', { count: daysPerBar })}
+                    {range(buckets[0].start, buckets[buckets.length - 1].end)} · {monthly ? t('Monthly totals') : daysPerBar === 1 ? t('Daily totals') : t('{count}-day totals', { count: daysPerBar })}
                 </p>
             </CardHeader>
             <CardContent>
                 {!peak ? (
-                    <div className="flex h-56 items-center justify-center rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                        {t(personal ? 'No public replies or resolutions during this period.' : 'No tickets were received or resolved during this period.')}
-                    </div>
+                    <EmptyState icon={ChartColumn} className="h-56">{t(personal ? 'No public replies or resolutions during this period.' : 'No tickets were received or resolved during this period.')}</EmptyState>
                 ) : (
                     <>
                         <div className="flex gap-2 pt-2">

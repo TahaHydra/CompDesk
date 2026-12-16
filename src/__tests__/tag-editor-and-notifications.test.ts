@@ -64,7 +64,7 @@ describe('notification wording', () => {
     it('uses a change sentence as the title, in the reader’s language', () => {
         const change = { type: 'STATUS_CHANGE', content: 'Status changed from NEW to PENDING_USER' };
         expect(notificationText(change, (key, values) => translate('en', key, values), 'en')).toEqual({ title: 'Status changed from New to Pending User' });
-        expect(notificationText(change, (key, values) => translate('fr', key, values), 'fr')).toEqual({ title: 'Statut modifié : Nouveau → En attente de l’utilisateur' });
+        expect(notificationText(change, (key, values) => translate('fr', key, values), 'fr')).toEqual({ title: 'Statut modifié : Nouveau → En attente de l’utilisateur' });
         expect(notificationText({ type: 'ESCALATED', content: null }, t)).toEqual({ title: 'escalated' });
     });
 });

@@ -7,5 +7,5 @@ import { useLanguage } from '@/components/providers/language-provider';
 
 export default function AdminHelpPage() {
     const { t } = useLanguage();
-    return <div className="space-y-6"><PageHeader icon={BookOpen} title={t('Manage Help Center')} description={t('Create and maintain bilingual help articles for users.')} /><HelpCenterManager /></div>;
+    return <div className="space-y-6"><PageHeader icon={BookOpen} title={t('Help Content')} description={t('Create and maintain bilingual help articles for users.')} /><HelpCenterManager /></div>;
 }

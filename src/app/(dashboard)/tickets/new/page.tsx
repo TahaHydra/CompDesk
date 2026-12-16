@@ -3,19 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Loader2, Route, Send, Sparkles } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { ArrowLeft, ClipboardList, Loader2, Plus, Route, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageHeader } from '@/components/layout/page-header';
+import { ChoiceSelect } from '@/components/ui/choice-select';
+import { EmptyState } from '@/components/ui/empty-state';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { useToast } from '@/components/ui/use-toast';
 import { BackToListLink } from '@/components/tickets/back-to-list';
 import { DynamicTicketForm } from '@/components/ticket-form/dynamic-ticket-form';
 import type { RichDocument } from '@/lib/rich-text';
 import { HelpSuggestionsPanel } from '@/components/help/help-suggestions-panel';
 import { defaultSharing, NewTicketSharing, useMyTeams } from '@/components/tickets/team-sharing';
-import { DepartmentOptions } from '@/components/department-options';
+import { DepartmentSelect } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { createBrowserUuid } from '@/lib/browser-uuid';
 import { localizedFieldText, localizedTemplateText } from '@/lib/ticket-form/built-in-text';
@@ -233,26 +235,29 @@ export default function NewTicketPage() {
     };
 
     return (
-        <div className="mx-auto max-w-3xl space-y-6">
-            <div className="flex items-start gap-3">
-                <Button asChild variant="ghost" size="icon"><BackToListLink aria-label={t('Back to tickets')}><ArrowLeft className="h-4 w-4" /></BackToListLink></Button>
-                <div><h1 className="text-3xl font-bold tracking-tight">{t('New Ticket')}</h1><p className="mt-1 text-muted-foreground">{t('Choose where the request belongs, then complete the resolved form.')}</p></div>
-            </div>
+        <div className="space-y-6">
+            <PageHeader icon={Plus} title={t('New Ticket')} description={t('Choose where the request belongs, then fill in the form.')}>
+                <Button asChild variant="outline" className="gap-2"><BackToListLink><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('Back to tickets')}</BackToListLink></Button>
+            </PageHeader>
+            {/* Same left edge as every page, but no wider than is comfortable to fill in. */}
+            <div className="max-w-4xl space-y-6">
 
             {departmentsQuery.isError || categoriesQuery.isError ? <div role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">{t('Routing options could not be loaded')} <Button variant="outline" onClick={() => { void departmentsQuery.refetch(); if (queueId) void categoriesQuery.refetch(); }}>{t('Retry')}</Button></div> : null}
             {routingMessage ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{t(routingMessage)}</div> : null}
             {departmentsQuery.data?.length === 0 ? <div role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">{t('No department accepts requests from your account yet. Ask an administrator for access.')}</div> : null}
             <Card className="border shadow-sm">
-                <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Route className="h-5 w-5 text-primary" />{t('1. Route the request')}</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Route className="h-4 w-4 text-primary" aria-hidden="true" />{t('1. Where the request goes')}</CardTitle></CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                        <Label htmlFor="ticket-department">{t('Department')} <span className="text-destructive">*</span></Label>
-                        <Select value={queueId} onValueChange={changeDepartment} disabled={departmentsQuery.isLoading}><SelectTrigger id="ticket-department"><SelectValue placeholder={t('Select a department')} /></SelectTrigger><SelectContent><DepartmentOptions departments={departmentsQuery.data ?? []} /></SelectContent></Select>
+                        <Label htmlFor="ticket-department">{t('Department')}<RequiredMark /></Label>
+                        <DepartmentSelect id="ticket-department" value={queueId} departments={departmentsQuery.data ?? []} onChange={changeDepartment} disabled={departmentsQuery.isLoading} placeholder={t('Select a department')} />
                     </div>
                     <div className="space-y-2">
-                        <Label htmlFor="ticket-category">{t('Category')}{(categoriesQuery.data?.length ?? 0) > 0 ? <span className="text-destructive"> *</span> : null}</Label>
-                        <Select value={categoryId} onValueChange={changeCategory} disabled={!queueId || categoriesQuery.isLoading || categoriesQuery.data?.length === 0}><SelectTrigger id="ticket-category"><SelectValue placeholder={!queueId ? t('Select a department first') : categoriesQuery.data?.length === 0 ? t('No categories in this department') : t('Select a category')} /></SelectTrigger><SelectContent>{(categoriesQuery.data ?? []).map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}</SelectContent></Select>
-                        {queueId && categoriesQuery.data?.length === 0 ? <p className="text-xs text-muted-foreground">{t(noUsableCategory ? 'None of your categories in this department accepts new tickets.' : 'This department has no active categories. Its default ticket template will be used.')}</p> : null}
+                        <Label htmlFor="ticket-category">{t('Category')}{(categoriesQuery.data?.length ?? 0) > 0 ? <RequiredMark /> : null}</Label>
+                        <ChoiceSelect id="ticket-category" value={categoryId} onChange={changeCategory} disabled={!queueId || categoriesQuery.isLoading || categoriesQuery.data?.length === 0}
+                            placeholder={t(!queueId ? 'Select a department first' : categoriesQuery.data?.length === 0 ? 'No categories in this department' : 'Select a category')}
+                            options={(categoriesQuery.data ?? []).map((category) => ({ value: category.id, label: category.name }))} />
+                        {queueId && categoriesQuery.data?.length === 0 ? <p className="text-xs text-muted-foreground">{t(noUsableCategory ? 'None of your categories in this department accepts new tickets.' : 'This department has no active categories. Its usual form will be used.')}</p> : null}
                     </div>
                 </CardContent>
             </Card>
@@ -261,7 +266,11 @@ export default function NewTicketPage() {
 
             {routeComplete ? (
                 <Card className="border shadow-sm">
-                    <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle className="flex items-center gap-2 text-lg"><Sparkles className="h-5 w-5 text-primary" />{t('2. Complete the form')}</CardTitle>{templateQuery.data ? <Badge variant="outline" className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />{localizedTemplateText(templateQuery.data.template, t).name} · {t(templateQuery.data.source === 'category' ? 'Category override' : templateQuery.data.source === 'department' ? 'Department default' : 'System default')}</Badge> : null}</div></CardHeader>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2"><ClipboardList className="h-4 w-4 text-primary" aria-hidden="true" />{t('2. Complete the form')}</CardTitle>
+                        {/* Which form this is only matters to the people who set them up. */}
+                        {templateQuery.data && (templateQuery.data.role === 'ADMIN' || templateQuery.data.role === 'SUPER_ADMIN') ? <CardDescription>{t('Form used: {name}', { name: localizedTemplateText(templateQuery.data.template, t).name })}</CardDescription> : null}
+                    </CardHeader>
                     <CardContent className="space-y-6">
                         {templateQuery.isLoading ? <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />{t('Loading ticket form…')}</div> : null}
                         {templateQuery.isError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{t(templateQuery.error.message)}</div> : null}
@@ -271,8 +280,9 @@ export default function NewTicketPage() {
                     </CardContent>
                 </Card>
             ) : (
-                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t((categoriesQuery.data?.length ?? 0) > 0 ? 'Select a department and category to load the correct ticket form.' : 'Select a department to load the correct ticket form.')}</div>
+                <EmptyState icon={ClipboardList}>{t((categoriesQuery.data?.length ?? 0) > 0 ? 'Choose a department and a category to see the form.' : 'Choose a department to see the form.')}</EmptyState>
             )}
+            </div>
         </div>
     );
 }

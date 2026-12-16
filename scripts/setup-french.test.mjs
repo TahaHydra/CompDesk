@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
@@ -82,7 +83,7 @@ test('every message of the setup server has French', () => {
 test('French keeps every placeholder and agrees with the application', () => {
     const names = (text) => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort().join();
     assert.deepEqual(known.filter((key) => names(key) !== names(setupFrench[key])), []);
-    const { entries } = readFrenchDictionary(new URL('..', import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/, ''));
+    const { entries } = readFrenchDictionary(fileURLToPath(new URL('..', import.meta.url)));
     const sentences = known.filter((key) => key.length > 40 && Object.hasOwn(entries, key));
     assert.ok(sentences.length > 25);
     assert.deepEqual(sentences.filter((key) => entries[key] !== setupFrench[key]), []);
@@ -91,7 +92,7 @@ test('French keeps every placeholder and agrees with the application', () => {
 test('translates values inside a message and leaves unknown text alone', () => {
     const french = (text) => translateSetup(text, setupFrench);
     assert.equal(french('The SMTP CA certificate contains an invalid PEM certificate.'), 'Le certificat d’autorité SMTP contient un certificat PEM non valide.');
-    assert.equal(french('PostgreSQL rejected the supplied credentials. Correlation ID: 1-2'), 'PostgreSQL a refusé les identifiants saisis. Identifiant à rechercher dans les journaux : 1-2');
+    assert.equal(french('PostgreSQL rejected the supplied credentials. Correlation ID: 1-2'), 'PostgreSQL a refusé les identifiants saisis. Identifiant à rechercher dans les journaux : 1-2');
     assert.equal(french('Step 3 of 10'), 'Étape 3 sur 10');
     assert.equal(french('✓ 120 GB free'), '✓ 120 Go libres');
     assert.equal(french('Local password and single sign-on'), 'Mot de passe local et authentification unique');

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
-import { escapeLogPattern, logDateBounds, logDateFilter, logPage, logSortDirection, logTextFilter } from '@/lib/log-filters';
+import { escapeLogPattern, logDateBounds, logDateFilter, logMoment, logPage, logSortDirection, logTextFilter } from '@/lib/log-filters';
 import { prisma } from '@/lib/prisma';
 
 const query = z.object({
@@ -16,6 +16,8 @@ const query = z.object({
     ipAddress: logTextFilter,
     dateFrom: logDateFilter,
     dateTo: logDateFilter,
+    createdFrom: logMoment,
+    createdBefore: logMoment,
     search: logTextFilter,
     options: z.literal('true').optional(),
     sort: z.enum(['date', 'action', 'actor', 'entity', 'ipAddress']).default('date'),
@@ -60,7 +62,7 @@ export async function GET(req: NextRequest) {
         if (options) return json(await loadOptions());
         if (dateFrom && dateTo && dateFrom > dateTo) return json({ error: 'End date must be on or after start date' }, 400);
 
-        const bounds = logDateBounds(dateFrom, dateTo);
+        const bounds = logDateBounds(filters.data);
         const where: Prisma.AuditLogWhereInput = bounds ? { createdAt: bounds } : {};
         if (action) where.action = action;
         else if (actionGroup) where.action = { startsWith: escapeLogPattern(actionGroup) + '.' };

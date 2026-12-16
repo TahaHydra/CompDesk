@@ -44,3 +44,16 @@ export function groupCategories(
         }))
         .filter((group) => !filtering || group.categories.length > 0);
 }
+
+export interface CategoryOrder { column: 'name' | 'status' | 'form' | 'tickets' | ''; direction: 'asc' | 'desc' }
+
+/** Orders the categories of one department. Without a column they keep the order they came in. */
+export function sortCategories(categories: AdminCategory[], { column, direction }: CategoryOrder, form: (category: AdminCategory) => string, language: string): AdminCategory[] {
+    if (!column) return categories;
+    const { compare } = new Intl.Collator(language, { numeric: true, sensitivity: 'base' });
+    const difference = (left: AdminCategory, right: AdminCategory) =>
+        column === 'tickets' ? left._count.tickets - right._count.tickets
+            : column === 'status' ? Number(right.isActive) - Number(left.isActive)
+                : column === 'form' ? compare(form(left), form(right)) : compare(left.name, right.name);
+    return [...categories].sort((left, right) => (direction === 'asc' ? 1 : -1) * difference(left, right));
+}

@@ -75,7 +75,7 @@ export function TicketLevelSettings() {
     return (
         <Card className="border-0 shadow-sm">
             <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base"><Flag className="h-4 w-4 text-primary" />{t('Priority and severity')}</CardTitle>
+                <CardTitle className="flex items-center gap-2"><Flag className="h-4 w-4 text-primary" />{t('Priority and severity')}</CardTitle>
                 <CardDescription>{t('Priority is how quickly support should act. Severity is how serious the impact is. A minor problem can be urgent, and a serious one can have a low priority once a workaround exists.')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">

@@ -8,7 +8,7 @@ export function formatDate(value: string | Date, language: AppLanguage) {
     return new Date(value).toLocaleDateString(dateLocale(language));
 }
 
-/** Day, hour and minute, for lists. */
+/** Day, hour and minute: the one way CompDesk writes a moment, in the time zone of the reader. */
 export function formatDateMinute(value: string | Date, language: AppLanguage) {
     return new Date(value).toLocaleString(dateLocale(language), { dateStyle: 'short', timeStyle: 'short' });
 }
@@ -22,10 +22,6 @@ export function formatCalendarDay(value: string, language: AppLanguage) {
     // JavaScript would turn 31 February into 3 March.
     const exists = day && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
     return exists ? day.toLocaleDateString(dateLocale(language), { timeZone: 'UTC' }) : value;
-}
-
-export function formatDateTime(value: string | Date, language: AppLanguage) {
-    return new Date(value).toLocaleString(dateLocale(language));
 }
 
 /** Today, or another moment, as a `YYYY-MM-DD` day in the reader's time zone. */
@@ -64,4 +60,11 @@ export function dayRangePresets(today: string): Array<{ label: string; from: str
         { label: 'This month', from: `${today.slice(0, 7)}-01`, to: today },
         { label: 'Last month', from: lastMonth, to: lastOfMonth(lastMonth.slice(0, 7)) },
     ];
+}
+
+/** Midnight at the start of a local day, or of the day after it. */
+export function startOfDay(day: string, offset = 0) {
+    const [year, month, date] = day.split('-').map(Number);
+    const start = new Date(year, month - 1, date + offset);
+    return Number.isNaN(start.getTime()) ? null : start.toISOString();
 }

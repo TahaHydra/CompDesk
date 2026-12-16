@@ -154,7 +154,7 @@ export function TicketAttachments({ attachments, onOpen, onDelete }: { attachmen
                             <div className="flex items-center gap-1 px-2 py-1">
                                 <div className="min-w-0 flex-1">
                                     <p className="truncate text-xs font-medium" title={attachment.filename}>{attachment.filename}</p>
-                                    <p className="text-[11px] text-muted-foreground">{formatFileSize(attachment.size)}{internal(attachment)}</p>
+                                    <p className="text-xs text-muted-foreground">{formatFileSize(attachment.size)}{internal(attachment)}</p>
                                 </div>
                                 <Button asChild size="icon" variant="ghost" className="h-7 w-7"><a href={attachment.path ?? undefined} download={attachment.filename} aria-label={t('Download {name}', { name: attachment.filename })}><Download className="h-3.5 w-3.5" /></a></Button>
                                 {removeButton(attachment, 'h-7 w-7')}

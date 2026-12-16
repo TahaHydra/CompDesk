@@ -59,7 +59,7 @@ export function TicketStatusSettings() {
     return (
         <Card className="border-0 shadow-sm">
             <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base"><CircleDot className="h-4 w-4 text-primary" />{t('Ticket statuses')}</CardTitle>
+                <CardTitle className="flex items-center gap-2"><CircleDot className="h-4 w-4 text-primary" />{t('Ticket statuses')}</CardTitle>
                 <CardDescription>{t('Choose the statuses and the rules that everyone uses.')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">

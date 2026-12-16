@@ -12,6 +12,9 @@ export const SYSTEM_DEFAULT_TEMPLATE_TEXT = {
     description: 'Protected fallback form used when a department or category has no active template assignment.',
 } as const;
 
+/** Stored by the GLPI importer on the form it creates. */
+export const IMPORTED_FORM_DESCRIPTION = 'The system form with the custom ticket fields imported from GLPI.';
+
 export const BUILT_IN_FIELD_TEXT: Record<BuiltInTicketField, BuiltInFieldText> = {
     TITLE: { label: 'Title', placeholder: 'Brief summary of your request', helpText: null },
     DESCRIPTION: { label: 'Description', placeholder: 'Provide as much detail as possible', helpText: null },
@@ -52,13 +55,13 @@ export function usesShippedLabel(field: { builtIn: BuiltInTicketField | null; la
     return Boolean(field.builtIn && field.label === BUILT_IN_FIELD_TEXT[field.builtIn].label);
 }
 
-/** Name and description of a template; only the untouched system default is translated. */
+/** Name and description of a template; only text that CompDesk wrote itself is translated. */
 export function localizedTemplateText(
     template: { name: string; description?: string | null; isSystemDefault?: boolean },
     t: Translate,
 ): { name: string; description: string | null } {
     const description = template.description ?? null;
-    if (!template.isSystemDefault) return { name: template.name, description };
+    if (!template.isSystemDefault) return { name: template.name, description: description === IMPORTED_FORM_DESCRIPTION ? t(description) : description };
     return {
         name: template.name === SYSTEM_DEFAULT_TEMPLATE_TEXT.name ? t(template.name) : template.name,
         description: description === SYSTEM_DEFAULT_TEMPLATE_TEXT.description ? t(description) : description,

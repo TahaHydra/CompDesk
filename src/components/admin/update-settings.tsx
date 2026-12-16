@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useLanguage } from '@/components/providers/language-provider';
+import { formatDateMinute } from '@/lib/dates';
 import { requestUpdateState, useUpdates } from '@/components/providers/update-provider';
 
 export function UpdateSettings() {
@@ -30,14 +31,14 @@ export function UpdateSettings() {
     });
     if (updates.role !== 'SUPER_ADMIN') return null;
     return <Card>
-        <CardHeader className="pb-3"><CardTitle className="text-base">{t('CompDesk updates')}</CardTitle></CardHeader>
+        <CardHeader className="pb-3"><CardTitle>{t('CompDesk updates')}</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-sm">
             <div className="flex items-center justify-between gap-3">
                 <label htmlFor="updates-automatic">{t('Check for updates automatically')}</label>
                 <Switch id="updates-automatic" checked={updates.state.automatic} onCheckedChange={(value) => { setSaved(false); save.mutate(value); }} disabled={save.isPending || updates.busy || !updates.loaded} />
             </div>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                <dt className="text-muted-foreground">{t('Last checked')}</dt><dd>{updates.state.lastChecked ? new Date(updates.state.lastChecked).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB') : t('Not checked yet')}</dd>
+                <dt className="text-muted-foreground">{t('Last checked')}</dt><dd>{updates.state.lastChecked ? formatDateMinute(updates.state.lastChecked, language) : t('Not checked yet')}</dd>
                 <dt className="text-muted-foreground">{t('Installed version')}</dt><dd>v{updates.state.installed}</dd>
                 <dt className="text-muted-foreground">{t('Latest version')}</dt><dd>{updates.state.manifest ? `v${updates.state.manifest.latest}` : t('Unknown')}</dd>
             </dl>

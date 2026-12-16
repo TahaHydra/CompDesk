@@ -6,7 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ChoiceSelect } from '@/components/ui/choice-select';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Textarea } from '@/components/ui/textarea';
 import { useLanguage } from '@/components/providers/language-provider';
 import { TagChip } from '@/components/tags/tag-chip';
@@ -114,7 +115,7 @@ export function DynamicTicketForm({
     };
 
     return (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
             {fields.filter((field) => isFieldConditionVisible(field.conditionalRules, conditionValues)).map((field) => {
                 const editable = field.editableBy.includes(role);
                 const fieldDisabled = disabled || !editable;
@@ -130,7 +131,7 @@ export function DynamicTicketForm({
                 return (
                     <div key={field.id} className={cn('space-y-2 md:col-span-12', WIDTH_CLASSES[field.width] ?? 'md:col-span-12')}>
                         {field.type !== 'CHECKBOX' ? <Label id={`${inputId}-label`} htmlFor={field.type === 'MULTISELECT' ? undefined : inputId} className="flex items-center gap-1.5">
-                            {text.label}{field.required && editable ? <span className="text-destructive" aria-hidden="true">*</span> : null}{!editable ? <span className="text-xs font-normal text-muted-foreground">{t('(read only)')}</span> : null}
+                            <span>{text.label}{field.required && editable ? <RequiredMark /> : null}</span>{!editable ? <span className="text-xs font-normal text-muted-foreground">{t('(read only)')}</span> : null}
                         </Label> : <div aria-hidden="true" className="hidden h-3.5 md:block" />}
 
                         {field.type === 'TEXT' ? (
@@ -152,11 +153,9 @@ export function DynamicTicketForm({
                                 onChange={(event) => onChange(field.fieldKey, event.target.value)} />
                         ) : null}
                         {field.type === 'DROPDOWN' ? (
-                            <Select value={typeof value === 'string' ? value : ''} disabled={fieldDisabled}
-                                onValueChange={(next) => onChange(field.fieldKey, next)}>
-                                <SelectTrigger id={inputId} aria-invalid={Boolean(error)} aria-describedby={descriptionIds}><SelectValue placeholder={text.placeholder ?? t('Select an option')} /></SelectTrigger>
-                                <SelectContent>{options.map((option) => <SelectItem key={option.value} value={option.value} textValue={option.label}><OptionLabel field={field} option={option} /></SelectItem>)}</SelectContent>
-                            </Select>
+                            <ChoiceSelect id={inputId} value={typeof value === 'string' ? value : ''} disabled={fieldDisabled} aria-invalid={Boolean(error)} aria-describedby={descriptionIds}
+                                placeholder={text.placeholder ?? t('Select an option')} onChange={(next) => onChange(field.fieldKey, next)}
+                                options={options.map((option) => ({ ...option, content: <OptionLabel field={field} option={option} /> }))} />
                         ) : null}
                         {field.type === 'MULTISELECT' && field.builtIn === 'TAGS' ? (
                             <div id={inputId} role="group" aria-labelledby={`${inputId}-label`} aria-describedby={descriptionIds} className="flex min-h-10 flex-wrap items-center gap-2">
@@ -186,7 +185,7 @@ export function DynamicTicketForm({
                             <label htmlFor={inputId} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm">
                                 <input id={inputId} type="checkbox" aria-invalid={Boolean(error)} aria-describedby={descriptionIds} checked={value === true} disabled={fieldDisabled}
                                     onChange={(event) => onChange(field.fieldKey, event.target.checked)} />
-                                <span>{text.label}{field.required && editable ? <span className="ml-1 text-destructive" aria-hidden="true">*</span> : null}{!editable ? <span className="ml-1 text-muted-foreground">{t('(read only)')}</span> : null}</span>
+                                <span>{text.label}{field.required && editable ? <RequiredMark /> : null}{!editable ? <span className="ml-1 text-muted-foreground">{t('(read only)')}</span> : null}</span>
                             </label>
                         ) : null}
                         {field.type === 'DATE' ? (

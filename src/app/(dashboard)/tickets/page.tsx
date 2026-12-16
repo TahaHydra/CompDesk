@@ -2,8 +2,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { Plus, Search } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Plus, Search, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -36,11 +35,11 @@ export default function TicketsPage() {
 
     return (
         <div className="space-y-6">
-            <PageHeader title={t('Tickets')} description={t('{count} tickets total', { count: list.pagination.total })}>
+            <PageHeader icon={Ticket} title={t('Tickets')} description={[t('{count} tickets total', { count: list.pagination.total }), scope && t(scope)].filter(Boolean).join(' · ')}>
                 <Button asChild className="gap-2"><Link href="/tickets/new"><Plus className="h-4 w-4" /> {t('New Ticket')}</Link></Button>
             </PageHeader>
             <Card className="overflow-hidden">
-                <div className="flex flex-wrap items-center gap-2 border-b p-3 sm:gap-3">
+                <div className="flex flex-col gap-2 border-b p-3 md:flex-row md:items-center md:justify-between md:gap-3">
                     {tabs ? (
                         <Tabs value={list.view === 'my' ? 'my' : tabs.value} onValueChange={(view) => list.change({ view })}>
                             <TabsList>
@@ -49,12 +48,13 @@ export default function TicketsPage() {
                             </TabsList>
                         </Tabs>
                     ) : null}
-                    {scope ? <Badge variant="outline" className="max-lg:hidden">{t(scope)}</Badge> : null}
-                    <div className="relative min-w-0 flex-1 basis-56 sm:max-w-80 md:ml-auto">
+                    <div className="flex min-w-0 items-center gap-2 md:ml-auto">
+                    <div className="relative min-w-0 flex-1 md:w-64 lg:w-80">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                        <FilterInput aria-label={t('Search tickets')} placeholder={t('Key, title, people, tags, category…')} value={list.filters.search} onChange={(search) => list.change({ search })} className="h-9 pl-9" />
+                        <FilterInput aria-label={t('Search tickets')} title={t('Key, title, people, tags, category…')} placeholder={t('Search…')} value={list.filters.search} onChange={(search) => list.change({ search })} className="pl-9" />
                     </div>
                     <TicketFiltersButton list={list} columns={columns} />
+                    </div>
                 </div>
                 <TicketQuickFilters list={list} />
                 <TicketTable list={list} columns={columns} departments />

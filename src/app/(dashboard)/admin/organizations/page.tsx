@@ -9,6 +9,7 @@ import { useLanguage } from '@/components/providers/language-provider';
 import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
@@ -100,7 +101,7 @@ export default function OrganizationsPage() {
         departmentIds: organization.departments.map(({ id }) => id), administratorIds: organization.members.map(({ user }) => user.id),
     });
     const administrators = (people.data ?? []).filter((person) => (person.role === 'ADMIN' && person.isActive) || draft?.administratorIds.includes(person.id));
-    const names = (items: string[]) => items.length ? items.join(', ') : t('Nobody');
+    const names = (items: string[]) => items.length ? items.join(', ') : t('None');
     const departmentNames = (organization: Organization) => organization.departments.map(({ name }) => name).join(', ');
     const administratorNames = (organization: Organization) => [...organization.members.map(({ user }) => user.name), ...organization.groups.map(({ group }) => t('Group {name}', { name: group.name }))];
     const listed = (organizations.data ?? []).filter((organization) => matchesSearch(search, organization.name, organization.description, departmentNames(organization), ...administratorNames(organization)));
@@ -114,13 +115,13 @@ export default function OrganizationsPage() {
     ];
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-6">
             <PageHeader icon={Building2} title={t('Organizations')} description={t('Group departments and choose who administers all of them, including departments added later.')}>
-                <Button onClick={() => setDraft({ name: '', description: '', departmentIds: [], administratorIds: [] })}><Plus className="mr-1 h-4 w-4" />{t('Add organization')}</Button>
+                <Button onClick={() => setDraft({ name: '', description: '', departmentIds: [], administratorIds: [] })}><Plus className="mr-1 h-4 w-4" />{t('Create organization')}</Button>
             </PageHeader>
             {error ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{t(error.message)}<Button variant="outline" className="ml-3" onClick={() => queries.forEach((query) => void query.refetch())}>{t('Try again')}</Button></div> : null}
             {organizations.isLoading ? <p role="status">{t('Loading...')}</p> : null}
-            {organizations.data?.length === 0 ? <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('No organizations yet. Departments work the same with or without one.')}</div> : null}
+            {organizations.data?.length === 0 ? <EmptyState icon={Building2}>{t('No organizations yet. Departments work the same with or without one.')}</EmptyState> : null}
             {organizations.data?.length ? (
                 <>
                     <AdminSearch label={t('Search organizations…')} value={search} onChange={setSearch} />
@@ -136,7 +137,7 @@ export default function OrganizationsPage() {
                                 ) : null}
                             </>
                         )} />
-                    ) : <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('No organizations match this search.')}</div>}
+                    ) : <EmptyState icon={Building2}>{t('No organizations match this search.')}</EmptyState>}
                 </>
             ) : null}
             <ConfirmDestructiveAction
@@ -196,8 +197,8 @@ export default function OrganizationsPage() {
                                 <li key={department.id} className="rounded-lg border p-3">
                                     <p className="font-medium">{department.name} <span className="font-normal text-muted-foreground">· {t(department.tickets === 1 ? '{count} ticket' : '{count} tickets', { count: department.tickets })}</span></p>
                                     <p className="text-muted-foreground">{department.from ?? t('No organization')} → {department.to ?? t('No organization')}</p>
-                                    <p>{t('Becomes administrator')}: {names(department.gaining)}</p>
-                                    <p>{t('Stops being administrator')}: {names(department.losing)}</p>
+                                    <p>{t('{label}:', { label: t('Becomes administrator') })} {names(department.gaining)}</p>
+                                    <p>{t('{label}:', { label: t('Stops being administrator') })} {names(department.losing)}</p>
                                 </li>
                             ))}
                         </ul>

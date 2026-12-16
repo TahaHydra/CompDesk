@@ -24,7 +24,7 @@
     --border: 220 15% 87%;
     --input: 220 15% 84%;
     --ring: var(--brand-primary, 243 75% 59%);
-    --radius: 0.7rem;
+    --radius: 12px;
 
     --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
@@ -64,8 +64,7 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
-  h1,
-  h2 {
+  h1 {
     font-family: var(--font-display);
     letter-spacing: -0.02em;
   }

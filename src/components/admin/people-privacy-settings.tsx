@@ -109,7 +109,7 @@ export function PeoplePrivacySettings() {
         <div className="space-y-6">
             <Card>
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-base"><Users className="h-4 w-4 text-primary" />{t('People and privacy')}</CardTitle>
+                    <CardTitle className="flex items-center gap-2"><Users className="h-4 w-4 text-primary" />{t('People and privacy')}</CardTitle>
                     <p className="text-sm text-muted-foreground">
                         {t('Choose who can see each person’s details on person cards, ticket pages, lists and pickers. Name, photo, role and the relevant department are always shown so everyone knows who they are talking to.')}
                     </p>
@@ -160,7 +160,7 @@ export function PeoplePrivacySettings() {
 
             <Card>
                 <CardHeader>
-                    <CardTitle className="text-base">{t('Preview')}</CardTitle>
+                    <CardTitle>{t('Preview')}</CardTitle>
                     <p className="text-sm text-muted-foreground">{t('What one person sees on another person’s card with the settings above (before saving).')}</p>
                 </CardHeader>
                 <CardContent className="space-y-4">

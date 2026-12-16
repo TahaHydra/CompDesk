@@ -54,7 +54,7 @@ describe('level names', () => {
 
     it('translates system history and leaves comments and reasons as written', () => {
         const t = (key: string, values?: Record<string, string | number>) => translate('fr', key, values);
-        expect(ticketHistoryText({ type: 'PRIORITY_CHANGE', content: 'Priority changed from LOW to URGENT' }, 'fr', t)).toBe('Priorité modifiée : Faible → Urgente');
+        expect(ticketHistoryText({ type: 'PRIORITY_CHANGE', content: 'Priority changed from LOW to URGENT' }, 'fr', t)).toBe('Priorité modifiée : Faible → Urgente');
         expect(ticketHistoryText({ type: 'COMMENT', content: 'Priority changed from LOW to URGENT' }, 'fr', t)).toBe('Priority changed from LOW to URGENT');
         expect(ticketHistoryText({ type: 'ESCALATED', content: 'Customer outage' }, 'fr', t)).toBe('Customer outage');
     });

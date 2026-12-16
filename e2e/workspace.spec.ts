@@ -237,6 +237,63 @@ for (const { language, text } of [
     });
 }
 
+test('a long list is searched by typing any part of a name, and pages name themselves once', async ({ browser }) => {
+    const options = Array.from({ length: 20 }, (_, index) => `Cabinet ${String.fromCharCode(65 + index)}`);
+    const template = await prisma.ticketFormTemplate.create({ data: { name: 'Long list', fields: { create: [
+        { fieldKey: 'title', label: 'Title', type: 'TEXT', builtIn: 'TITLE', required: true, sortOrder: 1 },
+        { fieldKey: 'cabinet', label: 'Cabinet', type: 'DROPDOWN', options: [...options, 'Cabinet Évreux'], required: true, sortOrder: 2 },
+    ] } } });
+    await prisma.category.updateMany({ where: { name: 'Software', queueId: queues.it }, data: { templateId: template.id } });
+    try {
+        const page = await openAs(browser, 'requester', 'fr');
+        await page.goto('/tickets/new');
+        await expect(page).toHaveTitle(/^Nouveau ticket — /);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+        await expect(page.getByRole('complementary').locator('[aria-current="page"]')).toHaveText('Nouveau ticket');
+        await page.getByRole('combobox', { name: 'Catégorie' }).click();
+        await page.getByRole('option', { name: 'Software' }).click();
+        // A requester never reads the name of the form.
+        await expect(page.getByRole('textbox', { name: /^Titre/ })).toBeVisible();
+        await expect(page.locator('main')).not.toContainText('Long list');
+
+        const cabinet = page.getByRole('combobox', { name: /^Cabinet/ });
+        await cabinet.click();
+        await expect(page.getByRole('option')).toHaveCount(21);
+        await page.getByRole('searchbox', { name: 'Rechercher…' }).fill('evre');
+        await expect(page.getByRole('option')).toHaveText(['Cabinet Évreux']);
+        await expectAccessible(page);
+        await page.keyboard.press('Enter');
+        await expect(cabinet).toHaveText('Cabinet Évreux');
+        await expect(cabinet).toBeFocused();
+        const subject = `Cabinet ${Date.now()}`;
+        await page.getByRole('textbox', { name: /^Titre/ }).fill(subject);
+        await page.getByRole('button', { name: 'Envoyer le ticket' }).click();
+        await page.waitForURL(/\/tickets\/(?!new)/);
+        expect((await prisma.ticket.findFirstOrThrow({ where: { title: subject } })).submittedFormValues).toMatchObject({ cabinet: 'Cabinet Évreux' });
+    } finally {
+        await prisma.category.updateMany({ where: { templateId: template.id }, data: { templateId: null } });
+    }
+});
+
+test('lists and menus of the administration fit small screens and stay reachable', async ({ browser }) => {
+    for (const width of [360, 768, 1024]) {
+        const page = await openAs(browser, 'superAdmin', 'fr', { width, height: 768 });
+        for (const route of ['/dashboard', '/tickets', '/queue', '/statistics', '/help', '/admin/departments', '/admin/categories', '/admin/templates', '/admin/tags', '/admin/users', '/admin/help', '/admin/logs', '/profile']) {
+            await page.goto(route);
+            await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+            await page.waitForLoadState('networkidle');
+            const overflow = await page.locator('main').evaluate((main) => main.scrollWidth - main.clientWidth);
+            expect(overflow, `${route} at ${width}px`).toBeLessThanOrEqual(0);
+        }
+        await page.goto('/admin/users');
+        const actions = page.getByRole('button', { name: 'Actions pour Anna Agent' });
+        await actions.click();
+        await page.getByRole('menuitem', { name: 'Accès aux tickets' }).click();
+        await expect(page.getByRole('dialog', { name: 'Accès aux tickets de Anna Agent' })).toBeVisible();
+        await page.context().close();
+    }
+});
+
 test('a request is accepted after switching to a form without a description', async ({ browser }) => {
     const template = await prisma.ticketFormTemplate.create({ data: { name: 'Title only', fields: { create: { fieldKey: 'title', label: 'Title', type: 'TEXT', builtIn: 'TITLE', required: true, visibleTo: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'], editableBy: ['USER', 'AGENT', 'ADMIN', 'SUPER_ADMIN'], sortOrder: 10 } } } });
     await prisma.category.updateMany({ where: { name: 'Software', queueId: queues.it }, data: { templateId: template.id } });
@@ -453,8 +510,10 @@ test('a form field can be shown in the details of tickets, existing ones include
     for (const page of [staff, requester]) {
         await page.goto(`/tickets/${id}`);
         await expect(card(page, 'Details')).toContainText('Cabinet B12');
-        await expect(card(page, 'Cabinet request')).not.toContainText('Cabinet B12');
-        await expect(card(page, 'Cabinet request')).toContainText('It does not open.');
+        // Requesters do not read the name of the form.
+        const answers = page === staff ? 'Cabinet request' : 'Form answers';
+        await expect(card(page, answers)).not.toContainText('Cabinet B12');
+        await expect(card(page, answers)).toContainText('It does not open.');
     }
     // Other tests count the categories of this department.
     await prisma.ticket.delete({ where: { id } });
@@ -585,7 +644,7 @@ test('a list keeps its filters and order when a ticket is opened, on every way b
 test('a team lets a requester read and answer a colleague ticket, as its requester chose', async ({ browser }) => {
     const staff = await openAs(browser, 'superAdmin');
     await staff.goto('/admin/users');
-    await expect(staff.getByRole('heading', { name: 'User Management' })).toBeVisible();
+    await expect(staff.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
     await expect(staff.getByRole('navigation', { name: 'Users and teams' })).toHaveCount(0);
     const colleague = await prisma.user.create({ data: { name: 'Casey Colleague', email: 'casey@example.test', normalizedEmail: 'casey@example.test', role: 'USER' } });
     const requester = await prisma.user.findFirstOrThrow({ where: { email: people.requester.email } });
@@ -596,7 +655,7 @@ test('a team lets a requester read and answer a colleague ticket, as its request
 
     await staff.goto('/admin/users');
     await staff.getByRole('navigation', { name: 'Users and teams' }).getByRole('link', { name: 'Teams' }).click();
-    await staff.getByRole('button', { name: 'Add team' }).click();
+    await staff.getByRole('button', { name: 'Create team' }).click();
     const dialog = staff.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill('Finance');
     for (const email of [colleague.email, requester.email]) {
@@ -672,6 +731,8 @@ test('requesters have no statistics, and the project links can be hidden from th
     await page.goto('/dashboard');
     await expect(navigation.getByRole('link', { name: 'Help Center' })).toBeVisible();
     await expect(navigation.getByRole('link', { name: /xHydra|GitHub/ })).toHaveCount(0);
+    await expect(navigation.getByText('CompDesk by xHydra', { exact: true })).toBeVisible();
+    await expect(navigation).not.toContainText(/v\d|MIT/);
     await staff.reload();
     await expect(staff.getByRole('complementary').getByRole('link', { name: 'Built by xHydra' })).toBeVisible();
     const visitor = await (await browser.newContext({ baseURL: origin })).newPage();
@@ -773,9 +834,10 @@ test('organizations appear only once enabled, and departments move after a revie
     await toggle.press('Space');
     await navigation.getByRole('link', { name: 'Organizations' }).click();
 
-    await page.getByRole('button', { name: 'Add organization' }).click();
-    await page.getByLabel('Name').fill('North branch');
     await page.getByRole('button', { name: 'Create organization' }).click();
+    const creator = page.getByRole('dialog', { name: 'Create organization' });
+    await creator.getByLabel('Name').fill('North branch');
+    await creator.getByRole('button', { name: 'Create organization' }).click();
     const editor = page.getByRole('dialog', { name: 'Edit organization' });
     await editor.getByText('Choose departments').click();
     await page.getByRole('option', { name: 'Human Resources' }).click();

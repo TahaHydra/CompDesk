@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { attachmentLimits } from '@/lib/attachment-security';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import { lockOrganizations, ORGANIZATIONS_DISABLED } from '@/lib/organizations';
+import { IMPORTED_FORM_DESCRIPTION } from '@/lib/ticket-form/built-in-text';
 import { buildTicketFormSchemaSnapshot, serializeTemplate } from '@/lib/ticket-form/service';
 import { verifyDatabaseSchema } from '../database-schema.mjs';
 import { inspectGlpiFile, storedGlpiFileState, type AttachmentOutcome } from './files';
@@ -288,7 +289,7 @@ async function createTicketForm(tx: Client, form: NonNullable<Migration['ticketF
     const system = await tx.ticketFormTemplateField.findMany({ where: { templateId: systemId } });
     const last = Math.max(0, ...system.map(field => field.sortOrder));
     await tx.ticketFormTemplate.create({ data: {
-        id: form.id, name: form.name, description: 'The system form with the custom ticket fields imported from GLPI.',
+        id: form.id, name: form.name, description: IMPORTED_FORM_DESCRIPTION,
     } });
     await tx.ticketFormTemplateField.createMany({ data: [
         ...system.map(field => ({
@@ -367,12 +368,14 @@ async function importReferences(db: PrismaClient, plan: Migration, input: Import
 }
 
 async function createTicket(tx: Prisma.TransactionClient, ticket: MigrationTicket, target: Destination) {
-    const { title, description, priority, severity } = ticket.data;
+    const { title, description, priority } = ticket.data;
+    // Severity is optional. GLPI's impact only fills it where the form shows it.
+    const severity = target.snapshot.fields.some(field => field.builtIn === 'SEVERITY' && field.isActive) ? ticket.data.severity : null;
     const builtIns: Record<string, string | null> = { TITLE: title, DESCRIPTION: description, PRIORITY: priority, SEVERITY: severity };
     const submittedFormValues: Prisma.InputJsonObject = { ...Object.fromEntries(target.snapshot.fields.flatMap(field =>
         field.builtIn && builtIns[field.builtIn] != null ? [[field.fieldKey, builtIns[field.builtIn]]] : [])), ...ticket.fieldValues };
     await tx.ticket.create({ data: {
-        ...ticket.data, resolvedTemplateId: target.template.id, resolvedTemplateVersion: target.template.version,
+        ...ticket.data, severity, resolvedTemplateId: target.template.id, resolvedTemplateVersion: target.template.version,
         formSchemaSnapshot: target.snapshot as unknown as Prisma.InputJsonValue, submittedFormValues,
     } });
     await tx.glpiImportRecord.createMany({ data: [{ source: target.source, kind: 'ticket', targetId: ticket.data.id }], skipDuplicates: true });

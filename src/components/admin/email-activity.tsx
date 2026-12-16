@@ -3,17 +3,19 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Mail, RefreshCw, Search } from 'lucide-react';
 import type { EmailActivityItem, EmailActivityPage } from '@/app/api/email-activity/route';
+import { FilterInput } from '@/components/tickets/ticket-filters';
 import { useLanguage } from '@/components/providers/language-provider';
 import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { TableScroll } from '@/components/ui/table-scroll';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { emailEventLabels, emailProviderLabels, emailReasonLabels, emailStateLabels } from '@/lib/email-log-labels';
+import { formatDateMinute, startOfDay } from '@/lib/dates';
 import type { LogSortDirection } from '@/lib/log-filters';
 import { logAriaSort, LogDateColumnFilter, LogSelectColumnFilter } from './log-column-filter';
 
@@ -37,7 +39,6 @@ export function EmailActivity() {
     const [view, setView] = useRememberedState<View>('emails-view', 'history');
     const [page, setPage] = useState(1);
     const [filters, setFilters] = useRememberedState('emails', { history: emptyFilters, queue: emptyFilters });
-    const [search, setSearch] = useRememberedState('emails-search', { history: '', queue: '' });
     const [sorting, setSorting] = useState<Partial<Record<View, Sort>>>({});
     const appliedFilters = filters[view];
     const sort = sorting[view];
@@ -53,7 +54,12 @@ export function EmailActivity() {
                 params.set('sort', sort.column);
                 params.set('direction', sort.direction);
             }
-            for (const [key, value] of Object.entries(appliedFilters)) {
+            const { dateFrom, dateTo, ...others } = appliedFilters;
+            const from = dateFrom && startOfDay(dateFrom);
+            const before = dateTo && startOfDay(dateTo, 1);
+            if (from) params.set('createdFrom', from);
+            if (before) params.set('createdBefore', before);
+            for (const [key, value] of Object.entries(others)) {
                 if (value) params.set(key, value);
             }
             const response = await fetch(`/api/email-activity?${params}`, { signal });
@@ -61,9 +67,6 @@ export function EmailActivity() {
             return response.json();
         },
         refetchInterval: view === 'queue' && page === 1 ? 10_000 : false,
-    });
-    const date = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', {
-        dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
     });
 
     const sortFor = (column: SortColumn) => ({
@@ -83,42 +86,26 @@ export function EmailActivity() {
                     <TabsTrigger value="queue">{t('Queue')}</TabsTrigger>
                 </TabsList>
                 <div className="flex flex-wrap items-center gap-2">
-                    {Object.values(appliedFilters).some(Boolean) && (
-                        <Button variant="ghost" size="sm" onClick={() => {
-                            setSearch((current) => ({ ...current, [view]: '' }));
-                            updateFilters(emptyFilters);
-                        }}>{t('Clear filters')}</Button>
-                    )}
-                    <Button variant="outline" size="sm" disabled={activity.isFetching} onClick={() => void activity.refetch()}>
+                    <Button variant="outline" disabled={activity.isFetching} onClick={() => void activity.refetch()}>
                         <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />{t('Refresh')}
                     </Button>
                 </div>
             </div>
             <TabsContent value={view} className="space-y-3">
-                <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => {
-                    event.preventDefault();
-                    updateFilters({ search: search[view].trim() });
-                }}>
-                    <Label htmlFor="email-log-search" className="sr-only">{t('Search')}</Label>
-                    <Input type="search" id="email-log-search" className="w-full sm:max-w-sm" value={search[view]} maxLength={200}
-                        placeholder={t('Ticket, event, status, provider, or reason')}
-                        onChange={(event) => setSearch((current) => ({ ...current, [view]: event.target.value }))} />
-                    <Button type="submit" size="sm" variant="outline">{t('Search')}</Button>
-                </form>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-sm text-muted-foreground">{t(view === 'queue'
-                        ? 'Messages are processed in scheduled order.'
-                        : 'Provider acceptance confirms submission. Check your mail provider for mailbox delivery.')}</p>
-                    <nav aria-label={t('Email activity pagination')} className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm text-muted-foreground">{t('Page {page}', { page })}</span>
-                        <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}><ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />{t('Previous')}</Button>
-                        <Button variant="outline" size="sm" disabled={!activity.data?.hasMore} onClick={() => setPage(page + 1)}>{t('Next')}<ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" /></Button>
-                    </nav>
-                </div>
-                <Card className="border shadow-sm">
-                    <CardContent className="overflow-x-auto p-0">
+                <p className="text-sm text-muted-foreground">{t(view === 'queue'
+                    ? 'Messages are processed in scheduled order.'
+                    : 'Provider acceptance confirms submission. Check your mail provider for mailbox delivery.')}</p>
+                <Card className="overflow-hidden">
+                    <div className="flex items-center gap-2 border-b p-3">
+                        <div className="relative min-w-0 flex-1 sm:max-w-80">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                            <FilterInput key={view} aria-label={t('Search the email log')} title={t('Ticket, event, status, provider, or reason')} placeholder={t('Search…')} maxLength={200} value={appliedFilters.search} onChange={(search) => updateFilters({ search })} className="pl-9" />
+                        </div>
+                        {Object.values(appliedFilters).some(Boolean) ? <Button variant="ghost" onClick={() => updateFilters(emptyFilters)}>{t('Clear filters')}</Button> : null}
+                    </div>
+                    <TableScroll>
                         <table className="w-full text-sm">
-                            <thead className="border-b bg-muted/40 text-left text-muted-foreground">
+                            <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                                 <tr>
                                     <th scope="col" className="px-2 py-1" aria-sort={logAriaSort(sortFor('event').direction)}><LogSelectColumnFilter
                                         label={t('Event')} allLabel={t('All events')} value={appliedFilters.event} sort={sortFor('event')}
@@ -136,24 +123,12 @@ export function EmailActivity() {
                                         label={t('Provider')} allLabel={t('All providers')} value={appliedFilters.provider} options={providers} sort={sortFor('provider')}
                                         onChange={(provider) => updateFilters({ provider })} /></th>
                                     <th scope="col" className="px-2 py-1" aria-sort={logAriaSort(sortFor('date').direction)}><LogDateColumnFilter
-                                        label={t(view === 'history' ? 'Date (UTC)' : 'Next attempt (UTC)')}
+                                        label={t(view === 'history' ? 'Date' : 'Next attempt')}
                                         from={appliedFilters.dateFrom} to={appliedFilters.dateTo}
                                         sort={sortFor('date')} onChange={(dateFrom, dateTo) => updateFilters({ dateFrom, dateTo })} /></th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
-                                {(activity.isError || !activity.data?.items.length) && (
-                                    <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
-                                        {activity.isError ? (
-                                            <div role="alert" className="flex flex-wrap items-center justify-center gap-3">
-                                                <p>{t('Email activity unavailable')}</p>
-                                                <Button variant="outline" size="sm" onClick={() => void activity.refetch()}>{t('Try again')}</Button>
-                                            </div>
-                                        ) : <span role="status">{t(activity.isPending ? 'Loading…'
-                                            : view === 'queue' && !Object.values(appliedFilters).some(Boolean)
-                                                ? 'The email queue is empty.' : 'No email deliveries match this view.')}</span>}
-                                    </td></tr>
-                                )}
                                 {!activity.isError && activity.data?.items.map((item) => {
                                     const time = item.finishedAt ?? item.nextAttemptAt;
                                     const timeLabel = item.finishedAt ? 'Completed' : item.state === 'SENDING' ? 'Scheduled' : 'Next attempt';
@@ -175,7 +150,7 @@ export function EmailActivity() {
                                                 {providers.find(({ value }) => value === item.provider)?.label ?? '—'}
                                             </td>
                                             <td className="space-y-1 whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
-                                                <p>{t(timeLabel)} · <time dateTime={time}>{date.format(new Date(time))}</time></p>
+                                                <p>{t(timeLabel)} · <time dateTime={time}>{formatDateMinute(time, language)}</time></p>
                                                 <p>{t('Attempts: {count}', { count: item.attempts })}</p>
                                             </td>
                                         </tr>
@@ -183,7 +158,25 @@ export function EmailActivity() {
                                 })}
                             </tbody>
                         </table>
-                    </CardContent>
+                    </TableScroll>
+                    {activity.isError ? (
+                        <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-8 text-sm text-destructive">
+                            <p>{t('Email activity unavailable')}</p>
+                            <Button variant="outline" onClick={() => void activity.refetch()}>{t('Try again')}</Button>
+                        </div>
+                    ) : activity.isPending ? <p role="status" className="p-8 text-center text-sm text-muted-foreground">{t('Loading…')}</p>
+                        : !activity.data.items.length ? (
+                            <EmptyState icon={Mail} className="rounded-none border-0">
+                                {t(view === 'queue' && !Object.values(appliedFilters).some(Boolean) ? 'The email queue is empty.' : 'No email deliveries match this view.')}
+                            </EmptyState>
+                        ) : null}
+                    {page > 1 || activity.data?.hasMore ? (
+                        <nav aria-label={t('Email activity pagination')} className="flex items-center justify-end gap-2 border-t p-3 text-sm text-muted-foreground">
+                            <span role="status">{t('Page {page}', { page })}</span>
+                            <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>{t('Previous')}</Button>
+                            <Button variant="outline" size="sm" disabled={!activity.data?.hasMore} onClick={() => setPage(page + 1)}>{t('Next')}</Button>
+                        </nav>
+                    ) : null}
                 </Card>
             </TabsContent>
         </Tabs>

@@ -30,7 +30,7 @@ describe('the five standard statuses', () => {
         expect(STATUS_CHOICES.standard.map((status) => formatTicketValue(status, 'fr', 'standard'))).toEqual(['Nouveau', 'En cours (Attribué)', 'En attente', 'Résolu', 'Clos']);
         expect(STATUS_CHOICES.standard.map((status) => formatTicketValue(status, 'en', 'standard'))).toEqual(['New', 'In progress (assigned)', 'Pending', 'Resolved', 'Closed']);
         const t = (key: string, values?: Record<string, string | number>) => translate('fr', key, values);
-        expect(ticketHistoryText({ type: 'STATUS_CHANGE', content: 'Status changed from NEW to OPEN' }, 'fr', t, 'standard')).toBe('Statut modifié : Nouveau → En cours (Attribué)');
+        expect(ticketHistoryText({ type: 'STATUS_CHANGE', content: 'Status changed from NEW to OPEN' }, 'fr', t, 'standard')).toBe('Statut modifié : Nouveau → En cours (Attribué)');
     });
 
     it('show tickets that wait for an agent or a user as pending', () => {

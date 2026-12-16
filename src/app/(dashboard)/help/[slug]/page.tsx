@@ -5,6 +5,8 @@ import { useParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, FileText, Loader2, Pencil, RefreshCw } from 'lucide-react';
+import { PAGE_TITLE } from '@/components/layout/page-header';
+import { TabTitle } from '@/components/layout/page-title';
 import { Button } from '@/components/ui/button';
 import { MarkdownArticle, extractHelpHeadings } from '@/components/help/markdown-article';
 import { useLanguage } from '@/components/providers/language-provider';
@@ -59,7 +61,7 @@ export default function HelpArticlePage() {
         return (
             <div className="mx-auto max-w-xl rounded-xl border bg-card p-8 text-center shadow-sm">
                 <FileText className="mx-auto h-9 w-9 text-muted-foreground" />
-                <h1 className="mt-4 text-xl font-semibold">{t('This article could not be loaded')}</h1>
+                <h1 className="mt-4 text-lg font-semibold">{t('This article could not be loaded')}</h1>
                 <p className="mt-2 text-sm text-muted-foreground">
                     {articleQuery.error instanceof Error ? t(articleQuery.error.message) : t('The article may have been removed or is temporarily unavailable.')}
                 </p>
@@ -104,8 +106,9 @@ export default function HelpArticlePage() {
                 <article className="min-w-0">
                     <div className="mb-8">
                         <div className="mb-4 flex items-center gap-2 text-sm text-primary"><FileText className="h-4 w-4" />{article.collection.title}</div>
-                        <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{article.title}</h1>
-                        {article.summary ? <p className="mt-4 text-lg leading-8 text-muted-foreground">{article.summary}</p> : null}
+                        <TabTitle title={article.title} />
+                        <h1 className={PAGE_TITLE}>{article.title}</h1>
+                        {article.summary ? <p className="mt-3 text-base text-muted-foreground">{article.summary}</p> : null}
                     </div>
                     <MarkdownArticle content={article.content} />
                     <div className="mt-12 rounded-xl border bg-muted/25 p-5">

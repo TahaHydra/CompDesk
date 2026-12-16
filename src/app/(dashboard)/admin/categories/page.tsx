@@ -4,18 +4,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, CopyPlus, Plus, RotateCcw, Search, Tags } from 'lucide-react';
+import { Archive, CopyPlus, Plus, RotateCcw, Tags } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { CategoryCopyDialog } from '@/components/admin/category-copy-dialog';
 import { CategoryEditor } from '@/components/admin/category-editor';
-import { DepartmentOptions } from '@/components/department-options';
-import { CategoryListHeader, CategorySection, type CategoryActions } from '@/components/admin/category-list';
-import { groupCategories, type AdminCategory, type CategoryDepartment, type CategoryStatusFilter, type CategoryTemplate } from '@/components/admin/category-types';
+import { DepartmentSelect } from '@/components/department-options';
+import { CategoryListHeader, CategorySection, type CategoryActions, categoryForm } from '@/components/admin/category-list';
+import { AdminSearch } from '@/components/admin/admin-table';
+import { groupCategories, sortCategories, type CategoryOrder, type AdminCategory, type CategoryDepartment, type CategoryStatusFilter, type CategoryTemplate } from '@/components/admin/category-types';
+import { useRememberedState } from '@/components/providers/use-remembered-state';
 import { useLanguage } from '@/components/providers/language-provider';
 import { groupByOrganization } from '@/lib/department-groups';
 import { localizedTemplateText } from '@/lib/ticket-form/built-in-text';
@@ -45,7 +47,8 @@ function rememberView(view: CategoryView) {
 
 export default function AdminCategoriesPage() {
     const { data: session } = useSession();
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
+    const [order, setOrder] = useRememberedState<CategoryOrder>('categories-order', { column: '', direction: 'asc' });
     const isSuperAdmin = session?.user?.role === 'SUPER_ADMIN';
     const queryClient = useQueryClient();
     const { toast } = useToast();
@@ -150,7 +153,7 @@ export default function AdminCategoriesPage() {
     const archivingTickets = categories.filter((category) => archiving?.includes(category.id)).reduce((total, category) => total + category._count.tickets, 0);
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-6">
             {readError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-destructive">{readError instanceof Error ? t(readError.message) : t('Request failed')}<Button variant="outline" className="ml-3" onClick={() => readQueries.forEach((query) => void query.refetch())}>{t('Try again')}</Button></div> : null}
             {!hasContent && !readError && readQueries.some((query) => query.isLoading) ? <p role="status">{t('Loading...')}</p> : null}
             <PageHeader
@@ -163,31 +166,21 @@ export default function AdminCategoriesPage() {
                 {isSuperAdmin ? (
                     <>
                         <Button variant="outline" disabled={!categories.some((category) => category.isActive)} onClick={() => setCopySources([])}><CopyPlus className="mr-2 h-4 w-4" />{t('Copy existing')}</Button>
-                        <Button disabled={!departments.length} onClick={() => setEditor({ category: null })}><Plus className="mr-1 h-4 w-4" />{t('Add category')}</Button>
+                        <Button disabled={!departments.length} onClick={() => setEditor({ category: null })}><Plus className="mr-1 h-4 w-4" />{t('Create category')}</Button>
                     </>
                 ) : null}
             </PageHeader>
 
             {hasContent && departments.length === 0 ? (
-                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-                    {isSuperAdmin ? t('No departments or categories are available.') : t('You are not assigned as an administrator of any department.')}
-                </div>
+                <EmptyState icon={Tags}>{t(isSuperAdmin ? 'No departments or categories are available.' : 'You are not assigned as an administrator of any department.')}</EmptyState>
             ) : null}
 
             {hasContent && departments.length > 0 ? (
                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                    <div className="relative min-w-0 flex-1 sm:min-w-64">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                        <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label={t('Search categories…')} placeholder={t('Search categories…')} className="pl-9" />
-                    </div>
+                    <AdminSearch label={t('Search categories…')} value={search} onChange={setSearch} />
                     {departments.length > 1 ? (
-                        <Select value={department} onValueChange={(value) => changeFilters({ queueId: value })}>
-                            <SelectTrigger aria-label={t('Filter by department')} className="sm:w-56"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">{isSuperAdmin ? t('All departments') : t('All managed departments')}</SelectItem>
-                                <DepartmentOptions departments={departments} />
-                            </SelectContent>
-                        </Select>
+                        <DepartmentSelect aria-label={t('Filter by department')} className="sm:w-56" value={department} departments={departments} onChange={(value) => changeFilters({ queueId: value })}
+                            before={[{ value: 'all', label: t(isSuperAdmin ? 'All departments' : 'All managed departments') }]} />
                     ) : null}
                     <Select value={status} onValueChange={(value) => changeFilters({ status: parseStatus(value) })}>
                         <SelectTrigger aria-label={t('Filter by status')} className="sm:w-52"><SelectValue /></SelectTrigger>
@@ -200,7 +193,7 @@ export default function AdminCategoriesPage() {
                 <div role="region" aria-label={t('Bulk actions')} className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 pl-4 shadow-md">
                     <p role="status" className="mr-auto text-sm font-medium">{t('{count} selected', { count: selected.length })}</p>
                     <Select value="" disabled={bulk.isPending} onValueChange={(value) => bulk.mutate({ action: 'assign_template', ids: [...selectedIds], templateId: value === 'inherit' ? null : value })}>
-                        <SelectTrigger aria-label={t('Assign template')} className="h-9 w-52"><SelectValue placeholder={t('Assign template')} /></SelectTrigger>
+                        <SelectTrigger aria-label={t('Assign template')} className="h-8 w-52"><SelectValue placeholder={t('Assign template')} /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value="inherit">{t('Inherit department template')}</SelectItem>
                             {templates.map((template) => <SelectItem key={template.id} value={template.id}>{localizedTemplateText(template, t).name}</SelectItem>)}
@@ -218,13 +211,13 @@ export default function AdminCategoriesPage() {
             ) : null}
 
             {groups.length ? (
-                <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                    <CategoryListHeader />
+                <div className="overflow-hidden rounded-lg border bg-card shadow-sm">
+                    <CategoryListHeader order={order} onOrder={setOrder} />
                     {groups.map((group) => (
                         <CategorySection
                             key={group.department.id}
                             department={group.department}
-                            categories={group.categories}
+                            categories={sortCategories(group.categories, order, (category) => categoryForm(category, group.department, templatesQuery.data?.find((template) => template.isSystemDefault), t), language)}
                             total={group.total}
                             systemTemplate={templatesQuery.data?.find((template) => template.isSystemDefault)}
                             isSuperAdmin={isSuperAdmin}
@@ -238,10 +231,9 @@ export default function AdminCategoriesPage() {
                     ))}
                 </div>
             ) : hasContent && departments.length > 0 ? (
-                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-                    <p>{t('No categories match these filters.')}</p>
-                    <Button variant="outline" size="sm" className="mt-3" onClick={() => { setSearch(''); changeFilters({ queueId: 'all', status: 'all' }); }}>{t('Clear filters')}</Button>
-                </div>
+                <EmptyState icon={Tags} action={<Button variant="outline" onClick={() => { setSearch(''); changeFilters({ queueId: 'all', status: 'all' }); }}>{t('Clear filters')}</Button>}>
+                    {t('No categories match these filters.')}
+                </EmptyState>
             ) : null}
 
             {editor ? (

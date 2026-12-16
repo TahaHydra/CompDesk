@@ -1,18 +1,20 @@
 'use client';
 
 import { useLanguage } from '@/components/providers/language-provider';
-import { SelectGroup, SelectItem, SelectLabel } from '@/components/ui/select';
+import { ChoiceSelect, type Choice } from '@/components/ui/choice-select';
 import { groupByOrganization, type OrganizedDepartment } from '@/lib/department-groups';
 
-/** The options of a department select. */
-export function DepartmentOptions({ departments }: { departments: readonly OrganizedDepartment[] }) {
+/** Chooses a department. Departments stand under their organization when some have one. */
+export function DepartmentSelect({ departments, before = [], onChange, ...props }: Omit<Parameters<typeof ChoiceSelect>[0], 'options'> & {
+    departments: readonly OrganizedDepartment[];
+    /** Choices above the departments, such as all of them. */
+    before?: readonly Choice[];
+}) {
     const { t } = useLanguage();
     const groups = groupByOrganization(departments);
     const named = groups.some((group) => group.name);
-    return groups.map((group) => (
-        <SelectGroup key={group.id}>
-            {named ? <SelectLabel>{group.name ?? t('Other departments')}</SelectLabel> : null}
-            {group.departments.map((department) => <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>)}
-        </SelectGroup>
-    ));
+    const options = groups.flatMap((group) => group.departments.map((department) => ({
+        value: department.id, label: department.name, group: named ? group.name ?? t('Other departments') : undefined,
+    })));
+    return <ChoiceSelect {...props} onChange={onChange} options={[...before, ...options]} />;
 }

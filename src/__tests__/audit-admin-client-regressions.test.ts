@@ -63,7 +63,7 @@ test('the user list sums up agent access and leaves administration and covered c
         queueMemberships: [{ queueId: 'dual', role: 'admin' }, { queueId: 'dual', role: 'agent' }, { queueId: 'archive', role: 'agent' }, { queueId: 'admin-dept', role: 'admin' }],
         categoryMemberships: [category('vpn', 'it'), category('email', 'it'), category('covered', 'dual')] }] },
     [{ id: 'dual', name: 'Dual', isActive: true }, { id: 'archive', name: 'Archive', isActive: false }, { id: 'admin-dept', name: 'Management' }, { id: 'it', name: 'IT' }]]);
-    const open = () => find(h.render(), (node) => node.type === 'Button' && String(node.props['aria-label']).startsWith('Ticket access of'));
+    const open = () => find(cells(h.render()), (node) => node.type === 'Button' && String(node.props['aria-label']).startsWith('Ticket access of'));
     expect(open().props.children).toEqual(['{count} departments, {count} categories']);
     expect(find(h.render(), (node) => node.type === 'StaffAccessDialog')).toBeUndefined();
     open().props.onClick();
@@ -75,7 +75,7 @@ test('changing the department filter loads another list of users', () => {
     const h = harness('src/app/(dashboard)/admin/users/page.tsx', [{ total: 0, users: [] }, [{ id: 'it', name: 'IT' }]]);
     const key = () => { h.render(); return JSON.stringify(h.queries[0].queryKey); };
     const before = key();
-    find(h.render(), (node) => node.type === 'Select' && node.props.value === 'all' && JSON.stringify(node.props.children).includes('Filter by department')).props.onValueChange('it');
+    find(h.render(), (node) => node.type === 'DepartmentSelect').props.onChange('it');
     expect(key()).not.toBe(before);
 });
 

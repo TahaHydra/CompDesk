@@ -43,7 +43,7 @@ describe('built-in ticket fields', () => {
 
     it('translates only the untouched system template', () => {
         const template = { ...SYSTEM_DEFAULT_TEMPLATE_TEXT, isSystemDefault: true };
-        expect(localizedTemplateText(template, translator('fr')).name).toBe('Formulaire de ticket par défaut du système');
+        expect(localizedTemplateText(template, translator('fr')).name).toBe('Formulaire par défaut');
         expect(localizedTemplateText({ ...template, name: 'Laptop request' }, translator('fr')).name).toBe('Laptop request');
         expect(localizedTemplateText({ ...template, isSystemDefault: false }, translator('fr')).name).toBe(template.name);
     });

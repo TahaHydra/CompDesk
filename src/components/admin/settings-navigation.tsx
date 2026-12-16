@@ -70,7 +70,7 @@ export function SettingsNavigation({ current, onSelect }: { current: SettingsSec
                     id="settings-section"
                     value={current}
                     onChange={(event) => onSelect(parseSettingsSection(event.target.value))}
-                    className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                     {SETTINGS_GROUPS.map((group) => (
                         <optgroup key={group.label} label={t(group.label)}>
@@ -79,10 +79,10 @@ export function SettingsNavigation({ current, onSelect }: { current: SettingsSec
                     ))}
                 </select>
             </div>
-            <nav aria-label={t('Settings sections')} className="hidden space-y-4 lg:sticky lg:top-0 lg:block lg:self-start">
+            <nav aria-label={t('Settings sections')} className="hidden space-y-3 lg:sticky lg:top-0 lg:block lg:self-start">
                 {SETTINGS_GROUPS.map((group) => (
                     <div key={group.label}>
-                        <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t(group.label)}</p>
+                        <p className="mb-1 px-2.5 text-xs font-medium text-muted-foreground">{t(group.label)}</p>
                         <ul className="space-y-0.5">
                             {group.sections.map((section) => {
                                 const active = section.id === current;
@@ -98,11 +98,11 @@ export function SettingsNavigation({ current, onSelect }: { current: SettingsSec
                                                 onSelect(section.id);
                                             }}
                                             className={cn(
-                                                'flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                                                'group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                active ? 'bg-primary/10 text-primary' : 'text-foreground/90 hover:bg-accent hover:text-accent-foreground'
                                             )}
                                         >
-                                            <section.icon className="h-4 w-4 shrink-0" aria-hidden="true" />{t(section.label)}
+                                            <section.icon strokeWidth={1.75} className={cn('h-4 w-4 shrink-0', !active && 'text-muted-foreground group-hover:text-accent-foreground')} aria-hidden="true" />{t(section.label)}
                                         </a>
                                     </li>
                                 );

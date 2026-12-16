@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { PageHeader } from '@/components/layout/page-header';
-import { Settings, Mail, Shield, Send, Save, AlertTriangle, CheckCircle2, Link as LinkIcon, Plus, X, Lock, Upload, Loader2, Webhook, History } from 'lucide-react';
+import { Settings, Mail, Shield, Send, Save, AlertTriangle, Link as LinkIcon, Plus, X, Lock, Upload, Loader2, Webhook, History } from 'lucide-react';
 import { BrandingSettings } from '@/components/admin/branding-settings';
 import { UpdateSettings } from '@/components/admin/update-settings';
 import { DemoSettings } from '@/components/admin/demo-settings';
@@ -26,10 +26,11 @@ import { TicketLevelSettings } from '@/components/admin/ticket-level-settings';
 import { TicketStatusSettings } from '@/components/admin/ticket-status-settings';
 import { useLanguage } from '@/components/providers/language-provider';
 import { FEATURE_FLAGS } from '@/lib/feature-flag-defaults';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Switch } from '@/components/ui/switch';
 import { useState, useEffect } from 'react';
 import { copyText } from '@/lib/browser-clipboard';
-import { formatDateTime } from '@/lib/dates';
+import { formatDateMinute } from '@/lib/dates';
 import { parseDashboardLinks, type DashboardLink } from '@/lib/dashboard-links';
 
 import { loadSettings, updateSettings, type SettingsMap } from '@/lib/settings-client';
@@ -77,7 +78,7 @@ function SmtpSettingsTab() {
     const pending = saveMutation.isPending || verifyMutation.isPending || sendMutation.isPending || migrateMutation.isPending;
     const validFrom = /^(?:.*<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/.test(smtp.smtp_from.trim());
 
-    return <div className="space-y-6"><Card className="border-0 shadow-sm"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Mail className="h-4 w-4" /> {t('SMTP Configuration')}</CardTitle></CardHeader><CardContent className="space-y-4">
+    return <div className="space-y-6"><Card className="border-0 shadow-sm"><CardHeader><CardTitle className="flex items-center gap-2"><Mail className="h-4 w-4" /> {t('SMTP Configuration')}</CardTitle></CardHeader><CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="smtp-host">{t('SMTP Host')}</Label><Input id="smtp-host" value={smtp.smtp_host} onChange={(event) => setSmtp({ ...smtp, smtp_host: event.target.value })} /></div><div className="space-y-2"><Label htmlFor="smtp-port">{t('Port')}</Label><Input id="smtp-port" inputMode="numeric" value={smtp.smtp_port} onChange={(event) => setSmtp({ ...smtp, smtp_port: event.target.value })} /></div></div>
         <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="smtp-user">{t('Username / Email')}</Label><Input id="smtp-user" autoComplete="username" value={smtp.smtp_user} onChange={(event) => setSmtp({ ...smtp, smtp_user: event.target.value })} /></div><div className="space-y-2"><Label htmlFor="smtp-password">{t('Password')}</Label><Input id="smtp-password" type="password" autoComplete="new-password" placeholder={smtpPasswordConfigured ? t('Configured; enter a replacement only') : t('Required unless a client certificate is used')} value={smtp.smtp_password} onChange={(event) => setSmtp({ ...smtp, smtp_password: event.target.value })} /><p className="text-xs text-muted-foreground">{t('Saved passwords are encrypted with AES-256-GCM.')} {t(passwordSource === 'environment' ? 'In use: the environment, which overrides the saved password.' : passwordSource === 'database' ? 'In use: the saved password.' : 'No password is configured.')}</p></div></div>
         <div className="grid gap-4 sm:grid-cols-3"><div className="space-y-2"><Label htmlFor="smtp-from">{t('From Address')}</Label><Input id="smtp-from" value={smtp.smtp_from} onChange={(event) => setSmtp({ ...smtp, smtp_from: event.target.value })} aria-invalid={Boolean(smtp.smtp_from && !validFrom)} /><p className="text-xs text-muted-foreground">{t('Required before notifications or a real-send test.')}</p></div><div className="space-y-2"><Label htmlFor="smtp-secure">{t('Transport security')}</Label><Select value={smtp.smtp_secure} onValueChange={(value) => setSmtp({ ...smtp, smtp_secure: value, smtp_require_tls: value === 'true' ? 'false' : 'true' })}><SelectTrigger id="smtp-secure"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="false">STARTTLS</SelectItem><SelectItem value="true">{t('Implicit TLS')}</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="smtp-require-tls">{t('Require STARTTLS')}</Label><Select value={smtp.smtp_require_tls} disabled={smtp.smtp_secure === 'true'} onValueChange={(value) => setSmtp({ ...smtp, smtp_require_tls: value })}><SelectTrigger id="smtp-require-tls"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="true">{t('Required')}</SelectItem><SelectItem value="false">{t('Not required')}</SelectItem></SelectContent></Select></div></div>
@@ -138,7 +139,7 @@ function EmailTogglesTab() {
     return (
         <Card className="border-0 shadow-sm">
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2">
                     <Mail className="h-4 w-4" aria-hidden="true" />{t('Email Notifications')}
                 </CardTitle>
                 <Button asChild size="sm" variant="outline">
@@ -157,23 +158,12 @@ function EmailTogglesTab() {
                 {toggles.map((toggle) => {
                     const enabled = settings?.[toggle.key] === 'true';
                     return (
-                        <div key={toggle.key} className="flex items-center justify-between p-3 rounded-lg border">
+                        <div key={toggle.key} className="flex items-center justify-between gap-4 rounded-lg border p-3">
                             <div>
                                 <p className="text-sm font-medium">{t(toggle.label)}</p>
                                 <p className="text-xs text-muted-foreground">{t(toggle.desc)}</p>
                             </div>
-                            <Button
-                                variant={enabled ? 'default' : 'outline'}
-                                size="sm"
-                                onClick={() => handleToggle(toggle.key)}
-                                aria-label={t(toggle.label)}
-                                aria-pressed={enabled}
-                                disabled={saveMutation.isPending || (!enabled && !deliveryReady)}
-                                className="gap-1.5 min-w-[80px]"
-                            >
-                                {enabled ? <CheckCircle2 className="h-3.5 w-3.5" /> : null}
-                                {enabled ? t('On') : t('Off')}
-                            </Button>
+                            <Switch aria-label={t(toggle.label)} checked={enabled} disabled={saveMutation.isPending || (!enabled && !deliveryReady)} onCheckedChange={() => handleToggle(toggle.key)} />
                         </div>
                     );
                 })}
@@ -244,15 +234,15 @@ function DashboardLinksTab() {
     const invalid = links.some((link) => !link.title.trim() || (link.type === 'external' ? !link.url.trim() : !link.queueId || Boolean(link.categoryId && !categories.some((category) => category.id === link.categoryId && category.queueId === link.queueId))));
 
     return (
-        <Card className="border-0 shadow-sm"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-base"><LinkIcon className="h-4 w-4" /> {t('Custom Dashboard Links')}</CardTitle><Button variant="outline" size="sm" onClick={addLink} disabled={links.length >= 16} className="h-8 gap-1"><Plus className="h-3.5 w-3.5" /> {t('Add Link')}</Button></CardHeader>
+        <Card className="border-0 shadow-sm"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2"><LinkIcon className="h-4 w-4" /> {t('Custom Dashboard Links')}</CardTitle><Button variant="outline" size="sm" onClick={addLink} disabled={links.length >= 16} className="gap-1"><Plus className="h-3.5 w-3.5" /> {t('Add Link')}</Button></CardHeader>
             <CardContent className="space-y-4"><p className="rounded-lg border bg-muted/35 p-3 text-sm text-muted-foreground">{t('External resources open in a new tab. Ticket-form links preselect routing and always use the current server-resolved form template.')}</p>
-                {!links.length ? <div className="rounded-lg border border-dashed py-8 text-center text-muted-foreground">{t('No custom links added yet.')}</div> : <div className="space-y-3">{links.map((link, index) => {
+                {!links.length ? <EmptyState icon={LinkIcon}>{t('No custom links added yet.')}</EmptyState> : <div className="space-y-3">{links.map((link, index) => {
                     const departmentCategories = categories.filter((category) => link.type === 'ticket_form' && category.queueId === link.queueId);
                     return <div key={index} className="grid gap-3 rounded-lg border bg-muted/25 p-3 lg:grid-cols-[160px_minmax(0,1fr)_minmax(0,2fr)_220px_auto] lg:items-end">
                         <div className="space-y-1"><Label className="text-xs text-muted-foreground">{t('Type')}</Label><Select value={link.type} onValueChange={(value) => changeType(index, value as DashboardLink['type'])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="external">{t('External resource')}</SelectItem><SelectItem value="ticket_form">{t('Ticket form')}</SelectItem></SelectContent></Select></div>
                         <div className="space-y-1"><Label className="text-xs text-muted-foreground">{t('Title')}</Label><Input value={link.title} onChange={(event) => updateCommon(index, { title: event.target.value })} /></div>
                         {link.type === 'external' ? <div className="space-y-1"><Label className="text-xs text-muted-foreground">URL</Label><Input placeholder="https://intranet.example.com" value={link.url} onChange={(event) => setLinks((current) => current.map((item, itemIndex) => itemIndex === index && item.type === 'external' ? { ...item, url: event.target.value } : item))} /></div> : <div className="grid gap-2 sm:grid-cols-2"><div className="space-y-1"><Label className="text-xs text-muted-foreground">{t('Department')}</Label><Select value={link.queueId || undefined} onValueChange={(queueId) => setLinks((current) => current.map((item, itemIndex) => itemIndex === index && item.type === 'ticket_form' ? { ...item, queueId, categoryId: undefined } : item))}><SelectTrigger><SelectValue placeholder={t('Select department')} /></SelectTrigger><SelectContent>{queues.map((queue) => <SelectItem key={queue.id} value={queue.id}>{queue.name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-1"><Label className="text-xs text-muted-foreground">{t('Category (optional)')}</Label><Select value={link.categoryId ?? 'none'} disabled={!link.queueId} onValueChange={(categoryId) => setLinks((current) => current.map((item, itemIndex) => itemIndex === index && item.type === 'ticket_form' ? { ...item, categoryId: categoryId === 'none' ? undefined : categoryId } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">{t('Department default')}</SelectItem>{departmentCategories.map((category) => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}</SelectContent></Select></div></div>}
-                        <div className="space-y-1"><Label className="text-xs text-muted-foreground">{t('Icon (optional)')}</Label><div className="flex items-center gap-2"><div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-md border bg-card">{link.iconUrl ? <Image src={link.iconUrl} alt="" width={32} height={32} className="h-8 w-8 object-contain" unoptimized /> : <LinkIcon className="h-4 w-4 text-muted-foreground" />}</div><label className="inline-flex h-9 cursor-pointer items-center rounded-md border bg-background px-3 text-xs font-medium">{uploadingIndex === index ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1.5 h-3.5 w-3.5" />}{t('Upload')}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,.ico" className="sr-only" disabled={uploadingIndex !== null} onChange={(event) => uploadIcon(index, event.target.files?.[0])} /></label>{link.iconUrl ? <Button type="button" variant="ghost" size="icon" aria-label={t('Remove icon: {name}', { name: link.title || t('Quick link') })} onClick={() => updateCommon(index, { iconUrl: '' })}><X className="h-4 w-4" /></Button> : null}</div></div>
+                        <div className="space-y-1"><Label className="text-xs text-muted-foreground">{t('Icon (optional)')}</Label><div className="flex items-center gap-2"><div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-md border bg-card">{link.iconUrl ? <Image src={link.iconUrl} alt="" width={32} height={32} className="h-8 w-8 object-contain" unoptimized /> : <LinkIcon className="h-4 w-4 text-muted-foreground" />}</div><label className="inline-flex h-9 cursor-pointer items-center rounded-md border bg-background px-3 text-sm font-medium">{uploadingIndex === index ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1.5 h-3.5 w-3.5" />}{t('Upload')}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,.ico" className="sr-only" disabled={uploadingIndex !== null} onChange={(event) => uploadIcon(index, event.target.files?.[0])} /></label>{link.iconUrl ? <Button type="button" variant="ghost" size="icon" aria-label={t('Remove icon: {name}', { name: link.title || t('Quick link') })} onClick={() => updateCommon(index, { iconUrl: '' })}><X className="h-4 w-4" /></Button> : null}</div></div>
                         <Button variant="ghost" size="icon" className="text-destructive" onClick={() => removeLink(index)} aria-label={t('Remove link')}><X className="h-4 w-4" /></Button>
                     </div>;
                 })}</div>}
@@ -513,7 +503,7 @@ function ApiClientsTab() {
         <div className="space-y-6">
             <Card className="border-0 shadow-sm">
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-base">
+                    <CardTitle className="flex items-center gap-2">
                         <Shield className="h-4 w-4" /> {t('API Clients')}
                     </CardTitle>
                 </CardHeader>
@@ -569,7 +559,7 @@ function ApiClientsTab() {
 
             <Card className="border-0 shadow-sm">
                 <CardHeader>
-                    <CardTitle className="text-base">{t('Existing Clients')}</CardTitle>
+                    <CardTitle>{t('Existing Clients')}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                     {(clients ?? []).length === 0 ? (
@@ -581,11 +571,11 @@ function ApiClientsTab() {
                                     <div>
                                         <p className="font-medium">{client.name}</p>
                                         <p className="text-xs text-muted-foreground">
-                                            {t('Created {date}', { date: formatDateTime(client.createdAt, language) })} · {client.lastUsedAt ? t('Last used {date}', { date: formatDateTime(client.lastUsedAt, language) }) : t('Never used')}
+                                            {t('Created {date}', { date: formatDateMinute(client.createdAt, language) })} · {client.lastUsedAt ? t('Last used {date}', { date: formatDateMinute(client.lastUsedAt, language) }) : t('Never used')}
                                         </p>
                                     </div>
                                     <Switch
-                                        variant="activation" aria-label={t('Active: {name}', { name: client.name })} checked={client.isActive}
+                                        aria-label={t('Active: {name}', { name: client.name })} checked={client.isActive}
                                         onCheckedChange={(checked) => updateClient.mutate({ id: client.id, isActive: checked })}
                                     />
                                 </div>
@@ -594,7 +584,7 @@ function ApiClientsTab() {
                                         <Badge key={scope} variant="outline">{scope}</Badge>
                                     ))}
                                     {client.allowAllQueues ? (
-                                        <Badge variant="outline">{t('All departments (explicit)')}</Badge>
+                                        <Badge variant="outline">{t('All departments')}</Badge>
                                     ) : (client.allowedQueueIds ?? []).length === 0 ? (
                                         <Badge variant="outline">{t('No departments')}</Badge>
                                     ) : (
@@ -745,7 +735,7 @@ function WebhooksTab() {
     return (
         <div className="space-y-6">
             <Card className="border-0 shadow-sm">
-                <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Webhook className="h-4 w-4" /> {t('Add Webhook')}</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Webhook className="h-4 w-4" /> {t('Add Webhook')}</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                     <div className="space-y-2"><Label htmlFor="webhook-name">{t('Name')}</Label><Input id="webhook-name" value={name} onChange={(event) => setName(event.target.value)} placeholder={t('Incident automation')} /></div>
                     <div className="space-y-2"><Label htmlFor="webhook-url">{t('HTTPS destination')}</Label><Input id="webhook-url" type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://automation.example.com/compdesk" /></div>
@@ -762,7 +752,7 @@ function WebhooksTab() {
             {webhooksQuery.isError ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{webhooksQuery.error instanceof Error ? t(webhooksQuery.error.message) : t('Failed to load webhooks')} <Button type="button" size="sm" variant="outline" onClick={() => webhooksQuery.refetch()}>{t('Retry')}</Button></div> : null}
             {(webhooksQuery.data ?? []).map((webhook: any) => (
                 <Card key={webhook.id} className="border-0 shadow-sm"><CardContent className="space-y-3 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium">{webhook.name}</p><p className="break-all text-xs text-muted-foreground">{webhook.url}</p></div><Switch variant="activation" aria-label={t('Active: {name}', { name: webhook.name })} checked={webhook.isActive} onCheckedChange={(checked) => updateWebhook.mutate({ id: webhook.id, isActive: checked })} /></div>
+                    <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium">{webhook.name}</p><p className="break-all text-xs text-muted-foreground">{webhook.url}</p></div><Switch aria-label={t('Active: {name}', { name: webhook.name })} checked={webhook.isActive} onCheckedChange={(checked) => updateWebhook.mutate({ id: webhook.id, isActive: checked })} /></div>
                     <div className="flex flex-wrap gap-2">{webhook.events.map((event: string) => <Badge key={event} variant="outline">{event}</Badge>)}{webhook.secretNeedsEncryption ? <Badge variant="destructive">{t('Secret migration required')}</Badge> : null}{webhook.failureCount ? <Badge variant="destructive">{t('Consecutive failures: {count}', { count: webhook.failureCount })}</Badge> : null}</div>
                     <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => { setSelectedWebhookId(webhook.id); deliveryAction.mutate({ webhookId: webhook.id, action: 'test' }); }} disabled={!webhook.isActive}>{t('Send Test')}</Button><Button type="button" size="sm" variant="outline" onClick={() => setSelectedWebhookId(selectedWebhookId === webhook.id ? null : webhook.id)}>{t('Delivery History')}</Button><Button type="button" size="sm" variant="outline" onClick={() => updateWebhook.mutate({ id: webhook.id, rotateSecret: true })}>{t('Rotate Secret')}</Button>{webhook.secretNeedsEncryption ? <Button type="button" size="sm" variant="outline" onClick={() => updateWebhook.mutate({ id: webhook.id, encryptExistingSecret: true })}>{t('Encrypt Existing Secret')}</Button> : null}<ConfirmDestructiveAction title={t('Disable webhook?')} description={<>{t('Its delivery history will be kept.')} <strong>{webhook.name}</strong></>} pending={disableWebhook.isPending} onConfirm={() => disableWebhook.mutate(webhook.id)} trigger={<Button type="button" size="sm" variant="destructive">{t('Disable')}</Button>} /></div>
                     {selectedWebhookId === webhook.id ? <div className="space-y-2 border-t pt-3"><p className="text-sm font-medium">{t('Recent deliveries')}</p>{deliveriesQuery.isLoading ? <p className="text-xs text-muted-foreground">{t('Loading delivery history…')}</p> : (deliveriesQuery.data ?? []).length === 0 ? <p className="text-xs text-muted-foreground">{t('No deliveries yet.')}</p> : (deliveriesQuery.data ?? []).map((delivery: any) => <div key={delivery.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs"><Badge variant={delivery.status === 'DELIVERED' ? 'default' : delivery.status === 'FAILED' ? 'destructive' : 'outline'}>{t(WEBHOOK_STATUS_LABELS[delivery.status] ?? delivery.status)}</Badge><span>{delivery.event}</span><span>{t('Attempts: {count}', { count: delivery.attemptCount })}</span>{delivery.responseStatus ? <span>HTTP {delivery.responseStatus}</span> : null}{delivery.errorStage ? <span>{delivery.errorStage}</span> : null}{delivery.status === 'FAILED' ? <Button type="button" size="sm" variant="outline" onClick={() => deliveryAction.mutate({ webhookId: webhook.id, action: 'retry', deliveryId: delivery.id })}>{t('Retry')}</Button> : null}</div>)}</div> : null}
@@ -800,7 +790,7 @@ export default function AdminSettingsPage() {
     return (
         <div className="space-y-6">
             <PageHeader icon={Settings} title={t('Settings')} description={t('Application configuration')} />
-            <div className="grid gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8">
+            <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
                 <SettingsNavigation current={current} onSelect={(section) => window.history.pushState(null, '', `?tab=${section}`)} />
                 <div className="min-w-0 [&>div>*]:mt-0">
                     {[...opened].map((id) => {

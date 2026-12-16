@@ -34,13 +34,13 @@ export function ActiveTickets({ active, view, queueId, assigneeId }: {
     return (
         <Card>
             <CardHeader className="pb-3">
-                <CardTitle className="text-lg">{t(assigneeId ? 'Assigned to me' : 'Active tickets')}</CardTitle>
+                <CardTitle>{t(assigneeId ? 'Assigned to me' : 'Active tickets')}</CardTitle>
                 <p className="text-sm text-muted-foreground">{t('Current status across all dates')}</p>
             </CardHeader>
             <CardContent>
                 <Link className="group flex items-center justify-between gap-3 rounded-md py-2 text-primary hover:underline"
                     href={href('active')}>
-                    <span className="text-3xl font-bold tabular-nums">{number(total)}</span>
+                    <span className="text-2xl font-bold tabular-nums">{number(total)}</span>
                     <span className="inline-flex items-center gap-1 text-sm font-medium">{t('View all')}<ArrowRight className="h-4 w-4" /></span>
                 </Link>
                 <div className="mb-4 mt-2 flex h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden>

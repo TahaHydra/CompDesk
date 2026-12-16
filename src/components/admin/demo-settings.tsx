@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import { useLanguage } from '@/components/providers/language-provider';
+import { formatDateMinute } from '@/lib/dates';
 import { copyText } from '@/lib/browser-clipboard';
 import { DemoLoginSettings } from './demo-login-settings';
 import type { DemoCredentials, DemoState } from '../../../scripts/demo-data.mjs';
@@ -50,14 +51,14 @@ export function DemoSettings() {
     const busy = install.isPending || remove.isPending;
     const credentialsText = credentials ? `${credentials.accounts.map((account) => `${account.role}: ${account.email}`).join('\n')}\n${t('Password')}: ${credentials.password}\n` : '';
     return <Card>
-        <CardHeader><CardTitle className="text-base">{t('Demo data')}</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{t('Demo data')}</CardTitle></CardHeader>
         <CardContent className="space-y-4 text-sm">
             <p className="text-muted-foreground">{t('Explore CompDesk with 3 departments, 18 categories, 5 example tickets with conversations, 6 demo accounts, templates, saved replies and bilingual help articles suggested on matching categories.')}</p>
             <p className="text-xs text-muted-foreground">{t('Your Super Admin and settings are preserved. Demo accounts use a random password shown once and require local sign-in.')}</p>
             {state.data && <dl className="grid grid-cols-2 gap-2 text-xs">
                 <dt>{t('Demo accounts')}</dt><dd>{state.data.accounts}</dd>
                 <dt>{t('Example tickets')}</dt><dd>{state.data.tickets}</dd>
-                {state.data.installedAt && <><dt>{t('Installed')}</dt><dd>{new Date(state.data.installedAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')}</dd></>}
+                {state.data.installedAt && <><dt>{t('Installed')}</dt><dd>{formatDateMinute(state.data.installedAt, language)}</dd></>}
             </dl>}
             {state.data?.installed && !state.data.managed && <p className="text-muted-foreground">{t('Legacy demo accounts detected. Only marked accounts can be cleaned up; older untracked content is preserved.')}</p>}
             <div className="flex flex-wrap gap-2">

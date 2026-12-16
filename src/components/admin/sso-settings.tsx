@@ -226,7 +226,7 @@ function MigrationCard({ settings, base, onChanged }: { settings: SettingsMap | 
 
     return <Card className="border-0 shadow-sm">
         <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base"><ArrowRightLeft className="h-4 w-4" /> {t('SSO migration')}</CardTitle>
+            <CardTitle className="flex items-center gap-2"><ArrowRightLeft className="h-4 w-4" /> {t('SSO migration')}</CardTitle>
             <CardDescription>{t('Move to a new identity provider without locking anyone out: users link the new provider while the current one keeps working, then you cut over. Accounts are never matched by email.')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -311,7 +311,7 @@ export function SsoSettings() {
         <div className="space-y-4">
             <Card className="border-0 shadow-sm">
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-base"><Shield className="h-4 w-4" /> {t('Identity provider')}</CardTitle>
+                    <CardTitle className="flex items-center gap-2"><Shield className="h-4 w-4" /> {t('Identity provider')}</CardTitle>
                     <CardDescription>{t('One provider is active at a time. Microsoft Entra ID is the default; every other option uses standard OpenID Connect.')}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -341,7 +341,7 @@ export function SsoSettings() {
 
             <Card className="border-0 shadow-sm">
                 <CardHeader>
-                    <CardTitle className="text-base">{t('Login button')}</CardTitle>
+                    <CardTitle>{t('Login button')}</CardTitle>
                     <CardDescription>{t('Controls the single sign-on button on the sign-in page. The server enforces this switch and never allows a configuration that would lock administrators out.')}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">

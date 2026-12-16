@@ -316,6 +316,7 @@ async function main() {
         } else {
             console.log('  Entities map to private departments. To also create organizations for new entities, preview with --entity-organizations.');
         }
+        console.log('  New departments are private: nobody can open a ticket in them until you make one public in Departments, or give people access in Users.');
         if (plan.ticketKeyExample) {
             console.log(`  Ticket keys look like ${plan.ticketKeyExample}.` + (plainTicketKeys ? ' Keep --plain-ticket-keys on every retry of this label.'
                 : target.binding ? '' : ' To leave out GLPI-, preview with --plain-ticket-keys.'));

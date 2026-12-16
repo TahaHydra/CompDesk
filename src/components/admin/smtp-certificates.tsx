@@ -39,7 +39,7 @@ export function SmtpCertificates() {
     return (
         <Card className="border-0 shadow-sm">
             <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base"><Lock className="h-4 w-4" /> {t('SMTP certificates (optional)')}</CardTitle>
+                <CardTitle className="flex items-center gap-2"><Lock className="h-4 w-4" /> {t('SMTP certificates (optional)')}</CardTitle>
                 <CardDescription>{t('For relays that use a private certificate authority or authenticate clients by certificate (mutual TLS). Certificate verification always stays enabled.')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

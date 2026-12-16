@@ -21,8 +21,13 @@ import {
     Send, Eye, Shield, XCircle, ArrowUpCircle,
     Paperclip, Trash2, Upload,
     Hand, Pencil, X, Check, ChevronDown,
-    RotateCcw,
+    RotateCcw, Info, FileText, AlignLeft,
 } from 'lucide-react';
+import { PAGE_TITLE } from '@/components/layout/page-header';
+import { TabTitle } from '@/components/layout/page-title';
+import { ChoiceSelect } from '@/components/ui/choice-select';
+import { EmptyState } from '@/components/ui/empty-state';
+import { formatDateMinute } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 import { PriorityBadge, SeverityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
 import { ticketHistoryText } from '@/lib/ticket-history';
@@ -383,7 +388,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         return (
             <div className="flex flex-col items-center justify-center py-20 text-center">
                 <XCircle className="h-12 w-12 text-destructive mb-4" />
-                <h2 className="text-xl font-bold">{t(isError && (error as Error & { status?: number })?.status !== 404 ? 'Ticket could not be loaded' : 'Ticket not found')}</h2>{isError ? <Button variant="outline" onClick={() => void refetch()}>{t('Retry')}</Button> : null}
+                <h1 className="text-lg font-semibold">{t(isError && (error as Error & { status?: number })?.status !== 404 ? 'Ticket could not be loaded' : 'Ticket not found')}</h1>{isError ? <Button variant="outline" onClick={() => void refetch()}>{t('Retry')}</Button> : null}
                 <Button asChild variant="outline" className="mt-4"><BackToListLink>{t("Back to tickets")}</BackToListLink></Button>
             </div>
         );
@@ -449,14 +454,14 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     <div className="flex items-center gap-2 flex-wrap">
                         <PersonName person={event.user} ticketId={ticket.id} hint={ticket.peopleHints?.[event.userId]} className="text-sm font-medium" />
                         {!compact && event.userId === session?.user?.id ? <Badge variant="outline" className="text-xs">{t('You')}</Badge> : null}
-                        {!compact && event.userId !== session?.user?.id && authorTag(event) ? <Badge variant="secondary" className="text-[11px] font-normal">{t(authorTag(event)!)}</Badge> : null}
+                        {!compact && event.userId !== session?.user?.id && authorTag(event) ? <Badge variant="secondary" className="text-xs font-normal">{t(authorTag(event)!)}</Badge> : null}
                         {event.type === 'INTERNAL_NOTE' && (
                             <Badge variant="outline" className="text-xs text-amber-600 border-amber-300">
                                 <Eye className="h-3 w-3 mr-1" /> {t("Internal")}
                             </Badge>
                         )}
                         {event.type === 'ESCALATED' && (
-                            <Badge variant="destructive" className="text-xs gap-1">
+                            <Badge variant="warning" className="gap-1">
                                 <ArrowUpCircle className="h-3 w-3" /> {t("Escalated")}
                             </Badge>
                         )}
@@ -475,7 +480,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                         {isDeleted && (
                             <Badge variant="outline" className="text-xs text-muted-foreground">
                                 {event.deletedBy?.name
-                                    ? t('Deleted by {name} · {time}', { name: event.deletedBy.name, time: new Date(event.deletedAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB') })
+                                    ? t('Deleted by {name} · {time}', { name: event.deletedBy.name, time: formatDateMinute(event.deletedAt, language) })
                                     : t('Deleted')}
                             </Badge>
                         )}
@@ -483,7 +488,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             <span className="text-xs text-muted-foreground italic">{t('Original text visible to Super Admins only')}</span>
                         )}
                         <span className="text-xs text-muted-foreground">
-                            {new Date(event.createdAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')}
+                            {formatDateMinute(event.createdAt, language)}
                         </span>
 
                         {(showEditBtn || showDeleteBtn) && !isEditing && (
@@ -544,6 +549,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     return (
         // Titles, messages and answers can hold links and references without a space; they wrap instead of widening a phone.
         <div className="space-y-6 break-words">
+            <TabTitle title={`${ticket.key} · ${ticket.title}`} />
             {/* Header */}
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex min-w-0 items-start gap-2 sm:gap-3">
@@ -555,20 +561,20 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             {ticket.priority ? <PriorityBadge value={ticket.priority} /> : null}
                             {ticket.severity ? <SeverityBadge value={ticket.severity} /> : null}
                             {ticket.escalationLevel > 0 && (
-                                <Badge variant="destructive" className="gap-1"><ArrowUpCircle className="h-3 w-3" /> {t("Escalated L")}{ticket.escalationLevel}</Badge>
+                                <Badge variant="warning" className="gap-1"><ArrowUpCircle className="h-3 w-3" /> {t("Escalated L")}{ticket.escalationLevel}</Badge>
                             )}
                             {ticket.slaInfo?.resolutionBreached && (
-                                <Badge variant="destructive" className="gap-1"><AlertTriangle className="h-3 w-3" /> {t("SLA Breached")}</Badge>
+                                <Badge variant="warning" className="gap-1"><AlertTriangle className="h-3 w-3" /> {t("SLA Breached")}</Badge>
                             )}
                         </div>
-                        <h1 className="mt-1.5 text-xl font-bold sm:text-2xl">{ticket.title}</h1>
+                        <h1 className={cn(PAGE_TITLE, 'mt-1')}>{ticket.title}</h1>
                     </div>
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-2 pl-11 sm:pl-0">
                     {isAgent ? <TicketViewers viewers={viewers ?? ticket.presenceInfo?.viewers} currentUserId={session?.user?.id} /> : null}
                     {isAgent && ticket.status !== 'WITHDRAWN' && !assignedToCurrentUser ? (
-                        <Button onClick={() => runAssignment('claim')} className="gap-2 bg-emerald-600 shadow-lg hover:bg-emerald-700" disabled={assignmentMutation.isPending}>
+                        <Button onClick={() => runAssignment('claim')} className="gap-2" disabled={assignmentMutation.isPending}>
                             <Hand className="h-4 w-4" /> {t("Claim Ticket")}
                         </Button>
                     ) : null}
@@ -598,8 +604,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             pending={deleteTicket.isPending}
                             onConfirm={() => deleteTicket.mutate()}
                             trigger={
-                                <Button variant="destructive" size="sm" className="gap-1.5">
-                                    <Trash2 className="h-3.5 w-3.5" /> {t("Withdraw")}
+                                <Button variant="outline" className="gap-2">
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" /> {t("Withdraw")}
                                 </Button>
                             }
                         />
@@ -614,9 +620,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     <Card className="overflow-hidden border border-primary/15 shadow-sm">
                         <CardHeader className="flex flex-row items-center gap-3 bg-primary/5 pb-4">
                             <Avatar className="h-10 w-10 shrink-0"><AvatarFallback className="bg-primary text-primary-foreground">{ticket.requester?.name?.split(' ').map((name: string) => name[0]).join('') || '?'}</AvatarFallback></Avatar>
-                            <div className="min-w-0"><p className="text-xs text-muted-foreground">{t('Requested by')}</p><p className="break-words font-semibold text-primary"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></p><time className="text-xs text-muted-foreground" dateTime={ticket.createdAt}>{new Date(ticket.createdAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')}</time></div>
+                            <div className="min-w-0"><p className="text-xs text-muted-foreground">{t('Requested by')}</p><p className="break-words font-semibold text-primary"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></p><time className="text-xs text-muted-foreground" dateTime={ticket.createdAt}>{formatDateMinute(ticket.createdAt, language)}</time></div>
                         </CardHeader>
-                        <CardContent className="space-y-2 p-5"><h2 className="text-sm font-semibold">{t('Description')}</h2>{ticket.description ? (formattedVersion(ticket.descriptionRich, ticket.description)
+                        <CardContent className="space-y-3 p-6"><CardTitle className="flex items-center gap-2"><AlignLeft className="h-4 w-4 text-primary" aria-hidden="true" /> {t('Description')}</CardTitle>{ticket.description ? (formattedVersion(ticket.descriptionRich, ticket.description)
                             ? <RichContent document={formattedVersion(ticket.descriptionRich, ticket.description)!} images={inlineImages} onOpenImage={setViewingAttachmentId} />
                             : <RenderDescription text={ticket.description} />) : <p className="text-sm text-muted-foreground">{t('No description provided')}</p>}</CardContent>
                     </Card>
@@ -625,7 +631,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     {formAnswers.answers.length ? (
                         <Card className="border-0 shadow-sm">
                             <CardHeader className="pb-3">
-                                <CardTitle className="text-base leading-snug" title={formVersion}>{formName}</CardTitle>
+                                <CardTitle className="flex items-center gap-2" title={formVersion}><FileText className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /> {isAgent ? formName : t('Form answers')}</CardTitle>
                             </CardHeader>
                             <CardContent className="space-y-3">
                                 {formAnswers.answers.map((answer) => (
@@ -641,7 +647,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     {(ticket.attachments ?? []).length > 0 && (
                         <Card className="border-0 shadow-sm">
                             <CardHeader className="pb-3">
-                                <CardTitle className="text-base flex items-center gap-2">
+                                <CardTitle className="flex items-center gap-2">
                                     <Paperclip className="h-4 w-4 text-primary" /> {t("Attachments (")}{activeAttachments.length})
                                 </CardTitle>
                             </CardHeader>
@@ -654,7 +660,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     {/* Conversation */}
                     <Card className="border-0 shadow-sm">
                         <CardHeader className="pb-3">
-                            <CardTitle className="text-base flex items-center gap-2">
+                            <CardTitle className="flex items-center gap-2">
                                 <MessageSquare className="h-4 w-4 text-primary" /> {t("Conversation")}
                             </CardTitle>
                         </CardHeader>
@@ -662,9 +668,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             {conversationEvents.length > 0 ? (
                                 conversationEvents.map((event: any) => renderTimelineEntry(event))
                             ) : (
-                                <div className="rounded-lg border border-dashed py-8 text-center">
-                                    <p className="text-sm text-muted-foreground">{t("No conversation yet.")}</p>
-                                </div>
+                                <EmptyState icon={MessageSquare} className="py-8">{t("No conversation yet.")}</EmptyState>
                             )}
 
                             {/* Comment input */}
@@ -677,7 +681,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                             size="sm"
                                             onClick={() => setIsInternal(!isInternal)}
                                             disabled={addComment.isPending}
-                                            className={isInternal ? 'bg-amber-500 hover:bg-amber-600' : ''}
+                                            className={isInternal ? 'bg-amber-500 hover:bg-amber-600' : undefined}
                                         >
                                             <Eye className="h-3.5 w-3.5 mr-1" />
                                             {t(isInternal ? 'Internal Note' : 'Public Reply')}
@@ -697,7 +701,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                     onSubmit={() => { if (commentRich && !addComment.isPending) addComment.mutate(); }}
                                     onFiles={uploadFromEditor}
                                     tools={<>
-                                        <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs" onClick={() => fileInputRef.current?.click()} disabled={addComment.isPending}>
+                                        <Button type="button" variant="ghost" size="sm" className="gap-1 px-2 text-xs" onClick={() => fileInputRef.current?.click()} disabled={addComment.isPending}>
                                             <Upload className="h-3.5 w-3.5" aria-hidden="true" /> {t('Attach file')}
                                         </Button>
                                         <input
@@ -727,75 +731,74 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     {/* Details */}
                     <Card className="border-0 shadow-sm">
                         <CardHeader className="pb-3">
-                            <CardTitle className="text-base">{t("Details")}</CardTitle>
+                            <CardTitle className="flex items-center gap-2"><Info className="h-4 w-4 text-primary" aria-hidden="true" /> {t("Details")}</CardTitle>
                         </CardHeader>
-                        <CardContent className="space-y-3">
-                            <div className="flex justify-between gap-4 text-sm">
-                                <span className="shrink-0 text-muted-foreground">{t("Department")}</span>
-                                <span className="min-w-0 text-right font-medium">{ticket.queue?.name}</span>
+                        <CardContent className="space-y-3"><dl className="grid gap-3 sm:max-lg:grid-cols-2">
+                            <div className="text-sm">
+                                <dt className="text-xs text-muted-foreground">{t("Department")}</dt>
+                                <dd className="mt-0.5 font-medium">{ticket.queue?.name}</dd>
                             </div>
-                            <div className="flex justify-between gap-4 text-sm">
-                                <span className="shrink-0 text-muted-foreground">{t("Category")}</span>
-                                <span className="min-w-0 text-right font-medium">{ticket.category?.name ?? '—'}</span>
+                            <div className="text-sm">
+                                <dt className="text-xs text-muted-foreground">{t("Category")}</dt>
+                                <dd className="mt-0.5 font-medium">{ticket.category?.name ?? '—'}</dd>
                             </div>
                             {ticket.tagPermissions?.visible ? (
-                                <div className="flex justify-between gap-4 text-sm">
-                                    <span className="shrink-0 text-muted-foreground">{t("Tags")}</span>
+                                <div className="text-sm">
+                                    <dt className="text-xs text-muted-foreground">{t("Tags")}</dt>
                                     {ticketTags.length ? (
-                                        <div className="flex min-w-0 flex-wrap justify-end gap-1">
+                                        <dd className="mt-1 flex flex-wrap gap-1">
                                             {ticketTags.map((tag) => <TagChip key={tag.id} tag={tag} size="sm" unavailable={!tagFits(tag)} hint={tagHint(tag)} />)}
-                                        </div>
-                                    ) : <span className="font-medium">—</span>}
+                                        </dd>
+                                    ) : <dd className="mt-0.5 font-medium">—</dd>}
                                 </div>
                             ) : null}
-                            <div className="flex justify-between gap-4 text-sm">
-                                <span className="text-muted-foreground">{t("Requester")}</span>
-                                <span className="min-w-0 text-right font-semibold text-primary"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></span>
+                            <div className="text-sm">
+                                <dt className="text-xs text-muted-foreground">{t("Requester")}</dt>
+                                <dd className="mt-0.5 font-medium"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></dd>
                             </div>
-                            <div className="flex justify-between gap-4 text-sm">
-                                <span className="text-muted-foreground">{t("Assignees")}</span>
-                                <span className="min-w-0 text-right font-medium">{assignments.length ? assignments.map((assignment: any, index: number) => (
+                            <div className="text-sm">
+                                <dt className="text-xs text-muted-foreground">{t("Assignees")}</dt>
+                                <dd className="mt-0.5 font-medium">{assignments.length ? assignments.map((assignment: any, index: number) => (
                                     <span key={assignment.userId}>{index > 0 ? ', ' : null}<PersonName person={assignment.user} ticketId={ticket.id} hint={ticket.peopleHints?.[assignment.userId]} /></span>
-                                )) : t('Unassigned')}</span>
+                                )) : t('Unassigned')}</dd>
                             </div>
-                            <TicketTeams ticketId={ticket.id} teams={ticket.teams ?? []} isRequester={isRequester} />
                             {formAnswers.details.map((answer) => (
-                                <div key={answer.id} className="flex justify-between gap-4 text-sm">
-                                    <span className="line-clamp-2 max-w-[50%] shrink-0 text-muted-foreground" title={answer.label}>{answer.label}</span>
-                                    <span className="line-clamp-2 min-w-0 text-right font-medium" title={answer.text}>{answer.text}</span>
+                                <div key={answer.id} className="text-sm">
+                                    <dt className="text-xs text-muted-foreground">{answer.label}</dt>
+                                    <dd className="mt-0.5 line-clamp-2 font-medium" title={answer.text}>{answer.text}</dd>
                                 </div>
                             ))}
-                            {ticket.historicalForm ? (
-                                <div className="flex justify-between gap-4 text-sm">
-                                    <span className="text-muted-foreground">{t("Ticket form")}</span>
-                                    <span className="line-clamp-2 min-w-0 text-right font-medium" title={`${formName} · ${formVersion}`}>{formName}</span>
+                            {form && isAgent ? (
+                                <div className="text-sm">
+                                    <dt className="text-xs text-muted-foreground">{t("Ticket form")}</dt>
+                                    <dd className="mt-0.5 font-medium" title={`${formName} · ${formVersion}`}>{formName}</dd>
                                 </div>
                             ) : null}
-                            <Separator />
-                            <div className="flex justify-between gap-4 text-sm">
-                                <span className="text-muted-foreground">{t("Created")}</span>
-                                <span className="text-xs">{new Date(ticket.createdAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')}</span>
+                            <div className="text-sm">
+                                <dt className="text-xs text-muted-foreground">{t("Created")}</dt>
+                                <dd className="mt-0.5 font-medium">{formatDateMinute(ticket.createdAt, language)}</dd>
                             </div>
-                            <div className="flex justify-between gap-4 text-sm">
-                                <span className="text-muted-foreground">{t("Updated")}</span>
-                                <span className="text-xs">{new Date(ticket.updatedAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')}</span>
+                            <div className="text-sm">
+                                <dt className="text-xs text-muted-foreground">{t("Updated")}</dt>
+                                <dd className="mt-0.5 font-medium">{formatDateMinute(ticket.updatedAt, language)}</dd>
                             </div>
                             {ticket.dueAt && (
-                                <div className="flex justify-between gap-4 text-sm">
-                                    <span className="text-muted-foreground">{t("Due")}</span>
-                                    <span className={`text-xs ${ticket.slaInfo?.resolutionBreached ? 'text-destructive font-bold' : ''}`}>
-                                        {new Date(ticket.dueAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')}
-                                    </span>
+                                <div className="text-sm">
+                                    <dt className="text-xs text-muted-foreground">{t("Due")}</dt>
+                                    <dd className={`mt-0.5 font-medium ${ticket.slaInfo?.resolutionBreached ? 'text-destructive' : ''}`}>
+                                        {formatDateMinute(ticket.dueAt, language)}
+                                    </dd>
                                 </div>
                             )}
+                        </dl>
+                            <TicketTeams ticketId={ticket.id} teams={ticket.teams ?? []} isRequester={isRequester} />
                         </CardContent>
                     </Card>
-
                     {/* Actions */}
                     {isAgent && ticket.status !== 'WITHDRAWN' && (
                         <Card className="border-0 shadow-sm">
                             <CardHeader className="pb-3">
-                                <CardTitle className="text-base flex items-center gap-2">
+                                <CardTitle className="flex items-center gap-2">
                                     <Shield className="h-4 w-4 text-primary" /> {t("Actions")}
                                 </CardTitle>
                             </CardHeader>
@@ -806,7 +809,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         value={statusChoice(ticket.status, statusMode)}
                                         onValueChange={(v) => updateTicket.mutate({ status: v })}
                                     >
-                                        <SelectTrigger className="h-9" aria-label={t("Status")}>
+                                        <SelectTrigger aria-label={t("Status")}>
                                             <span><StatusBadge value={ticket.status} /></span>
                                         </SelectTrigger>
                                         <SelectContent>
@@ -821,7 +824,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
 
                                 <div className="space-y-3">
                                     <label className="text-xs font-medium text-muted-foreground">{t("Assignees")}</label>
-                                    {assignments.length === 0 ? <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("Unassigned")}</p> : (
+                                    {assignments.length === 0 ? <p className="text-sm text-muted-foreground">{t("Unassigned")}</p> : (
                                         <div className="space-y-2">
                                             {assignments.map((assignment: any) => (
                                                 <div key={assignment.id} className="flex items-center justify-between gap-2 rounded-md border p-2">
@@ -857,7 +860,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         value={ticket.priority}
                                         onValueChange={(v) => updateTicket.mutate({ priority: v })}
                                     >
-                                        <SelectTrigger className="h-9" aria-label={t("Priority")}>
+                                        <SelectTrigger aria-label={t("Priority")}>
                                             <span><PriorityBadge value={ticket.priority} /></span>
                                         </SelectTrigger>
                                         <SelectContent>
@@ -873,20 +876,15 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                 {/* Category selector for agents */}
                                 <div className="space-y-2">
                                     <label className="text-xs font-medium text-muted-foreground">{t("Category")}</label>
-                                    <Select
+                                    <ChoiceSelect aria-label={t("Category")}
                                         value={ticket.categoryId ?? 'none'}
-                                        onValueChange={(v) => updateTicket.mutate({ categoryId: v === 'none' ? null : v })}
-                                    >
-                                        <SelectTrigger className="h-9" aria-label={t("Category")}><SelectValue /></SelectTrigger>
-                                        <SelectContent>
-                                            {ticket.canLeaveUncategorized || !ticket.categoryId ? <SelectItem value="none">{t("No category")}</SelectItem> : null}
-                                            {/* The current category may be archived, or no longer offered for other tickets. */}
-                                            {ticket.category && !(categories ?? []).some((cat: any) => cat.id === ticket.categoryId) ? <SelectItem value={ticket.categoryId}>{ticket.category.name}</SelectItem> : null}
-                                            {(categories ?? []).map((cat: any) => (
-                                                <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
+                                        onChange={(v) => updateTicket.mutate({ categoryId: v === 'none' ? null : v })}
+                                        options={[
+                                            ...(ticket.canLeaveUncategorized || !ticket.categoryId ? [{ value: 'none', label: t("No category") }] : []),
+                                            // The current category may be archived, or no longer offered for other tickets.
+                                            ...(ticket.category && !(categories ?? []).some((cat: any) => cat.id === ticket.categoryId) ? [{ value: ticket.categoryId, label: ticket.category.name }] : []),
+                                            ...(categories ?? []).map((cat: any) => ({ value: cat.id, label: cat.name })),
+                                        ]} />
                                 </div>
 
                                 {/* Tags: applied after triage; only tags that fit the current department and category can be added */}
@@ -904,7 +902,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         ) : null}
                                         <TagPicker id="ticket-tags" className="w-full" options={tagOptions} selected={tagDraft ?? currentTagIds} onChange={setTagDraft} onOpenChange={commitTagDraft}
                                             label={t(ticketTags.length ? 'Edit tags' : 'Add tags')} emptyText={t('No tags are available for this department or category')} disabled={updateTicket.isPending} />
-                                        {unavailableTagCount > 0 ? <p className="text-[11px] text-muted-foreground">{t('Dashed tags do not apply to this department or category any more. They stay until you remove them.')}</p> : null}
+                                        {unavailableTagCount > 0 ? <p className="text-xs text-muted-foreground">{t('Dashed tags do not apply to this department or category any more. They stay until you remove them.')}</p> : null}
                                     </div>
                                 ) : null}
 
@@ -912,8 +910,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                 {ticket.status !== 'CLOSED' && ticket.status !== 'RESOLVED' && ticket.status !== 'WITHDRAWN' && (
                                     <Dialog open={escalateOpen} onOpenChange={setEscalateOpen}>
                                         <DialogTrigger asChild>
-                                            <Button variant="destructive" size="sm" className="w-full gap-2">
-                                                <ArrowUpCircle className="h-3.5 w-3.5" />
+                                            <Button variant="outline" className="w-full gap-2">
+                                                <ArrowUpCircle className="h-4 w-4" aria-hidden="true" />
                                                 {t("Escalate Ticket")}{ticket.escalationLevel > 0 ? t(' (Currently L{level})', { level: ticket.escalationLevel }) : ''}
                                             </Button>
                                         </DialogTrigger>
@@ -949,7 +947,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                             </div>
                                             <DialogFooter>
                                                 <Button variant="outline" onClick={() => setEscalateOpen(false)}>{t("Cancel")}</Button>
-                                                <Button variant="destructive" onClick={() => escalateTicket.mutate()}
+                                                <Button onClick={() => escalateTicket.mutate()}
                                                     disabled={escalateTicket.isPending} className="gap-2">
                                                     <ArrowUpCircle className="h-4 w-4" />
                                                     {t(escalateTicket.isPending ? 'Escalating...' : 'Escalate')}
@@ -973,7 +971,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                 onClick={() => setTimelineOpen((open) => !open)}
                                 aria-expanded={timelineOpen}
                             >
-                                <CardTitle className="text-base flex items-center gap-2">
+                                <CardTitle className="flex items-center gap-2">
                                     <MessageSquare className="h-4 w-4 text-primary" />
                                     {t("Timeline")}
                                     <Badge variant="secondary" className="text-xs">{timelineEvents.length}</Badge>
@@ -986,9 +984,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                 {timelineEvents.length > 0 ? (
                                     timelineEvents.map((event: any) => renderTimelineEntry(event, true))
                                 ) : (
-                                    <p className="rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
-                                        {t("No status, priority, assignment, or escalation events yet.")}
-                                    </p>
+                                    <EmptyState icon={MessageSquare} className="py-8">{t("No status, priority, assignment, or escalation events yet.")}</EmptyState>
                                 )}
                             </CardContent>
                         )}
@@ -997,7 +993,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     {/* Watchers. A team member has the Follow button instead. */}
                     {viaTeam ? null : <Card className="border-0 shadow-sm">
                         <CardHeader className="pb-3">
-                            <CardTitle className="text-base flex items-center gap-2">
+                            <CardTitle className="flex items-center gap-2">
                                 <User className="h-4 w-4 text-primary" /> {t("Watchers (")}{ticket.watchers?.length ?? 0})
                             </CardTitle>
                         </CardHeader>

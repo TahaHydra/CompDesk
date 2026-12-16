@@ -78,10 +78,10 @@ export function TicketTeams({ ticketId, teams, isRequester }: { ticketId: string
     if (!teams.length) return null;
     if (!isRequester) {
         return (
-            <div className="flex justify-between gap-4 text-sm">
-                <span className="shrink-0 text-muted-foreground">{t('Shared with')}</span>
-                <span className="min-w-0 text-right font-medium">{teams.map((team) => team.name).join(', ')}</span>
-            </div>
+            <dl className="text-sm">
+                <dt className="text-xs text-muted-foreground">{t('Shared with')}</dt>
+                <dd className="mt-0.5 font-medium">{teams.map((team) => team.name).join(', ')}</dd>
+            </dl>
         );
     }
     return (

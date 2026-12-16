@@ -35,7 +35,7 @@ export function TagChip({ tag, hint, unavailable = false, size = 'md', onRemove,
             tabIndex={hint ? 0 : undefined}
             className={cn(
                 'inline-flex max-w-full items-center gap-1.5 rounded-full border font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                size === 'sm' ? 'px-2 text-[11px] leading-5' : 'px-2.5 py-0.5 text-xs',
+                size === 'sm' ? 'px-2 text-xs leading-5' : 'px-2.5 py-0.5 text-xs',
                 unavailable && 'border-dashed border-muted-foreground/60 opacity-70',
                 className,
             )}

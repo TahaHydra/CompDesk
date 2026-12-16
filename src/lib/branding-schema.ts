@@ -19,8 +19,16 @@ export const SHIPPED_BRANDING_TEXT = {
     loginDescription: 'Sign in to access your helpdesk portal.',
 } as const;
 
-export function localizedBrandingText(key: keyof typeof SHIPPED_BRANDING_TEXT, value: string, t: (key: string) => string): string {
-    return value === SHIPPED_BRANDING_TEXT[key] ? t(value) : value;
+/** What setup writes in French. Like the English text, it follows the reader until someone changes it. */
+const FRENCH_SETUP_DESCRIPTION = 'Connectez-vous pour accéder à votre portail d’assistance.';
+
+export function localizedBrandingText(key: keyof typeof SHIPPED_BRANDING_TEXT, value: string, t: (key: string, values?: Record<string, string | number>) => string): string {
+    if (value === SHIPPED_BRANDING_TEXT[key]) return t(value);
+    // Setup greets with the name of the application: “Welcome to Support Acme”.
+    const name = key === 'loginHeading' && /^(?:Welcome to|Bienvenue sur) (.+)$/.exec(value)?.[1];
+    if (name) return t('Welcome to {name}', { name });
+    if (key === 'loginDescription' && value === FRENCH_SETUP_DESCRIPTION) return t(SHIPPED_BRANDING_TEXT.loginDescription);
+    return value;
 }
 
 export const PROJECT_LINK_AUDIENCES = ['everyone', 'staff', 'nobody'] as const;

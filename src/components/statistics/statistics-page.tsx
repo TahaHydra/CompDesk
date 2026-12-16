@@ -5,10 +5,13 @@ import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { ChartColumn, RefreshCw } from 'lucide-react';
 import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Button } from '@/components/ui/button';
+import { ChoiceSelect } from '@/components/ui/choice-select';
+import { EmptyState } from '@/components/ui/empty-state';
+import { SegmentedLinks } from '@/components/ui/segmented-links';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FIRST_AGENT_PAGE, FIRST_REPORT_YEAR, PERIODS, periodParams, reportPeriod, type DepartmentReport, type Overview, type PerformanceReport } from '@/lib/statistics';
 import { cn } from '@/lib/utils';
@@ -100,45 +103,28 @@ function Report({ report }: { report: Statistics['report'] }) {
 
     return (
         <div className="space-y-6">
-            <PageHeader className="flex-row items-start" title={t('Statistics')} description={description ? t(description) : undefined}>
-                <Button variant="outline" size="icon" aria-label={t('Refresh')} title={t('Refresh')} disabled={isFetching} onClick={() => void refetch()}>
-                    <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} />
+            <PageHeader icon={ChartColumn} title={t('Statistics')} description={description ? t(description) : undefined}>
+                <Button variant="outline" className="gap-2" disabled={isFetching} onClick={() => void refetch()}>
+                    <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} aria-hidden="true" />{t('Refresh')}
                 </Button>
             </PageHeader>
 
             {role && role !== 'USER' && (
-                <nav aria-label={t('Statistics')} className={cn('grid rounded-lg bg-muted p-1 text-sm font-medium sm:inline-flex sm:flex-wrap', manager ? 'grid-cols-2' : 'grid-cols-3')}>
-                    {tabs.map((tab) => {
-                        // A department visible in the inbox may be outside management scope.
-                        const target = new URLSearchParams(filters);
-                        if (tab === 'agents' && report !== 'agents' && role === 'ADMIN') target.delete('queueId');
-                        return (
-                            <Link key={tab} href={pages[tab].path + '?' + target} aria-current={report === tab ? 'page' : undefined}
-                                className={cn('flex min-w-0 items-center justify-center rounded-md px-1 py-2 text-center text-xs [overflow-wrap:anywhere] sm:px-3 sm:text-sm',
-                                    report === tab ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
-                                {t(pages[tab].label)}
-                            </Link>
-                        );
-                    })}
-                </nav>
+                <SegmentedLinks label={t('Statistics')} items={tabs.map((tab) => {
+                    // A department visible in the inbox may be outside management scope.
+                    const target = new URLSearchParams(filters);
+                    if (tab === 'agents' && report !== 'agents' && role === 'ADMIN') target.delete('queueId');
+                    return { key: tab, href: pages[tab].path + '?' + target, label: t(pages[tab].label), active: report === tab };
+                })} />
             )}
 
             {report !== 'departments' && (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('Reporting period')}>
-                        <div className="inline-flex flex-wrap rounded-lg border bg-card p-1">
-                        {PERIODS.map((days) => (
-                            <Button key={days} size="sm" variant={days === period ? 'default' : 'ghost'} asChild>
-                                <Link scroll={false} replace href={periodHref(days)}
-                                    aria-current={days === period ? 'true' : undefined}>
-                                    {t('{count} days', { count: days })}
-                                </Link>
-                            </Button>
-                        ))}
-                        </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <SegmentedLinks label={t('Reporting period')} items={PERIODS.map((days) => ({ key: String(days), href: periodHref(days), label: t('{count} days', { count: days }), active: days === period, scroll: false, replace: true }))} />
                         <Select value={typeof period === 'number' ? '' : String(period.year)}
                             onValueChange={(year) => router.replace(periodHref({ year: Number(year) }), { scroll: false })}>
-                            <SelectTrigger aria-label={t('Calendar year')} className="w-44">
+                            <SelectTrigger aria-label={t('Calendar year')} className="w-36">
                                 <SelectValue placeholder={t('Calendar year')} />
                             </SelectTrigger>
                             <SelectContent>
@@ -149,13 +135,8 @@ function Report({ report }: { report: Statistics['report'] }) {
                         </Select>
                     </div>
                     {!error && data && data.departments.length > 0 && (
-                        <Select value={queueId ?? 'all'} onValueChange={selectDepartment}>
-                            <SelectTrigger aria-label={t('Department')} className="sm:w-80"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">{t(report === 'agents' && role === 'ADMIN' ? 'All managed departments' : 'All visible departments')}</SelectItem>
-                                {data.departments.map((dept) => <SelectItem key={dept.id} value={dept.id}>{dept.name}</SelectItem>)}
-                            </SelectContent>
-                        </Select>
+                        <ChoiceSelect aria-label={t('Department')} className="sm:w-60 xl:w-72" value={queueId ?? 'all'} onChange={selectDepartment}
+                            options={[{ value: 'all', label: t(report === 'agents' && role === 'ADMIN' ? 'All managed departments' : 'All visible departments') }, ...data.departments.map((dept) => ({ value: dept.id, label: dept.name }))]} />
                     )}
                 </div>
             )}
@@ -175,9 +156,7 @@ function Report({ report }: { report: Statistics['report'] }) {
                     <div className="h-80 animate-pulse rounded-xl bg-muted" />
                 </div>
             ) : role !== 'USER' && !data.departments.length ? (
-                <p className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-                    {t(report === 'agents' && role === 'ADMIN' ? 'You do not manage any departments.' : 'No departments available')}
-                </p>
+                <EmptyState>{t(report === 'agents' && role === 'ADMIN' ? 'You do not manage any departments.' : 'No departments available')}</EmptyState>
             ) : data.report === 'overview' ? (
                 <TicketOverview key={query} data={data} queueId={queueId} />
             ) : data.report === 'departments' ? (
