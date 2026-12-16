@@ -128,7 +128,7 @@ Each level always shows its name beside its color, so color is never the only cu
 
 Agents see **Department Inbox** for departments and categories assigned directly or through a group. An agent of selected categories sees only those categories and their tickets, in the inbox, in search and when creating a ticket. They can claim/assign tickets, change permitted status/priority values, add internal notes, use saved replies, and escalate tickets.
 
-**Internal notes** use the same editor with an amber border. Screenshots pasted into an internal note are internal attachments, never shown to the requester. A public reply cannot show an internal attachment. An internal note is sent to the other agents assigned to the ticket and to the staff who follow it, never to the requester. Every staff member who can open the ticket can still read it.
+**Internal notes** use the same editor with an amber border. Only staff with ticket access can read them and see their attachments. A public reply cannot show an internal attachment. Other staff assigned to the ticket or following it receive a notification.
 
 **Follow** on a ticket tells you about its replies, changes and internal notes without taking it; **Unfollow** stops it. Claiming or being assigned a ticket is enough to be told about it. On a phone, the buttons at the top of a ticket show only their icons.
 
@@ -155,7 +155,7 @@ CompDesk tells the people involved in a ticket, not everyone who may open it. An
 
 | Who | Replies, status and priority changes | Internal notes |
 | --- | --- | --- |
-| The requester | Yes | Never |
+| The requester | Yes | Only if also assigned as staff |
 | Agents assigned to the ticket | Yes | Yes |
 | Staff who follow the ticket | Yes | Yes |
 | Team members who follow a shared ticket | Yes | Never |
@@ -163,7 +163,7 @@ CompDesk tells the people involved in a ticket, not everyone who may open it. An
 | The person who made the change | No | No |
 
 - **New tickets.** The requester receives a confirmation. Agents are not emailed or subscribed: they find new tickets in the dashboard and **Department Inbox**, and are told about a ticket once they claim it or are assigned to it. Claiming a new ticket sends the claimer one assignment email; the requester is told the status changed.
-- **Following.** Agents and administrators can **Follow** any ticket they can open, and **Unfollow** it. Opening or answering a ticket never subscribes staff. A requester who answers a colleague's ticket shared through a team follows it, as before. The requester of a ticket is always told and has no Follow button.
+- **Following.** Agents and administrators can **Follow** tickets they can open, except their own requests. Opening or answering a ticket never subscribes staff. A requester who answers a colleague's ticket shared through a team follows it. The person who submitted the request has no Follow button. **Unfollow** stops updates from following. Assignment still sends notifications.
 - **Assignment.** Being assigned is enough. Someone removed from a ticket stops hearing about it unless they follow it.
 - **The bell** in the top bar uses the same rules: it lists activity on tickets you requested, are assigned to or follow. Following a ticket shows its earlier activity there too; unfollowing hides it again.
 - **Checked before sending.** Just before an email leaves, CompDesk checks that its recipient is still active, still involved in the ticket and can still open it. Emails for someone removed, unsubscribed or disabled in the meantime are skipped and appear as *Ticket or recipient is no longer eligible* in **Logs → Email**.

@@ -67,6 +67,19 @@ describe('attachment previews', () => {
         expect(Buffer.byteLength(preview.text)).toBeLessThanOrEqual(PREVIEW_LIMITS.textBytes);
     });
 
+    it('detects the separator outside quoted headers and preserves empty fields', () => {
+        expect(parseCsv('"Name, office";Note\r\n"Lee, Paris";ok').rows).toEqual([['Name, office', 'Note'], ['Lee, Paris', 'ok']]);
+        expect(parseCsv('"a; b; c"\tOffice\n""\tParis').rows).toEqual([['a; b; c', 'Office'], ['', 'Paris']]);
+        expect(parseCsv('Name\n""').rows).toEqual([['Name'], ['']]);
+    });
+
+    it('reports clipped cells and columns even when the last row ends in a newline', () => {
+        expect(parseCsv('x'.repeat(PREVIEW_LIMITS.cellCharacters + 1)).truncated).toBe(true);
+        const row = 'x,'.repeat(PREVIEW_LIMITS.tableColumns) + 'x\n';
+        expect(parseCsv(row.repeat(PREVIEW_LIMITS.tableRows)).truncated).toBe(true);
+        expect(parseCsv('x\n'.repeat(PREVIEW_LIMITS.tableRows)).truncated).toBe(false);
+    });
+
     it('reads CSV with quotes and either separator, and never evaluates formulas', async () => {
         expect(parseCsv('Name;Note\n"Dupont, Jean";"He said ""hi"""\r\nX;=HYPERLINK("https://evil.example")').rows).toEqual([
             ['Name', 'Note'], ['Dupont, Jean', 'He said "hi"'], ['X', '=HYPERLINK("https://evil.example")'],

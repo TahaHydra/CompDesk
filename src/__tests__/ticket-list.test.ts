@@ -45,6 +45,12 @@ describe('the address of a list', () => {
         expect(parse('status=WITHDRAWN,X&priority=X&sort=password&page=-2&limit=900&from=yesterday')).toEqual({ ...NO_FILTERS, limit: 50 });
     });
 
+    it('ignores impossible dates in bookmarked filters and keeps leap days', () => {
+        expect(parse('from=2026-02-29&to=2026-13-01')).toEqual(NO_FILTERS);
+        expect(parse('from=0000-01-01&to=9999-12-31')).toEqual(NO_FILTERS);
+        expect(parse('from=2028-02-29&to=2028-04-31')).toMatchObject({ from: '2028-02-29', to: '' });
+    });
+
     it('asks the server for whole local days', () => {
         const query = ticketApiQuery(parse('from=2026-12-14&to=2026-12-15&page=2'), { view: 'my', limit: 20, order: { column: 'createdAt', direction: 'desc' } });
         expect(query.get('createdFrom')).toBe(new Date(2026, 11, 14).toISOString());

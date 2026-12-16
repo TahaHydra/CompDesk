@@ -66,8 +66,11 @@ describe('Phase 2 ticket authorization and search', () => {
         expect(lastWhere().AND[0]).toEqual({});
     });
 
-    it('searches requester, assignee, exact IDs, tags, categories, and departments', () => {
-        const serialized = JSON.stringify(buildTicketTextSearch('needle'));
+    it('searches requester, assignee, exact IDs, tags, categories, and departments', async () => {
+        expect(JSON.stringify(buildTicketTextSearch('needle'))).not.toContain('"email"');
+        mockAuth.mockResolvedValue(session('AGENT'));
+        await getTickets(request('search=needle'));
+        const serialized = JSON.stringify(lastWhere());
         for (const field of ['requesterId', 'assignments', 'userId', 'requester', 'user', 'email', 'tags', 'category', 'queue']) {
             expect(serialized).toContain(`"${field}"`);
         }

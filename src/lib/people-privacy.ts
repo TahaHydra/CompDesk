@@ -111,14 +111,26 @@ export function visibleFieldsFor(
     contextQueueIds: readonly string[],
     options: VisibilityOptions = {},
 ): VisibleFields {
-    if (viewer.id === subject.id || viewer.role === 'SUPER_ADMIN') {
+    if (viewer.id === subject.id) return { email: true, language: true, jobTitle: true };
+    return visibleFieldsForRole(policy, viewer, subject.role, contextQueueIds, options);
+}
+
+/** Visibility for someone other than the viewer, also used to filter contacts before pagination. */
+export function visibleFieldsForRole(
+    policy: PeoplePrivacyPolicy,
+    viewer: PrivacyViewer,
+    role: Role,
+    contextQueueIds: readonly string[],
+    options: VisibilityOptions = {},
+): VisibleFields {
+    if (viewer.role === 'SUPER_ADMIN') {
         return { email: true, language: true, jobTitle: true };
     }
     if (options.subjectIsTicketRequester && viewer.role !== 'USER' && policy.requesterVisibleToHandlers) {
         return { email: true, language: true, jobTitle: true };
     }
     const viewerRank = effectiveViewerRank(viewer, contextQueueIds);
-    const subjectRank = RANK[subject.role];
+    const subjectRank = RANK[role];
     const isStaff = viewer.role !== 'USER';
     return {
         email: levelAllows(policy.email, viewerRank, subjectRank, isStaff),

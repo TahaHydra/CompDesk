@@ -264,9 +264,12 @@ Requesters:
 - `GET /api/tickets?view=team` lists the tickets colleagues share. Every other `view` keeps returning the caller's own tickets.
 - `POST /api/tickets` accepts `sharedTeamIds`. Without it, each team's `sharing` decides. Teams the requester is not in are ignored.
 - `PUT /api/tickets/[id]/teams` takes `{ "teamId": "uuid", "shared": true }`, from the ticket's requester only.
-- `PUT /api/tickets/[id]/follow` takes `{ "following": true }`, from a team member who can read the ticket.
 
-`GET /api/tickets/[id]` adds `teams`, `following` (null unless the ticket was opened through a team) and `conversationPermissions.canReply`.
+`PUT /api/tickets/[id]/follow` takes `{ "following": true }` to follow or `{ "following": false }` to unfollow. Staff and team members can follow tickets they can open unless they are the requester.
+
+`GET /api/tickets/[id]` adds `teams`, `following` (null when the caller cannot follow) and `conversationPermissions.canReply`.
+
+In `GET /api/tickets`, requester and assignee email fields match searches only when the caller can see the address. Team searches exclude both email fields. Requester and team lists exclude internal notes from `_count.timeline`. These rules also apply when filtering and paging through results.
 
 ## Ticket Templates
 

@@ -163,18 +163,33 @@ export async function textPreview(filePath: string): Promise<{ kind: 'text'; tex
     return { kind: 'text', text: decodeText(data, truncated), truncated };
 }
 
+/** Count separators in the first record, ignoring punctuation and line breaks inside quotes. */
+function csvDelimiter(text: string) {
+    const counts = new Map([[',', 0], [';', 0], ['\t', 0]]);
+    let quoted = false;
+    for (const character of text) {
+        // A doubled quote toggles twice, leaving the surrounding field quoted.
+        if (character === '"') quoted = !quoted;
+        if (quoted) continue;
+        if (character === '\r' || character === '\n') break;
+        const count = counts.get(character);
+        if (count !== undefined) counts.set(character, count + 1);
+    }
+    return [...counts].sort((a, b) => b[1] - a[1])[0][0];
+}
+
 /** Splits CSV text into rows, with quoted fields. Values are only ever displayed: formulas are never evaluated. */
 export function parseCsv(text: string): { rows: string[][]; truncated: boolean } {
-    const firstLine = text.slice(0, text.search(/\r?\n|$/));
-    const delimiter = (firstLine.match(/;/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? ';'
-        : (firstLine.match(/\t/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? '\t' : ',';
+    const delimiter = csvDelimiter(text);
     const rows: string[][] = [];
     let row: string[] = [];
     let cell = '';
     let quoted = false;
     let truncated = false;
     const pushCell = () => {
-        if (row.length < PREVIEW_LIMITS.tableColumns) row.push(cell.length > PREVIEW_LIMITS.cellCharacters ? `${cell.slice(0, PREVIEW_LIMITS.cellCharacters)}…` : cell);
+        const clipped = cell.length > PREVIEW_LIMITS.cellCharacters;
+        if (clipped) truncated = true;
+        if (row.length < PREVIEW_LIMITS.tableColumns) row.push(clipped ? `${cell.slice(0, PREVIEW_LIMITS.cellCharacters)}…` : cell);
         else truncated = true;
         cell = '';
     };
@@ -193,10 +208,10 @@ export function parseCsv(text: string): { rows: string[][]; truncated: boolean }
             pushCell();
             rows.push(row);
             row = [];
-            if (rows.length >= PREVIEW_LIMITS.tableRows) { truncated = index < text.length - 1; break; }
+            if (rows.length >= PREVIEW_LIMITS.tableRows) { truncated ||= index < text.length - 1; break; }
         } else cell += character;
     }
-    if (rows.length < PREVIEW_LIMITS.tableRows && (cell !== '' || row.length > 0)) { pushCell(); rows.push(row); }
+    if (rows.length < PREVIEW_LIMITS.tableRows && text && !/[\r\n]$/.test(text)) { pushCell(); rows.push(row); }
     return { rows, truncated };
 }
 

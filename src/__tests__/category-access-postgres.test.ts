@@ -141,6 +141,35 @@ suite('tickets follow department, category and organization grants', () => {
     }, 120_000);
     afterAll(async () => { await drop?.(); }, 30_000);
 
+    it('matches email only where the ticket would show that contact, including totals', async () => {
+        const search = async (viewer: string, value: string) => {
+            as(viewer);
+            const result = await listTickets(request('/api/tickets?view=all&search=' + encodeURIComponent(value)));
+            expect(result.status).toBe(200);
+            const { tickets, pagination } = await result.json();
+            expect(pagination.total).toBe(tickets.length);
+            return tickets.map((row: { id: string }) => row.id);
+        };
+        const email = 'deptAgent@example.test';
+        expect(await search('requester', email)).toEqual([]);
+        expect(await search('requester', 'deptAgent')).toEqual([ticket.hardware]);
+        expect(await search('deptAgent', email)).toEqual([ticket.hardware]);
+        expect(await search('deptAgent', 'idleAgent@example.test')).toEqual([]);
+        expect(await search('orgAdmin', email)).toEqual([ticket.hardware]);
+        expect(await search('superAdmin', email)).toEqual([ticket.hardware]);
+        expect(await search('deptAgent', 'requester@example.test')).toHaveLength(EXPECTED.deptAgent.length);
+
+        // The department admin handles auth as an agent but administers payroll.
+        await db.ticketAssignee.createMany({ data: [ticket.auth, ticket.payroll].map((ticketId) => ({
+            ticketId, userId: people.mixedAgent.id, assignedById: people.superAdmin.id,
+        })) });
+        try {
+            expect(await search('deptAdmin', 'mixedAgent@example.test')).toEqual([ticket.payroll]);
+        } finally {
+            await db.ticketAssignee.deleteMany({ where: { userId: people.mixedAgent.id, ticketId: { in: [ticket.auth, ticket.payroll] } } });
+        }
+    });
+
     it.each(Object.keys(EXPECTED))('gives %s the same tickets through every rule', async (name) => {
         const { id, role } = people[name];
         const expected = [...EXPECTED[name]].sort();

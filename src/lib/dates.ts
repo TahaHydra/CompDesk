@@ -15,13 +15,16 @@ export function formatDateMinute(value: string | Date, language: AppLanguage) {
 
 /**
  * A calendar day stored as `YYYY-MM-DD`, such as the answer to a date field. It has no time, so no time
- * zone may move it. Anything else is returned as it was written.
+ * zone may move it. Return null for malformed or nonexistent days.
  */
-export function formatCalendarDay(value: string, language: AppLanguage) {
+export function parseCalendarDay(value: string) {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
     // JavaScript would turn 31 February into 3 March.
-    const exists = day && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
-    return exists ? day.toLocaleDateString(dateLocale(language), { timeZone: 'UTC' }) : value;
+    return day && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value) ? day : null;
+}
+
+export function formatCalendarDay(value: string, language: AppLanguage) {
+    return parseCalendarDay(value)?.toLocaleDateString(dateLocale(language), { timeZone: 'UTC' }) ?? value;
 }
 
 /** Today, or another moment, as a `YYYY-MM-DD` day in the reader's time zone. */

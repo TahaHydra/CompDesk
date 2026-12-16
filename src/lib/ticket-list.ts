@@ -1,4 +1,4 @@
-import { startOfDay } from '@/lib/dates';
+import { parseCalendarDay, startOfDay } from '@/lib/dates';
 
 /**
  * Filters, order and page of a ticket list. The page URL holds them, so a list can be reloaded,
@@ -18,7 +18,6 @@ export const PAGE_SIZES = [10, 20, 50] as const;
 const STATUSES = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT', 'RESOLVED', 'CLOSED'];
 const PRIORITIES = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface TicketFilters {
     /** Null while the address names no scope; each page then picks its own. */
@@ -57,7 +56,12 @@ export function parseTicketFilters(params: URLSearchParams): TicketFilters {
     const statuses = list(params.get('status')).flatMap((status) => status.toLowerCase() === 'pending' ? ['PENDING_USER', 'PENDING_AGENT'] : [status]);
     const column = TICKET_SORTS.find((value) => value === params.get('sort'));
     const limit = positive(params.get('limit'));
-    const day = (name: string) => { const value = params.get(name) ?? ''; return DAY.test(value) ? value : ''; };
+    const day = (name: string) => {
+        const value = params.get(name) ?? '';
+        const year = parseCalendarDay(value)?.getUTCFullYear();
+        // Local Date constructors remap years 0–99. The last year also needs a four-digit next day.
+        return year && year >= 100 && year < 9999 ? value : '';
+    };
     return {
         view: params.get('view'),
         search: (params.get('search') ?? '').trim(),

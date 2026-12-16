@@ -288,11 +288,16 @@ suite('ticket notifications follow involvement, not access', () => {
 
     it('removes the followers that earlier versions added automatically, and keeps requesters and teams', async () => {
         const ticketId = await file();
+        // GLPI writes its own observer list instead of subscribing the department.
+        const importedId = await file('Imported printer ticket');
+        await db.glpiImportRecord.create({ data: { source: 'desk', kind: 'ticket', targetId: importedId } });
+        await db.ticketWatcher.create({ data: { ticketId: importedId, userId: id('agentB') } });
         // What an earlier version left behind: every department agent and the requester followed each new ticket.
         await db.ticketWatcher.createMany({ data: ['requester', 'agentA', 'agentB', 'admin'].map((name) => ({ ticketId, userId: id(name) })) });
         const migration = readFileSync(path.join(process.cwd(), 'prisma', 'migrations', '20261216150000_involvement_notifications', 'migration.sql'), 'utf8');
         const cleanup = migration.slice(migration.indexOf('DELETE FROM'));
         await db.$executeRawUnsafe(cleanup);
+        expect(await db.ticketWatcher.count({ where: { ticketId: importedId, userId: id('agentB') } })).toBe(1);
         expect((await db.ticketWatcher.findMany({ where: { ticketId } })).map(({ userId }) => nameOf(userId))).toEqual(['requester']);
         await queued(ticketId);
         await comment('requester', ticketId, 'After the upgrade');

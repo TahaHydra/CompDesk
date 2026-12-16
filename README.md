@@ -70,9 +70,13 @@ CompDesk is a self-hosted helpdesk for small organizations: department-scoped ti
 
 ## What it provides
 
+Upgrading from beta.7? Read the [beta.8 upgrade notes](docs/releases/v0.9.0-beta.8.md#upgrade-and-rollback) before deploying this source. Existing private department memberships can grant request access, and staff notifications change.
+
 - Department-scoped ticket routing, searchable queues, templates, custom fields, SLA policies, escalation, tags, comments, internal notes, and immutable timeline history.
 - Four server-enforced roles: User, Agent, department Admin, and Super Admin. Agents can be limited to selected categories of a department.
 - Optional organizations that group departments under their own administrators, off by default.
+- Optional teams that let requesters share tickets with colleagues in selected departments. Team access excludes internal notes and files.
+- Staff notifications for assigned and followed tickets. New requests appear in the department inbox.
 - Local credentials and optional Microsoft Entra ID or OpenID Connect sign-in, with a client secret or a certificate.
 - Runtime branding, SMTP or Microsoft 365 notifications, signed webhooks, and department-scoped external API clients.
 - Formatted replies and descriptions with inline screenshots, stored as validated structured content rather than HTML.

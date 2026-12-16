@@ -1,4 +1,6 @@
-import { Prisma, type Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
+import { visibleFieldsForRole } from '@/lib/people-privacy';
+import type { PrivacyContext } from '@/lib/people-privacy-server';
 import { ticketScopeWhere, type StaffScope } from '@/lib/permissions';
 
 /** `team` holds the tickets colleagues share with a requester; see src/lib/teams.ts. */
@@ -48,8 +50,29 @@ export function ticketBuiltInVisibilityWhere(fieldKey: string, role: Role): Pris
     return { AND: [gate({ fieldKey }), gate({ builtIn: fieldKey.toUpperCase() })] };
 }
 
-/** Without `emails`, a search cannot be used to guess an address the viewer is not shown. */
-export function buildTicketTextSearch(search: string, role: Role = 'USER', emails = true): Prisma.TicketWhereInput {
+/** Apply the same contact policy to matches, counts and sorted pages as to the returned people. */
+function emailMatches(search: string, { viewer, policy }: PrivacyContext): Prisma.TicketWhereInput[] {
+    const managed = [...viewer.administeredQueueIds];
+    const matches = (requester: boolean, queues: string[]): Prisma.TicketWhereInput => {
+        const roles = Object.values(Role).filter((role) =>
+            visibleFieldsForRole(policy, viewer, role, queues, { subjectIsTicketRequester: requester }).email);
+        const person: Prisma.UserWhereInput = {
+            email: { contains: search, mode: 'insensitive' },
+            OR: [{ id: viewer.id }, { role: { in: roles } }],
+        };
+        return {
+            ...(queues.length ? { queueId: { in: queues } } : {}),
+            ...(requester ? { requester: { is: person } } : { assignments: { some: { user: person } } }),
+        };
+    };
+    // Department administrators have agent rights everywhere and additional rights only in managed queues.
+    const conditions = [matches(true, []), matches(false, [])];
+    if (managed.length) conditions.push(matches(true, managed), matches(false, managed));
+    return conditions;
+}
+
+/** Team lists and callers without a privacy context never match email addresses. */
+export function buildTicketTextSearch(search: string, role: Role = 'USER', privacy?: PrivacyContext): Prisma.TicketWhereInput {
     return {
         OR: [
             { id: search },
@@ -58,10 +81,9 @@ export function buildTicketTextSearch(search: string, role: Role = 'USER', email
             { AND: [ticketBuiltInVisibilityWhere('description', role), { description: { contains: search, mode: 'insensitive' } }] },
             { requesterId: search },
             { requester: { is: { name: { contains: search, mode: 'insensitive' } } } },
-            ...(emails ? [{ requester: { is: { email: { contains: search, mode: 'insensitive' as const } } } }] : []),
             { assignments: { some: { userId: search } } },
             { assignments: { some: { user: { name: { contains: search, mode: 'insensitive' } } } } },
-            ...(emails ? [{ assignments: { some: { user: { email: { contains: search, mode: 'insensitive' as const } } } } }] : []),
+            ...(privacy ? emailMatches(search, privacy) : []),
             { AND: [ticketBuiltInVisibilityWhere('tags', role), { tags: { some: { tag: { name: { contains: search, mode: 'insensitive' } } } } }] },
             { category: { is: { name: { contains: search, mode: 'insensitive' } } } },
             { queue: { is: { name: { contains: search, mode: 'insensitive' } } } },

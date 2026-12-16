@@ -126,7 +126,8 @@ export async function GET(req: NextRequest) {
 
         const tagIds = parseIds(searchParams.get('tagIds'), 20);
         if (tagIds.length > 0) conditions.push(ticketBuiltInVisibilityWhere('tags', role), buildTicketTagFilter(tagIds, 'any'));
-        if (search) conditions.push(buildTicketTextSearch(search, role, view !== 'team'));
+        const privacy = await loadPrivacyContext(session.user);
+        if (search) conditions.push(buildTicketTextSearch(search, role, view === 'team' ? undefined : privacy));
 
         const where: Prisma.TicketWhereInput = { AND: conditions };
         const order = parseTicketFilters(searchParams).order ?? DEFAULT_ORDER;
@@ -145,7 +146,9 @@ export async function GET(req: NextRequest) {
                         orderBy: { assignedAt: 'asc' },
                     },
                     tags: { include: { tag: { include: { scopes: { select: { queueId: true, categoryId: true } } } } } },
-                    _count: { select: { timeline: true } },
+                    _count: { select: {
+                        timeline: role === 'USER' ? { where: { type: { not: 'INTERNAL_NOTE' } } } : true,
+                    } },
                 },
                 ...(pageIds ? {} : { orderBy: databaseOrder(order), ...slice }),
             }),
@@ -162,7 +165,6 @@ export async function GET(req: NextRequest) {
             : [];
         const slaMap = new Map(slaPolicies.map((sla) => [`${sla.queueId}:${sla.priority}`, sla.resolutionMinutes] as const));
         const now = Date.now();
-        const privacy = await loadPrivacyContext(session.user);
         const enrichedTickets = tickets.map((ticket) => {
             const slaBreached = resolutionSlaBreached(ticket, slaMap.get(`${ticket.queueId}:${ticket.priority}`), now);
             const projected = projectTicketFormForRole(ticket, role);

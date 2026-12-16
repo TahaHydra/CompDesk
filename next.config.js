@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     output: 'standalone',
+    // Keep server.js beside the assets even when a parent directory has another lockfile.
+    outputFileTracingRoot: __dirname,
     poweredByHeader: false,
     // npm run verify lints first with ESLint 9; skip Next 15's deprecated lint wrapper.
     eslint: { ignoreDuringBuilds: true },

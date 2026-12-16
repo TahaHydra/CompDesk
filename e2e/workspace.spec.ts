@@ -276,6 +276,8 @@ test('a long list is searched by typing any part of a name, and pages name thems
 });
 
 test('lists and menus of the administration fit small screens and stay reachable', async ({ browser }) => {
+    // This covers 39 page loads, each waiting for network idle before measuring the layout.
+    test.slow();
     for (const width of [360, 768, 1024]) {
         const page = await openAs(browser, 'superAdmin', 'fr', { width, height: 768 });
         for (const route of ['/dashboard', '/tickets', '/queue', '/statistics', '/help', '/admin/departments', '/admin/categories', '/admin/templates', '/admin/tags', '/admin/users', '/admin/help', '/admin/logs', '/profile']) {
@@ -691,7 +693,11 @@ test('a team lets a requester read and answer a colleague ticket, as its request
     await page.getByRole('textbox', { name: 'Reply' }).fill('I can confirm this invoice.');
     await page.getByRole('button', { name: 'Send Reply' }).click();
     await expect(page.locator('[data-conversation-author="self"]')).toContainText('I can confirm this invoice.');
-    await expect(page.getByRole('button', { name: 'Following' })).toBeVisible();
+    const unfollow = page.getByRole('button', { name: 'Unfollow', exact: true });
+    await expect(unfollow).toBeVisible();
+    await unfollow.click();
+    await page.getByRole('button', { name: 'Follow', exact: true }).click();
+    await expect(unfollow).toBeVisible();
     await expectAccessible(page);
 
     // Lowering the right takes effect on the open page, then turning teams off closes the ticket.

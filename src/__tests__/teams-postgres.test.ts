@@ -127,6 +127,19 @@ suite('teams share tickets between requesters and nothing else', () => {
     beforeEach(() => enable(true));
     afterEach(() => db.ticket.deleteMany({}));
 
+    it('counts only visible activity in personal and shared ticket lists', async () => {
+        const ticket = await file('owner', 'it');
+        await entry(ticket.id, 'agent');
+        await entry(ticket.id, 'agent', 'INTERNAL_NOTE');
+        for (const [name, view] of [['owner', 'my'], ['reader', 'team'], ['agent', 'queue']]) {
+            as(name);
+            const detail = await (await openTicket(request('/x'), params(ticket.id))).json();
+            const list = await (await listTickets(request('/api/tickets?view=' + view))).json();
+            expect(detail.timeline).toHaveLength(name === 'agent' ? 3 : 2);
+            expect(list.tickets[0]._count.timeline).toBe(detail.timeline.length);
+        }
+    });
+
     it('gives each person exactly the actions of their right', async () => {
         const ticket = await file('owner', 'it');
         const reply = await entry(ticket.id, 'owner');

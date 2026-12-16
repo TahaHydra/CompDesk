@@ -84,17 +84,17 @@ describe('ticket email layout', () => {
         expect(html.match(/<style>([\s\S]*?)<\/style>/)![1].trim()).toMatch(/^@media only screen/);
     });
 
-    it('escapes ticket titles, replies and branding, in the HTML and the subject', () => {
-        const hostile = '"><img src=x onerror=alert(1)><script>alert(1)</script>';
+    it.each(['script', 'SCRIPT', 'ScRiPt'])('escapes %s tags in titles, replies and branding and keeps the subject on one line', (tag) => {
+        const hostile = '"><img src=x onerror=alert(1)><' + tag + '>alert(1)</' + tag + '>';
         const { html, subject, text } = render('comment', {
             ticket: { key: 'TCK-1', title: `Title ${hostile}\r\nBcc: victim@example.com`, department: hostile },
             detail: `Reply ${hostile}`,
             branding: { ...branding, applicationName: `Desk ${hostile}`, footerText: hostile, supportEmail: 'a"b@example.com' },
         });
-        expect(html).not.toMatch(/<script|<img src=x|onerror=alert\(1\)>/);
-        expect(html).toContain('&lt;script&gt;');
+        expect(html).not.toMatch(/<script|<img src=x|onerror=alert\(1\)>/i);
+        expect(html).toContain('&lt;' + tag + '&gt;');
         expect(subject).not.toMatch(/[\r\n]/);
-        expect(text).toContain('<script>');
+        expect(text).toContain('<' + tag + '>');
     });
 
     it('keeps the paragraphs of a reply and shortens a long one', () => {
