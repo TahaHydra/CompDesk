@@ -44,15 +44,16 @@ The token expires after 30 minutes. A fresh installation binds to localhost by d
 
 Demo data is optional, disabled by default, and uses generated credentials shown once. For local development, follow [SETUP.md](SETUP.md).
 
-## Current release — v0.9.0-beta.7
+## Current release — v0.9.0-beta.8
 
-[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.7) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.7.md)
+[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.8) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.8.md)
 
-CompDesk adds a guided GLPI 11 import, personal performance reports and department comparisons with Excel and CSV exports. Super administrators can track queued ticket emails, choose English or French during setup and change the workspace language later. Each user can change their own language in their profile.
+CompDesk adds category-level agent access, optional organizations and requester teams. Staff now receive ticket updates through assignment or following. Before upgrading, review who can submit requests to private departments. You can format replies, paste screenshots, preview attachments and use certificates for Microsoft sign-in and mail. Setup and the built-in ticket form are available in English and French.
 
 <details>
 <summary>Previous public betas</summary>
 
+- [v0.9.0-beta.7](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.7) — [release notes](docs/releases/v0.9.0-beta.7.md)
 - [v0.9.0-beta.6.1](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6.1) — [release notes](docs/releases/v0.9.0-beta.6.1.md)
 - [v0.9.0-beta.6](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6) — [release notes](docs/releases/v0.9.0-beta.6.md)
 - [v0.9.0-beta.5.1](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.5.1) — [release notes](docs/releases/v0.9.0-beta.5.1.md)
