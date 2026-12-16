@@ -370,6 +370,7 @@ Updates permitted ticket columns. Routing changes independently verify that the 
 ### Comments and escalation
 
 - `POST /api/tickets/[id]/comments` takes `{ "content": "text", "isInternal": false }`. It may also take `rich`, a formatted document (below); the stored `content` is then its plain text and `content` may be left out. `PATCH` takes `eventId` with `content` and/or `rich`; an edit without `rich` removes the earlier formatting.
+- For a reply with files, upload each file without `ticketId` when the user sends. Include the returned UUIDs in `temporaryAttachmentIds` on the comment and explicitly set `isInternal` to `true` for a staff note or `false` for a public reply. Use the same UUIDs in `image.attrs.attachmentId` for inline screenshots. The server accepts only the caller's unexpired uploads. It saves the message and files together with the same visibility. A rejected comment leaves the temporary uploads available until expiry.
 - `POST /api/tickets/[id]/escalate` (agent/admin)
 
 ### Formatted text
@@ -387,7 +388,7 @@ Updates permitted ticket columns. Routing changes independently verify that the 
 
 ### `POST /api/upload`
 
-Authenticated multipart upload for ticket form files. Optional `ticketId` attaches directly to an accessible ticket; without it, the file is placed in temporary storage until ticket creation. Maximum 10 MB. Stored extensions are derived from the accepted MIME type, image/PDF signatures are checked, SVG is rejected, paths are randomized, and access is verified before any ticket-directory write.
+Authenticated multipart upload. Omit `ticketId` for a temporary upload. The response includes `temporaryId` and `expiresAt` for replies, along with the existing `url` for ticket forms. Passing `ticketId` immediately attaches the file to the ticket, so reserve that option for standalone uploads. Maximum 10 MB. Stored extensions are derived from the accepted MIME type, image/PDF signatures are checked, SVG is rejected, paths are randomized, and access is verified before any ticket-directory write.
 
 ### `GET` / `DELETE /api/upload/[id]`
 

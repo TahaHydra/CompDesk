@@ -95,12 +95,19 @@ describe('attachment security hardening', () => {
     it('uses database reservations and advisory locks to prevent concurrent quota bypass', () => {
         const upload = read('src', 'app', 'api', 'upload', 'route.ts');
         const creation = read('src', 'lib', 'tickets', 'create-ticket.ts');
+        const comments = read('src', 'app', 'api', 'tickets', '[id]', 'comments', 'route.ts');
+        const attachments = read('src', 'lib', 'tickets', 'commit-attachments.ts');
         expect(upload).toContain('temporaryAttachment.aggregate');
         expect(upload).toContain('pg_advisory_xact_lock');
         expect(upload).toContain('globalMaxBytes');
-        expect(creation).toContain('pg_advisory_xact_lock');
-        expect(creation).toContain('temporaryAttachment.findUnique');
-        expect(creation).toContain("createHash('sha256')");
+        for (const flow of [creation, comments]) {
+            expect(flow).toContain('prepareUploadedFiles(');
+            expect(flow).toContain('commitAttachments(tx,');
+            expect(flow).toContain('await restoreMovedFiles(movedFiles)');
+        }
+        expect(attachments).toContain('pg_advisory_xact_lock');
+        expect(attachments).toContain('temporaryAttachment.findUnique');
+        expect(attachments).toContain("createHash('sha256')");
     });
 
     it('serves only authorized, nondeleted, nonquarantined files as downloads', () => {

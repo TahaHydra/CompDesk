@@ -51,6 +51,7 @@ import type { InlineImage } from '@/components/rich-text/rich-content';
 import { MessageText, PlainText } from '@/components/rich-text/message-text';
 import { AttachmentViewer, TicketAttachments, type TicketAttachment } from '@/components/tickets/ticket-attachments';
 import { TicketTeams } from '@/components/tickets/team-sharing';
+import { useReplyAttachments } from '@/components/tickets/use-reply-attachments';
 import { previewKind } from '@/lib/attachment-preview-kind';
 import { formattedVersion, plainTextToRichDocument, type RichDocument } from '@/lib/rich-text';
 
@@ -80,6 +81,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     const [editContent, setEditContent] = useState('');
     const [timelineOpen, setTimelineOpen] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const draft = useReplyAttachments();
     const assignmentRequestLock = useRef(false);
 
     const isAgent = session?.user?.role === 'AGENT' || session?.user?.role === 'ADMIN' || session?.user?.role === 'SUPER_ADMIN';
@@ -187,10 +189,11 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     };
     const addComment = useMutation({
         mutationFn: async () => {
+            const body = await draft.messageBody(comment || t('Attachments'), commentRich, isInternal);
             const res = await fetch(`/api/tickets/${id}/comments`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ content: comment, ...(commentRich ? { rich: commentRich } : {}), isInternal }),
+                body,
             });
             if (!res.ok) {
                 const payload = await res.json().catch(() => null);
@@ -202,11 +205,14 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             setComment('');
             setCommentRich(null);
             commentEditor.current?.clear();
+            draft.clear();
             queryClient.invalidateQueries({ queryKey: ['ticket', id] });
             toast({ title: t(isInternal ? 'Internal note added' : 'Comment added') });
         },
         onError: (error: Error) => toast({ title: t('Reply could not be sent'), description: t(error.message), variant: 'destructive' }),
     });
+
+    const canSend = (commentRich !== null || draft.files.length > 0) && !addComment.isPending;
 
     const editComment = useMutation({
         mutationFn: async ({ eventId, content, rich }: { eventId: string; content: string; rich: RichDocument | null }) => {
@@ -300,25 +306,6 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         onError: (e: Error) => toast({ title: t('Escalation failed'), description: t(e.message), variant: 'destructive' }),
     });
 
-    // File upload to existing ticket
-    const uploadToTicket = useCallback(async (file: File): Promise<{ id: string; filename: string; mimetype: string } | null> => {
-        const fd = new FormData();
-        fd.append('file', file);
-        fd.append('ticketId', id);
-        fd.append('isInternal', String(isInternal));
-        try {
-            const res = await fetch('/api/upload', { method: 'POST', body: fd });
-            if (!res.ok) { const err = await res.json(); throw new Error(err.error); }
-            const uploaded = await res.json();
-            queryClient.invalidateQueries({ queryKey: ['ticket', id] });
-            toast({ title: t('File uploaded') });
-            return uploaded;
-        } catch (err: any) {
-            toast({ title: t('Upload failed'), description: t(err.message), variant: 'destructive' });
-            return null;
-        }
-    }, [id, isInternal, queryClient, toast, t]);
-
     const deleteAttachment = async (attachmentId: string) => {
         try {
             const res = await fetch(`/api/upload/${attachmentId}`, { method: 'DELETE' });
@@ -329,24 +316,6 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
             toast({ title: t('Failed to delete'), variant: 'destructive' });
         }
     };
-
-    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(e.target.files ?? []);
-        files.forEach(f => uploadToTicket(f));
-        e.target.value = '';
-    };
-
-    // Pasted or dropped files become attachments of the ticket. Screenshots are also shown inside
-    // the message; the upload follows the message's visibility, so an internal note keeps them internal.
-    const uploadFromEditor = useCallback(async (files: File[]) => {
-        const images: Array<{ id: string; filename: string }> = [];
-        for (const file of files) {
-            const named = file.name && file.name !== 'image.png' ? file : new File([file], `screenshot-${Date.now()}.${file.type === 'image/jpeg' ? 'jpg' : 'png'}`, { type: file.type });
-            const uploaded = await uploadToTicket(named);
-            if (uploaded && previewKind(uploaded.mimetype) === 'image') images.push({ id: uploaded.id, filename: uploaded.filename });
-        }
-        return images;
-    }, [uploadToTicket]);
 
     // Saved replies are inserted where the caret was, never replacing the draft or sending it.
     const insertIntoComment = useCallback((text: string) => {
@@ -695,8 +664,9 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                     disabled={addComment.isPending}
                                     tone={isInternal ? 'internal' : 'default'}
                                     onChange={(document, plain) => { setCommentRich(document); setComment(plain); }}
-                                    onSubmit={() => { if (commentRich && !addComment.isPending) addComment.mutate(); }}
-                                    onFiles={uploadFromEditor}
+                                    onSubmit={() => { if (canSend) addComment.mutate(); }}
+                                    onFiles={draft.pasteOrDrop}
+                                    previewUrl={draft.previewUrl}
                                     tools={<>
                                         <Button type="button" variant="ghost" size="sm" className="gap-1 px-2 text-xs" onClick={() => fileInputRef.current?.click()} disabled={addComment.isPending}>
                                             <Upload className="h-3.5 w-3.5" aria-hidden="true" /> {t('Attach file')}
@@ -706,17 +676,36 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                             type="file"
                                             multiple
                                             accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.7z,.txt,.csv"
-                                            onChange={handleFileSelect}
+                                            disabled={addComment.isPending}
+                                            onChange={(event) => {
+                                                draft.attach(Array.from(event.target.files ?? []));
+                                                event.target.value = '';
+                                            }}
                                             className="hidden"
                                         />
                                     </>}
                                     actions={
-                                        <Button onClick={() => addComment.mutate()} disabled={!commentRich || addComment.isPending} className={cn('h-8 gap-2', isInternal && 'bg-amber-500 hover:bg-amber-600')} size="sm">
+                                        <Button onClick={() => addComment.mutate()} disabled={!canSend} className={cn('h-8 gap-2', isInternal && 'bg-amber-500 hover:bg-amber-600')} size="sm">
                                             <Send className="h-3.5 w-3.5" />
                                             {t(isInternal ? 'Add Note' : 'Send Reply')}
                                         </Button>
                                     }
                                 />
+                                {draft.files.length > 0 && (
+                                    <ul aria-label={t('Attachments')} className="flex flex-wrap gap-2">
+                                        {draft.files.map(({ id, file }) => (
+                                            <li key={id} className="flex min-w-0 max-w-full items-center gap-1 rounded-md border bg-background pl-2 text-xs">
+                                                <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                                <span className="truncate">{file.name}</span>
+                                                <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0"
+                                                    aria-label={t('Remove {name}', { name: file.name })} disabled={addComment.isPending}
+                                                    onClick={() => draft.remove(id)}>
+                                                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                                </Button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
                             </div>}
                         </CardContent>
                     </Card>

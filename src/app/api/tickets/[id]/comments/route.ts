@@ -12,14 +12,18 @@ import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipie
 import { RICH_TEXT_FORMAT, RichTextError } from '@/lib/rich-text';
 import { prepareRichMessage } from '@/lib/rich-text-server';
 import { canReply, ticketAccess } from '@/lib/teams';
+import { getFeatureFlag } from '@/lib/feature-flags';
+import { requestSourceIp } from '@/lib/request-ip';
+import { TicketFormValidationError } from '@/lib/ticket-form/validation';
+import { commitAttachments, prepareUploadedFiles, restoreMovedFiles, type PreparedAttachment } from '@/lib/tickets/commit-attachments';
 
 /** Stored content and metadata of a message: plain text only, or a validated formatted document beside its plain text. */
-async function messageBody(ticket: { id: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }, isInternal: boolean, authorRole: Role, content: unknown, rich: unknown) {
+async function messageBody(ticket: { id: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }, isInternal: boolean, authorRole: Role, content: unknown, rich: unknown, db: Pick<Prisma.TransactionClient, 'attachment'> = prisma) {
     if (rich === undefined) {
         if (typeof content !== 'string' || !content.trim()) throw new RichTextError('Comment cannot be empty');
         return { content: sanitizeHtml(content.trim()), rich: null };
     }
-    const prepared = await prepareRichMessage(rich, { ticket, isInternal, authorRole, db: prisma });
+    const prepared = await prepareRichMessage(rich, { ticket, isInternal, authorRole, db });
     return { content: prepared.content, rich: { format: RICH_TEXT_FORMAT, rich: prepared.rich } };
 }
 
@@ -41,7 +45,7 @@ export async function POST(
             return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
         }
 
-        const { content, rich, isInternal } = parsed.data;
+        const { content, rich, isInternal, temporaryAttachmentIds = [] } = parsed.data;
 
         // Only agents/admins can create internal notes
         if (isInternal && !isAgentOrAbove(session.user.role)) {
@@ -64,14 +68,27 @@ export async function POST(
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
-        const message = await messageBody(ticket, isInternal, session.user.role, content, rich);
+        if (temporaryAttachmentIds.length && !(await getFeatureFlag('feature_attachments_enabled'))) {
+            return NextResponse.json({ error: 'Attachments are disabled' }, { status: 403 });
+        }
+        const files = temporaryAttachmentIds.length
+            ? await prepareUploadedFiles(id, temporaryAttachmentIds.map((id) => ({ id })), session.user.id)
+            : [];
+        const movedFiles: PreparedAttachment[] = [];
+        // Inline images in a new upload can only be checked inside the transaction that creates them.
+        const prepared = files.length ? null : await messageBody(ticket, isInternal, session.user.role, content, rich);
         const isFirstPublicStaffResponse = !ticket.firstPublicResponseAt && isAgentOrAbove(session.user.role) && !isInternal;
         const event = await prisma.$transaction(async (tx) => {
-            if (access === 'reply') {
-                // Team access may have been removed while the message was prepared. A colleague who answers follows the ticket.
-                if (!canReply(await ticketAccess(session.user, ticket, tx))) return null;
+            const currentTicket = files.length ? await tx.ticket.findUnique({ where: { id } }) : ticket;
+            if (!currentTicket) return null;
+            const currentAccess = files.length || access === 'reply' ? await ticketAccess(session.user, currentTicket, tx) : access;
+            if (!canReply(currentAccess)) return null;
+            if (currentAccess === 'reply') {
+                // A colleague who answers follows the ticket.
                 await tx.ticketWatcher.createMany({ data: [{ ticketId: id, userId: session.user.id }], skipDuplicates: true });
             }
+            await commitAttachments(tx, { ticketId: id, uploaderId: session.user.id, isInternal }, files, movedFiles);
+            const message = prepared ?? await messageBody(currentTicket, isInternal, session.user.role, content, rich, tx);
             const created = await tx.timelineEvent.create({
                 data: {
                     ticketId: id,
@@ -94,11 +111,26 @@ export async function POST(
             const recipientIds = await ticketNotificationRecipients(id, session.user.id, tx, isInternal ? 'internal' : 'public');
             await enqueueTicketEmails(tx, id, { event: isInternal ? 'INTERNAL_NOTE' : 'PUBLIC_COMMENT', recipientIds, timelineIds: [created.id] });
             return created;
+        }, { maxWait: 5_000, timeout: 15_000 }).catch(async (error) => {
+            await restoreMovedFiles(movedFiles);
+            throw error;
         });
         if (!event) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
+        for (const item of files) {
+            void auditLog({
+                userId: session.user.id,
+                action: 'attachment.uploaded',
+                entity: 'attachment',
+                entityId: item.id,
+                metadata: { ticketId: id, filename: item.file.filename, size: item.file.size, scanStatus: item.scanStatus, isInternal },
+                ipAddress: requestSourceIp(req),
+                userAgent: req.headers.get('user-agent') || undefined,
+            });
+        }
         return NextResponse.json(event, { status: 201 });
     } catch (error) {
+        if (error instanceof TicketFormValidationError) return NextResponse.json({ error: error.errors.attachments }, { status: 400 });
         if (error instanceof RichTextError) return NextResponse.json({ error: error.message }, { status: 400 });
         logger.error('Failed to create comment', { error });
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

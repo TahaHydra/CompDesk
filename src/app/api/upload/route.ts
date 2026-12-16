@@ -193,6 +193,8 @@ export async function POST(req: NextRequest) {
             });
             return NextResponse.json({
                 id: null,
+                temporaryId: temporary.id,
+                expiresAt: temporary.expiresAt,
                 filename: temporary.filename,
                 mimetype: temporary.detectedMimetype,
                 size: temporary.size,

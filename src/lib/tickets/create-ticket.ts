@@ -1,7 +1,5 @@
 import { reserveNextTicketCount } from '@/lib/ticket-counter';
-import { createHash, randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
-import { mkdir, readFile, rename, stat } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
 import { Prisma, Role, type User } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, projectTicketFormForRole } from '@/lib/api-dto';
@@ -23,8 +21,8 @@ import {
 } from '@/lib/ticket-form/validation';
 import type { TicketFormFieldDefinition, UploadedFieldFile } from '@/lib/ticket-form/types';
 import logger from '@/lib/logger';
-import { authenticatedAttachmentUrl, privateAttachmentLocation, resolveTemporaryAttachmentPath } from '@/lib/attachment-storage';
-import { attachmentLimits, isAttachmentDownloadable } from '@/lib/attachment-security';
+import { authenticatedAttachmentUrl } from '@/lib/attachment-storage';
+import { commitAttachments, prepareUploadedFiles, restoreMovedFiles, type PreparedAttachment } from '@/lib/tickets/commit-attachments';
 import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
 import { shareNewTicket } from '@/lib/teams';
@@ -43,18 +41,6 @@ export interface CreateTicketOptions {
     requester: Pick<User, 'id' | 'email' | 'role'>;
     input: CreateTicketInput;
     apiClient?: { id: string; name: string; allowedQueueIds: string[]; allowAllQueues: boolean };
-}
-
-interface PreparedAttachment {
-    id: string;
-    temporaryId: string;
-    file: UploadedFieldFile;
-    sourcePath: string;
-    destinationPath: string;
-    reference: string;
-    sha256: string;
-    scanStatus: 'NOT_CONFIGURED' | 'CLEAN' | 'INFECTED' | 'ERROR';
-    scannedAt: Date | null;
 }
 
 /** The formatted description, validated. Images are not allowed: the ticket does not exist yet, so files go in its attachments. */
@@ -97,84 +83,6 @@ function fileValuesForFields(values: Record<string, unknown>, fields: TicketForm
         }
     }
     return [...new Map(files.map((file) => [file.url, file])).values()];
-}
-
-function safeTempSource(url: string, userId: string): { absolutePath: string; filename: string } | null {
-    const match = /^temporary\/[a-zA-Z0-9-]+\/([a-zA-Z0-9-]+\.[a-zA-Z0-9]+)$/.exec(url);
-    if (!match) return null;
-    const absolutePath = resolveTemporaryAttachmentPath(url, userId);
-    return absolutePath ? { absolutePath, filename: match[1] } : null;
-}
-
-async function prepareUploadedFiles(
-    ticketId: string,
-    files: UploadedFieldFile[],
-    userId: string
-): Promise<PreparedAttachment[]> {
-    const limits = attachmentLimits();
-    if (files.length > limits.maxFilesPerTicket) {
-        throw new TicketFormValidationError({ attachments: { message: 'A ticket may contain at most {count} attachments', values: { count: limits.maxFilesPerTicket } } });
-    }
-    const prepared: PreparedAttachment[] = [];
-    let totalBytes = 0;
-    for (const file of files) {
-        const source = safeTempSource(file.url, userId);
-        if (!source) throw new TicketFormValidationError({ attachments: 'An uploaded file reference is invalid or expired' });
-        const temporary = await prisma.temporaryAttachment.findUnique({ where: { path: file.url } });
-        if (!temporary || temporary.userId !== userId || temporary.expiresAt <= new Date()) {
-            throw new TicketFormValidationError({ attachments: 'An uploaded file reference is invalid or expired' });
-        }
-        if (!isAttachmentDownloadable(temporary.scanStatus)) {
-            throw new TicketFormValidationError({ attachments: { message: 'Uploaded file {name} did not pass malware scanning', values: { name: temporary.filename } } });
-        }
-        const [info, buffer] = await Promise.all([
-            stat(source.absolutePath).catch(() => null),
-            readFile(source.absolutePath).catch(() => null),
-        ]);
-        if (!info?.isFile() || !buffer || info.size !== temporary.size) {
-            throw new TicketFormValidationError({ attachments: { message: 'Uploaded file {name} is missing or invalid', values: { name: temporary.filename } } });
-        }
-        const checksum = createHash('sha256').update(buffer).digest('hex');
-        if (checksum !== temporary.sha256) {
-            throw new TicketFormValidationError({ attachments: { message: 'Uploaded file {name} failed its integrity check', values: { name: temporary.filename } } });
-        }
-        totalBytes += temporary.size;
-        if (totalBytes > limits.maxBytesPerTicket) {
-            throw new TicketFormValidationError({ attachments: 'The combined attachment size exceeds the ticket limit' });
-        }
-        const location = privateAttachmentLocation(ticketId, source.filename);
-        prepared.push({
-            id: randomUUID(),
-            temporaryId: temporary.id,
-            file: {
-                url: temporary.path,
-                filename: temporary.filename,
-                mimetype: temporary.detectedMimetype,
-                size: temporary.size,
-            },
-            sourcePath: source.absolutePath,
-            destinationPath: location.absolutePath,
-            reference: location.reference,
-            sha256: temporary.sha256,
-            scanStatus: temporary.scanStatus,
-            scannedAt: temporary.scannedAt,
-        });
-    }
-    return prepared;
-}
-async function restoreMovedFiles(files: PreparedAttachment[]): Promise<void> {
-    for (const file of [...files].reverse()) {
-        try {
-            await mkdir(dirname(file.sourcePath), { recursive: true });
-            await rename(file.destinationPath, file.sourcePath);
-        } catch (error) {
-            logger.error('Failed to restore a temporary attachment after ticket creation rollback', {
-                error,
-                sourcePath: file.sourcePath,
-                destinationPath: file.destinationPath,
-            });
-        }
-    }
 }
 
 function replaceUploadedUrls(
@@ -230,7 +138,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
 
     const ticketId = randomUUID();
     const uploadedFiles = fileValuesForFields(validated.submittedValues, resolved.allFields);
-    const preparedAttachments = await prepareUploadedFiles(ticketId, uploadedFiles, actor.id);
+    const preparedAttachments = await prepareUploadedFiles(ticketId, uploadedFiles.map((file) => ({ path: file.url })), actor.id);
     const urlMap = new Map(preparedAttachments.map((item) => [item.file.url, authenticatedAttachmentUrl(item.id)]));
     const storedValues = replaceUploadedUrls(validated.submittedValues, resolved.allFields, urlMap);
 
@@ -283,38 +191,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 });
             }
 
-            if (preparedAttachments.length > 0) {
-                const limits = attachmentLimits();
-                await tx.$executeRaw`SELECT pg_advisory_xact_lock(1449756210)`;
-                const globalUsage = await tx.attachment.aggregate({ where: { blobRemovedAt: null }, _sum: { size: true } });
-                const incomingBytes = preparedAttachments.reduce((total, item) => total + item.file.size, 0);
-                if ((globalUsage._sum.size ?? 0) + incomingBytes > limits.globalMaxBytes) {
-                    throw new TicketFormValidationError({ attachments: 'Global attachment storage limit reached' });
-                }
-                for (const file of preparedAttachments) {
-                    await mkdir(dirname(file.destinationPath), { recursive: true, mode: 0o700 });
-                    await rename(file.sourcePath, file.destinationPath);
-                    movedFiles.push(file);
-                }
-                await tx.attachment.createMany({
-                    data: preparedAttachments.map((item) => ({
-                        id: item.id,
-                        ticketId,
-                        uploaderId: actor.id,
-                        filename: item.file.filename,
-                        mimetype: item.file.mimetype,
-                        detectedMimetype: item.file.mimetype,
-                        size: item.file.size,
-                        path: item.reference,
-                        sha256: item.sha256,
-                        scanStatus: item.scanStatus,
-                        scannedAt: item.scannedAt,
-                    })),
-                });
-                await tx.temporaryAttachment.deleteMany({
-                    where: { id: { in: preparedAttachments.map((item) => item.temporaryId) }, userId: actor.id },
-                });
-            }
+            await commitAttachments(tx, { ticketId, uploaderId: actor.id, isInternal: false }, preparedAttachments, movedFiles);
 
             // Nobody follows a new ticket: its requester is told as the requester, and agents
             // find it in the new tickets queue and are told once they claim it or choose to follow it.

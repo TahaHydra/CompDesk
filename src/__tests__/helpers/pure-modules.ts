@@ -23,6 +23,7 @@ export const pureModules: Record<string, unknown> = {
     '@/lib/ticket-levels': ticketLevels,
     '@/lib/ticket-list': ticketList,
     '@/components/tickets/use-ticket-presence': { useTicketPresence: () => undefined },
+    '@/components/tickets/use-reply-attachments': { useReplyAttachments: () => ({ files: [], pasteOrDrop: async () => [] }) },
     '@/components/tickets/back-to-list': { useLastTicketList: () => '/tickets', BackToListLink: 'BackToListLink' },
     '@/lib/ticket-statuses': ticketStatuses,
     '@/components/providers/status-mode-provider': { useStatusMode: () => ({ mode: 'classic', setMode: () => undefined }) },

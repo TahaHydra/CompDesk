@@ -1006,6 +1006,153 @@ test('settings keep deep links and unsaved edits, and fit a phone', async ({ bro
     await expect(phone).toHaveURL(/tab=updates/);
 });
 
+test('a ticket form can still claim its temporary attachment', async ({ browser }) => {
+    const requester = await openAs(browser, 'requester');
+    const category = await prisma.category.findFirstOrThrow({ where: { name: 'Hardware', queueId: queues.it } });
+    const headers = { Origin: origin };
+    const file = { name: 'printer.txt', mimeType: 'text/plain', buffer: Buffer.from('Printer details') };
+    const upload = await requester.request.post('/api/upload', { headers, multipart: { file } });
+    expect(upload.ok()).toBe(true);
+    const temporary = await upload.json();
+    const ticket = await requester.request.post('/api/tickets', {
+        headers,
+        data: { queueId: queues.it, categoryId: category.id, title: 'Printer attachment', description: 'Details attached', priority: 'NORMAL', attachments: [temporary] },
+    });
+    expect(ticket.status(), await ticket.text()).toBe(201);
+    const { id } = await ticket.json();
+    const saved = await prisma.attachment.findFirstOrThrow({ where: { ticketId: id } });
+    expect(saved.isInternal).toBe(false);
+    expect(await (await requester.request.get(`/api/upload/${saved.id}`)).text()).toBe('Printer details');
+});
+
+test('a rejected reply leaves no public file and the owner can retry as an internal note', async ({ browser }) => {
+    const id = await fileTicket(browser, `Retry note ${Date.now()}`, 'Hardware');
+    const staff = await openAs(browser, 'superAdmin');
+    const requester = await openAs(browser, 'requester');
+    const headers = { Origin: origin };
+    const { default: sharp } = await import('sharp');
+    const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#456789' } }).png().toBuffer();
+    const upload = await staff.request.post('/api/upload', { headers, multipart: { file: { name: 'retry.png', mimeType: 'image/png', buffer: png } } });
+    expect(upload.ok()).toBe(true);
+    const { temporaryId } = await upload.json();
+    expect(temporaryId).toBeTruthy();
+    const url = `/api/tickets/${id}/comments`;
+    const draft = { content: 'Retry', isInternal: false, temporaryAttachmentIds: [temporaryId] };
+    expect((await requester.request.post(url, { headers, data: draft })).status()).toBe(400);
+    const rich = { type: 'doc', content: [{ type: 'image', attrs: { attachmentId: '00000000-0000-4000-8000-000000000001', alt: 'Unavailable' } }] };
+    expect((await staff.request.post(url, { headers, data: { ...draft, rich } })).status()).toBe(400);
+    expect(await prisma.attachment.count({ where: { ticketId: id } })).toBe(0);
+    expect((await requester.request.get(`/api/upload/${temporaryId}`)).status()).toBe(404);
+    expect((await staff.request.post(url, { headers, data: { ...draft, isInternal: true } })).status()).toBe(201);
+    expect((await staff.request.post(url, { headers, data: draft })).status()).toBe(400);
+    expect(await prisma.attachment.findMany({ where: { ticketId: id }, select: { isInternal: true } })).toEqual([{ isInternal: true }]);
+    expect(await prisma.timelineEvent.count({ where: { ticketId: id, type: 'COMMENT' } })).toBe(0);
+});
+
+test('a file-only draft survives a failed send and can be retried privately', async ({ browser }) => {
+    const id = await fileTicket(browser, `Draft retry ${Date.now()}`, 'Hardware');
+    const staff = await openAs(browser, 'superAdmin');
+    await staff.goto(`/tickets/${id}`);
+    const uploads: string[] = [];
+    staff.on('request', (request) => {
+        if (request.method() === 'POST' && request.url().endsWith('/api/upload')) uploads.push(request.url());
+    });
+    await staff.route(`**/api/tickets/${id}/comments`, (route) => route.fulfill({ status: 503, json: { error: 'Offline' } }), { times: 1 });
+    await staff.locator('input[type="file"]').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('Private details') });
+    await staff.getByRole('button', { name: 'Send Reply' }).click();
+    await expect(staff.getByText('Offline', { exact: true }).first()).toBeVisible();
+    expect(uploads).toHaveLength(1);
+    expect(await prisma.attachment.count({ where: { ticketId: id } })).toBe(0);
+    await staff.getByRole('button', { name: 'Public Reply' }).click();
+    await staff.getByRole('button', { name: 'Add Note' }).click();
+    await expect.poll(() => prisma.attachment.count({ where: { ticketId: id, isInternal: true } })).toBe(1);
+    expect(uploads).toHaveLength(1);
+});
+
+test('removing draft files keeps them out of a public reply', async ({ browser }) => {
+    const id = await fileTicket(browser, `Remove screenshot ${Date.now()}`, 'Hardware');
+    const staff = await openAs(browser, 'superAdmin');
+    await staff.goto(`/tickets/${id}`);
+    const reply = staff.getByRole('textbox', { name: 'Reply' });
+    await reply.click();
+    const uploads: string[] = [];
+    staff.on('request', (request) => {
+        if (request.method() === 'POST' && request.url().endsWith('/api/upload')) uploads.push(request.url());
+    });
+    const { default: sharp } = await import('sharp');
+    const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#654321' } }).png().toBuffer();
+    await reply.evaluate((node, bytes) => {
+        const data = new DataTransfer();
+        data.items.add(new File([new Uint8Array(bytes)], 'removed.png', { type: 'image/png' }));
+        const { left, top } = node.getBoundingClientRect();
+        node.dispatchEvent(new DragEvent('drop', { clientX: left + 16, clientY: top + 16, bubbles: true, cancelable: true, dataTransfer: data }));
+    }, Array.from(png));
+    await expect(reply.locator('img')).toBeVisible();
+    await staff.keyboard.press('Control+a');
+    await staff.keyboard.type('Text only');
+    await expect(reply.locator('img')).toHaveCount(0);
+    await staff.locator('input[type="file"]').setInputFiles({ name: 'removed.png', mimeType: 'image/png', buffer: png });
+    await staff.getByRole('button', { name: 'Remove removed.png' }).click();
+    await staff.getByRole('button', { name: 'Send Reply' }).click();
+    await expect.poll(() => prisma.timelineEvent.count({ where: { ticketId: id, type: 'COMMENT', content: 'Text only' } })).toBe(1);
+    expect(uploads).toHaveLength(0);
+    expect(await prisma.attachment.count({ where: { ticketId: id } })).toBe(0);
+});
+
+test('a screenshot drafted publicly stays private when the agent sends an internal note', async ({ browser }) => {
+    const id = await fileTicket(browser, `Private screenshot ${Date.now()}`, 'Hardware');
+    const staff = await openAs(browser, 'superAdmin');
+    const requester = await openAs(browser, 'requester');
+    const uploads: string[] = [];
+    staff.on('request', (request) => {
+        if (request.method() === 'POST' && request.url().endsWith('/api/upload')) uploads.push(request.url());
+    });
+    const requesterView = async () => {
+        const response = await requester.request.get(`/api/tickets/${id}`);
+        expect(response.status()).toBe(200);
+        const ticket = await response.json();
+        expect(ticket.attachments).toEqual([]);
+        expect(JSON.stringify(ticket)).not.toContain('confidential');
+    };
+    await staff.goto(`/tickets/${id}`);
+    const reply = staff.getByRole('textbox', { name: 'Reply' });
+    await reply.fill('confidential draft');
+    const { default: sharp } = await import('sharp');
+    const png = await sharp({ create: { width: 80, height: 40, channels: 3, background: '#123456' } }).png().toBuffer();
+    await staff.locator('input[type="file"]').setInputFiles({ name: 'confidential.png', mimeType: 'image/png', buffer: png });
+    await reply.evaluate((node, bytes) => {
+        const data = new DataTransfer();
+        data.items.add(new File([new Uint8Array(bytes)], 'confidential-paste.png', { type: 'image/png' }));
+        node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    }, Array.from(png));
+    await expect(reply.locator('img')).toBeVisible();
+    expect(uploads).toHaveLength(0);
+    await requesterView();
+    await staff.getByRole('button', { name: 'Public Reply' }).click();
+    await expect(staff.getByRole('textbox', { name: 'Internal note' }).locator('img')).toHaveAttribute('src', /^blob:/);
+    await requesterView();
+    expect(uploads).toHaveLength(0);
+    await staff.getByRole('button', { name: 'Add Note' }).click();
+    await expect.poll(() => prisma.timelineEvent.count({ where: { ticketId: id, type: 'INTERNAL_NOTE' } })).toBe(1);
+    await expect(staff.getByRole('textbox', { name: 'Internal note' }).locator('img')).toHaveCount(0);
+    const files = await prisma.attachment.findMany({ where: { ticketId: id } });
+    expect(files).toHaveLength(2);
+    const note = await prisma.timelineEvent.findFirstOrThrow({ where: { ticketId: id, type: 'INTERNAL_NOTE' } });
+    expect(note.content).toContain('confidential draft');
+    const pasted = files.find((file) => file.filename === 'confidential-paste.png')!;
+    expect(JSON.stringify(note.metadata)).toContain(pasted.id);
+    expect(JSON.stringify(note.metadata)).not.toContain('blob:');
+    await requesterView();
+    for (const file of files) {
+        expect(file.isInternal).toBe(true);
+        for (const suffix of ['', '/preview?size=large']) {
+            const url = `/api/upload/${file.id}${suffix}`;
+            expect((await staff.request.get(url)).status()).toBe(200);
+            expect([403, 404]).toContain((await requester.request.get(url)).status());
+        }
+    }
+});
+
 test('a formatted reply with a screenshot reaches the requester, with thumbnails and a full-screen viewer', async ({ browser }) => {
     const id = await fileTicket(browser, `Printer ${Date.now()}`, 'Hardware');
     const staff = await openAs(browser, 'superAdmin');
@@ -1015,14 +1162,8 @@ test('a formatted reply with a screenshot reaches the requester, with thumbnails
     const { default: sharp } = await import('sharp');
     const screenshot = await sharp({ create: { width: 1200, height: 700, channels: 3, background: '#1d4ed8' } }).png().toBuffer();
     await staff.locator('input[type="file"]').setInputFiles({ name: 'spooler-error.png', mimeType: 'image/png', buffer: screenshot });
-    const thumbnail = staff.getByRole('button', { name: 'Open spooler-error.png' });
-    await expect(thumbnail.locator('img')).toHaveJSProperty('complete', true);
-    expect(await thumbnail.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320);
-    await thumbnail.click();
-    const viewer = staff.getByRole('dialog', { name: 'spooler-error.png' });
-    await expect(viewer.locator('img')).toHaveJSProperty('complete', true);
-    expect(await viewer.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1200);
-    await staff.keyboard.press('Escape');
+    await expect(staff.getByRole('button', { name: 'Remove spooler-error.png' })).toBeVisible();
+    expect(await prisma.attachment.count({ where: { ticketId: id } })).toBe(0);
 
     // Formatting with the keyboard, sent with Ctrl+Enter.
     const reply = staff.getByRole('textbox', { name: 'Reply' });
@@ -1042,6 +1183,16 @@ test('a formatted reply with a screenshot reaches the requester, with thumbnails
     const stored = await prisma.timelineEvent.findFirstOrThrow({ where: { ticketId: id, type: 'COMMENT' } });
     expect(stored.metadata).toMatchObject({ format: 'rich-v1' });
     await expect(staff.getByText('then print again.')).toBeVisible();
+
+
+    const thumbnail = staff.getByRole('button', { name: 'Open spooler-error.png' });
+    await expect(thumbnail.locator('img')).toHaveJSProperty('complete', true);
+    expect(await thumbnail.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320);
+    await thumbnail.click();
+    const viewer = staff.getByRole('dialog', { name: 'spooler-error.png' });
+    await expect(viewer.locator('img')).toHaveJSProperty('complete', true);
+    expect(await viewer.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1200);
+    await staff.keyboard.press('Escape');
 
     const requester = await openAs(browser, 'requester');
     await requester.goto(`/tickets/${id}`);

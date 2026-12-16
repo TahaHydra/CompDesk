@@ -22,10 +22,10 @@ import { cn } from '@/lib/utils';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * An inline screenshot. It can only point at an attachment of the ticket, by id; images from other
- * websites are never loaded, and when pasted from elsewhere they are left out.
+ * Only load a local draft preview or the authenticated preview of an attachment.
+ * A pasted image's src is never trusted or saved.
  */
-const AttachmentImage = Node.create({
+const AttachmentImage = Node.create<{ previewUrl?: (id: string) => string | undefined }>({
     name: 'image',
     group: 'block',
     atom: true,
@@ -41,7 +41,9 @@ const AttachmentImage = Node.create({
     },
     renderHTML({ HTMLAttributes }) {
         const id = String(HTMLAttributes['data-attachment-id'] ?? '');
-        return ['img', mergeAttributes(HTMLAttributes, { src: UUID.test(id) ? `/api/upload/${id}/preview?size=large` : '', class: 'max-h-64 max-w-full rounded-md border' })];
+        const draft = this.options.previewUrl?.(id);
+        const src = draft?.startsWith('blob:') ? draft : UUID.test(id) ? `/api/upload/${id}/preview?size=large` : '';
+        return ['img', mergeAttributes(HTMLAttributes, { src, class: 'max-h-64 max-w-full rounded-md border' })];
     },
 });
 
@@ -65,8 +67,9 @@ export interface RichTextEditorProps {
     onChange: (document: RichDocument | null, plainText: string) => void;
     /** Ctrl+Enter (Cmd+Enter on a Mac). */
     onSubmit?: () => void;
-    /** Pasted or dropped files. Return uploaded images to show them inline; other files stay attachments. */
+    /** Pasted or dropped files. Return images to show inline, leaving other files as attachments. */
     onFiles?: (files: File[]) => Promise<Array<{ id: string; filename: string }> | void>;
+    previewUrl?: (id: string) => string | undefined;
     controller?: RefObject<RichTextEditorHandle | null>;
     /** Shown on the left of the bottom bar, after the format toggle (attach, saved replies…). */
     tools?: ReactNode;
@@ -214,7 +217,7 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled?: boolean }) {
 
 export default function RichTextEditor({
     initialContent, placeholder, ariaLabel, id, ariaDescribedBy, ariaInvalid, disabled, tone = 'default', minHeight = '5rem',
-    onChange, onSubmit, onFiles, controller, tools, actions,
+    onChange, onSubmit, onFiles, previewUrl, controller, tools, actions,
 }: RichTextEditorProps) {
     const { t } = useLanguage();
     const [showFormat, setShowFormat] = useState(false);
@@ -238,7 +241,7 @@ export default function RichTextEditor({
             }),
             TextStyle, Color, FontSize,
             Highlight.configure({ multicolor: true }),
-            AttachmentImage,
+            AttachmentImage.configure({ previewUrl }),
             Placeholder.configure({ placeholder }),
             Extension.create({
                 name: 'submitShortcut',
@@ -294,8 +297,9 @@ export default function RichTextEditor({
     }
 
     async function insertFiles(files: File[]) {
+        if (!editor?.isEditable) return;
         const images = await callbacks.current.onFiles?.(files);
-        if (!images || !editor) return;
+        if (!images || editor.isDestroyed) return;
         for (const image of images) editor.chain().focus().insertContent({ type: 'image', attrs: { attachmentId: image.id, alt: image.filename } }).run();
     }
 
