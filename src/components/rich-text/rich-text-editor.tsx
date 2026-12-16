@@ -9,13 +9,14 @@ import Highlight from '@tiptap/extension-highlight';
 import { Placeholder } from '@tiptap/extensions';
 import {
     Bold, Code2, Highlighter, Italic, Link2, List, ListOrdered, Minus, Palette, Quote, Redo2, RemoveFormatting,
-    Strikethrough, Type, Underline as UnderlineIcon, Undo2, Unlink,
+    Strikethrough, Type, Underline as UnderlineIcon, Undo2, Unlink, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useLanguage } from '@/components/providers/language-provider';
 import { FONT_SIZES, HIGHLIGHT_COLORS, readRichDocument, richTextToPlainText, safeLinkHref, TEXT_COLORS, type RichDocument } from '@/lib/rich-text';
+import { dismissPasteNotice, leaveQuote, pasteQuoteKey, pasteQuotePlugin, unquotePaste } from '@/components/rich-text/paste-quote';
 import { cn } from '@/lib/utils';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -78,6 +79,13 @@ const FORMAT_KEY = 'compdesk-editor-format';
 /** Keeps only presets and safe links, so what is typed is exactly what the server accepts. */
 function stripPastedStyles(html: string): string {
     return html.replace(/\s(style|class|color|bgcolor|face|size)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+}
+
+/** In a quote, the whole quote becomes normal text; elsewhere, the selected paragraphs become one. */
+function toggleQuote(editor: Editor) {
+    if (!leaveQuote(editor.view)) return editor.chain().focus().toggleBlockquote().run();
+    editor.view.focus();
+    return true;
 }
 
 function ToolbarButton({ label, active, disabled, onClick, children }: { label: string; active?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
@@ -177,7 +185,7 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled?: boolean }) {
             <span className="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
             <ToolbarButton label={t('Bulleted list')} active={state.bullet} disabled={disabled} onClick={() => chain().toggleBulletList().run()}><List className="h-4 w-4" /></ToolbarButton>
             <ToolbarButton label={t('Numbered list')} active={state.ordered} disabled={disabled} onClick={() => chain().toggleOrderedList().run()}><ListOrdered className="h-4 w-4" /></ToolbarButton>
-            <ToolbarButton label={t('Quote')} active={state.quote} disabled={disabled} onClick={() => chain().toggleBlockquote().run()}><Quote className="h-4 w-4" /></ToolbarButton>
+            <ToolbarButton label={t('Quote')} active={state.quote} disabled={disabled} onClick={() => toggleQuote(editor)}><Quote className="h-4 w-4" /></ToolbarButton>
             <ToolbarButton label={t('Code block')} active={state.code} disabled={disabled} onClick={() => chain().toggleCodeBlock().run()}><Code2 className="h-4 w-4" /></ToolbarButton>
             <ToolbarButton label={t('Divider')} disabled={disabled} onClick={() => chain().setHorizontalRule().run()}><Minus className="h-4 w-4" /></ToolbarButton>
             <Popover open={linkOpen} onOpenChange={(open) => { setLinkOpen(open); if (open) { setLink((editor.getAttributes('link').href as string | undefined) ?? ''); setLinkError(false); } }}>
@@ -238,6 +246,12 @@ export default function RichTextEditor({
                 priority: 1000,
                 addKeyboardShortcuts: () => ({ 'Mod-Enter': () => { callbacks.current.onSubmit?.(); return true; } }),
             }),
+            Extension.create({
+                name: 'pasteQuote',
+                priority: 1000,
+                addKeyboardShortcuts() { return { 'Mod-Shift-b': () => toggleQuote(this.editor) }; },
+                addProseMirrorPlugins: () => [pasteQuotePlugin()],
+            }),
         ],
         content: initialContent ?? undefined,
         editable: !disabled,
@@ -270,6 +284,8 @@ export default function RichTextEditor({
         },
         onUpdate: ({ editor: current }) => report(current),
     });
+
+    const pasteQuoted = useEditorState({ editor, selector: ({ editor: current }) => current ? pasteQuoteKey.getState(current.state)?.at != null : false });
 
     function report(current: Editor) {
         if (current.isEmpty) { callbacks.current.onChange(null, ''); return; }
@@ -309,6 +325,16 @@ export default function RichTextEditor({
             ariaInvalid && 'border-destructive', disabled && 'opacity-70')}>
             {showFormat && editor ? <Toolbar editor={editor} disabled={disabled} /> : null}
             {editor ? <EditorContent editor={editor} /> : <div className="px-3 py-2 text-sm text-muted-foreground" style={{ minHeight }}>{placeholder}</div>}
+            {/* Always there, so that a screen reader announces what appears in it. */}
+            <div role="status">
+                {editor && pasteQuoted && !disabled ? (
+                    <div className="flex flex-wrap items-center gap-x-2 border-t bg-muted/40 py-1 pl-3 pr-1 text-xs text-muted-foreground">
+                        <span className="min-w-0 flex-1 basis-40">{t('Pasted content shown as a quote')}</span>
+                        <Button type="button" variant="ghost" size="sm" className="text-xs text-primary hover:text-primary" onMouseDown={(event) => event.preventDefault()} onClick={() => { unquotePaste(editor.view); editor.view.focus(); }}>{t('Plain text')}</Button>
+                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={t('Dismiss')} title={t('Dismiss')} onMouseDown={(event) => event.preventDefault()} onClick={() => { dismissPasteNotice(editor.view); editor.view.focus(); }}><X className="h-4 w-4" aria-hidden="true" /></Button>
+                    </div>
+                ) : null}
+            </div>
             <div className="flex flex-wrap items-center gap-1 border-t px-1.5 py-1">
                 <Button type="button" variant="ghost" size="sm" className={cn('h-8 gap-1 px-2 text-xs', showFormat && 'bg-accent text-accent-foreground')}
                     aria-pressed={showFormat} aria-label={t('Show formatting options')} title={t('Format')} onClick={toggleFormat} disabled={disabled}>

@@ -1635,4 +1635,7 @@ export const frenchGeneratedMessages: Record<string, string> = {
     'Show less': 'Réduire',
     'Show all quoted content': 'Afficher tout le contenu cité',
     'Hide quoted content': 'Masquer le contenu cité',
+    'Pasted content shown as a quote': 'Contenu collé affiché comme citation',
+    'Plain text': 'Texte normal',
+    'Dismiss': 'Fermer',
 };

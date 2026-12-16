@@ -1,4 +1,4 @@
-import { PrismaClient, type Prisma, type Role } from '@prisma/client';
+import { Prisma, PrismaClient, type Role } from '@prisma/client';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import bcrypt from 'bcryptjs';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -992,4 +992,143 @@ test('a formatted reply with a screenshot reaches the requester, with thumbnails
     await requester.goto(`/tickets/${id}`);
     await expect(requester.locator('strong', { hasText: 'Restart the spooler' })).toBeVisible();
     await expect(requester.getByRole('button', { name: 'Open spooler-error.png' })).toBeVisible();
+});
+
+test('a pasted e-mail reads as a quote that folds, and one action makes it normal text', async ({ browser }) => {
+    const lines = Array.from({ length: 40 }, (_, index) => index === 12 ? 'Press Enter to continue' : `Line ${index + 1} of the forwarded e-mail`);
+    const page = await openAs(browser, 'requester', 'fr');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    const copy = (text: string) => page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    await page.goto('/tickets/new');
+    await page.getByRole('combobox', { name: 'Catégorie' }).click();
+    await page.getByRole('option', { name: 'Software' }).click();
+    const subject = `Forwarded ${Date.now()}`;
+    await page.getByRole('textbox', { name: /^Titre/ }).fill(subject);
+    const editor = page.getByRole('textbox', { name: /^Description/ });
+    const notice = page.getByText('Contenu collé affiché comme citation');
+    const quote = editor.locator('blockquote');
+    await editor.click();
+    await page.keyboard.type('Bonjour, voici le message reçu.');
+    await page.keyboard.press('Enter');
+
+    // A sentence stays a sentence.
+    await copy('Une seule phrase.');
+    await page.keyboard.press('Control+v');
+    await expect(editor).toContainText('Une seule phrase.');
+    await expect(quote).toHaveCount(0);
+    await page.keyboard.press('Enter');
+
+    await copy(lines.join('\n'));
+    await page.keyboard.press('Control+v');
+    await expect(quote).toHaveCount(1);
+    await expect(quote.locator('p')).toHaveCount(40);
+    await expect(notice).toBeVisible();
+    await expectAccessible(page);
+    const whole = await editor.locator('p').allInnerTexts();
+
+    // One click, or one undo, gives the same text without the quote.
+    await page.getByRole('button', { name: 'Texte normal' }).click();
+    await expect(quote).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    expect((await editor.locator('p').allInnerTexts()).filter((text) => text.trim())).toEqual(whole.filter((text) => text.trim()));
+    await page.keyboard.press('Control+z');
+    await expect(quote).toHaveCount(1);
+    await page.keyboard.press('Control+z');
+    await expect(quote).toHaveCount(0);
+    await expect(editor).toContainText('Line 40 of the forwarded e-mail');
+    await page.keyboard.press('Control+z');
+    await expect(editor).not.toContainText('Line 40');
+    await expect(editor).toContainText('Une seule phrase.');
+
+    // Pasting as plain text is the way to say "these are my own words".
+    await editor.evaluate((element, text) => {
+        element.dispatchEvent(new KeyboardEvent('keydown', { key: 'V', code: 'KeyV', ctrlKey: true, shiftKey: true, bubbles: true }));
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', text);
+        element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, lines.join('\n'));
+    await expect(editor).toContainText('Line 40 of the forwarded e-mail');
+    await expect(quote).toHaveCount(0);
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+v');
+    await expect(quote).toHaveCount(1);
+    await page.keyboard.type('Merci !');
+    await expect(quote).not.toContainText('Merci');
+
+    // The Quote button takes the whole quote apart, and puts it back.
+    await page.getByRole('button', { name: 'Afficher les options de mise en forme' }).click();
+    await quote.locator('p').nth(20).click();
+    await page.getByRole('button', { name: 'Citation', exact: true }).click();
+    await expect(quote).toHaveCount(0);
+    await page.keyboard.press('Control+z');
+    await expect(quote).toHaveCount(1);
+
+    const priority = page.getByRole('combobox', { name: /^Priorité/ });
+    await priority.click();
+    await page.getByRole('option', { name: 'Normale' }).click();
+    await page.getByRole('button', { name: 'Envoyer le ticket' }).click();
+    await page.waitForURL(/\/tickets\/(?!new)/);
+    const ticket = await prisma.ticket.findFirstOrThrow({ where: { title: subject } });
+    // What e-mails, search and the API use keeps every line.
+    for (const line of lines) expect(ticket.description).toContain(`> ${line}`);
+    expect(ticket.description).toContain('Merci !');
+
+    for (const width of [360, 1280]) {
+        const reader = await openAs(browser, 'superAdmin', 'fr', { width, height: 800 });
+        await reader.goto(`/tickets/${ticket.id}`);
+        const shown = reader.locator('main blockquote');
+        const more = reader.getByRole('button', { name: 'Afficher tout le contenu cité' });
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+        await expect(reader.getByRole('button', { name: 'Afficher la suite' })).toHaveCount(0);
+        const height = async () => (await shown.boundingBox())!.height;
+        expect(await height()).toBeLessThan(180);
+        // The words of the requester stand outside, before and after.
+        await expect(reader.getByText('Bonjour, voici le message reçu.')).toBeVisible();
+        await expect(shown).not.toContainText(/Bonjour|Merci/);
+        await expectAccessible(reader);
+        await more.focus();
+        await reader.keyboard.press('Enter');
+        await expect(reader.getByRole('button', { name: 'Masquer le contenu cité' })).toBeFocused();
+        expect(await height()).toBeGreaterThan(700);
+        expect(await reader.locator('main').evaluate((main) => main.scrollWidth - main.clientWidth)).toBeLessThanOrEqual(0);
+        await reader.context().close();
+    }
+});
+
+test('an old plain-text ticket of 50 lines is folded, narrow enough to read and without double gaps', async ({ browser }) => {
+    const id = await fileTicket(browser, 'Imported thread', 'Software', 'NORMAL', 'superAdmin');
+    const long = 'This sentence is long enough to reach the right edge of the card on a wide screen, so that its length can be measured without guessing at all. ';
+    const description = ['My two lines of request.', '', '', '', long + long, ...Array.from({ length: 50 }, (_, index) => `Old line ${index + 1}`)].join('\n');
+    await prisma.ticket.update({ where: { id }, data: { description, descriptionRich: Prisma.DbNull } });
+    for (const colorScheme of ['light', 'dark'] as const) {
+        const page = await openAs(browser, 'superAdmin', 'en', { width: 1600, height: 900 });
+        await page.goto(`/tickets/${id}`);
+        if (colorScheme === 'dark') await page.evaluate(() => document.documentElement.classList.add('dark'));
+        const text = page.locator('main p', { hasText: 'My two lines of request.' });
+        const more = page.getByRole('button', { name: 'Show more' });
+        await expect(more).toBeVisible();
+        expect(await text.evaluate((element) => element.textContent)).not.toMatch(/\n\n\n/);
+        const perLine = await text.evaluate((element) => {
+            // How many characters of ordinary prose fit in the width of the text.
+            const sample = element.ownerDocument.createElement('span');
+            sample.style.whiteSpace = 'nowrap';
+            sample.textContent = 'The quick brown fox jumps over the lazy dog and then it goes home again for tea.';
+            element.append(sample);
+            const characters = element.clientWidth / (sample.getBoundingClientRect().width / sample.textContent.length);
+            sample.remove();
+            return characters;
+        });
+        expect(perLine).toBeGreaterThan(70);
+        expect(perLine).toBeLessThan(82);
+        // The default purple of the dark theme is a known exception.
+        if (colorScheme === 'light') await expectAccessible(page);
+        await more.click();
+        await expect(page.getByRole('button', { name: 'Show less' })).toBeVisible();
+        await page.getByText('Old line 50').scrollIntoViewIfNeeded();
+        await page.getByRole('button', { name: 'Show less' }).click();
+        await expect(text).toBeInViewport();
+        await page.context().close();
+    }
+    // Reading never writes.
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id } })).description).toBe(description);
 });
