@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { CalendarDays, SlidersHorizontal, X } from 'lucide-react';
 import { DepartmentOptions } from '@/components/department-options';
 import { useLanguage } from '@/components/providers/language-provider';
 import { useStatusMode } from '@/components/providers/status-mode-provider';
@@ -13,14 +13,18 @@ import type { TicketList } from '@/components/tickets/use-ticket-list';
 import { UserSearchCombobox } from '@/components/tickets/user-search-combobox';
 import { Button } from '@/components/ui/button';
 import { orderLabel } from '@/components/ui/column-menu';
+import { DateRangeCalendar } from '@/components/ui/date-range-calendar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { formatCalendarDay } from '@/lib/dates';
 import { describeTagScope, isTagAvailable, type NamedTagScope } from '@/lib/tag-scope';
 import type { SortDirection, TicketFilters, TicketSort } from '@/lib/ticket-list';
 import { PRIORITIES } from '@/lib/ticket-levels';
 import { STATUS_CHOICES } from '@/lib/ticket-statuses';
+import { cn } from '@/lib/utils';
 
 export const COLUMN_LABELS: Record<TicketSort, string> = {
     key: 'ID', title: 'Title', department: 'Department', requester: 'Requester', assignee: 'Assignee',
@@ -164,15 +168,30 @@ function AssigneeField({ list }: FieldProps) {
 }
 
 function DateField({ list }: FieldProps) {
-    const { t } = useLanguage();
-    const id = useId();
+    const { t, language } = useLanguage();
+    const [open, setOpen] = useState(false);
     const { from, to } = list.filters;
+    const [first, last] = [from, to].map((day) => formatCalendarDay(day, language));
+    // A link may hold only one end.
+    const text = from && to ? from === to ? first : `${first} – ${last}` : from ? t('Since {date}', { date: first }) : to ? t('Until {date}', { date: last }) : t('All dates');
     return (
-        <div className="grid grid-cols-2 gap-2">
-            <div className="min-w-0 space-y-1"><Label htmlFor={`${id}-from`} className="text-xs text-muted-foreground">{t('From day')}</Label><Input id={`${id}-from`} type="date" value={from} max={to || undefined} className="px-2" onChange={(event) => list.change({ from: event.target.value })} /></div>
-            <div className="min-w-0 space-y-1"><Label htmlFor={`${id}-to`} className="text-xs text-muted-foreground">{t('To day')}</Label><Input id={`${id}-to`} type="date" value={to} min={from || undefined} className="px-2" onChange={(event) => list.change({ to: event.target.value })} /></div>
+        <div className="relative">
+            <Popover open={open} onOpenChange={setOpen}>
+                <PopoverTrigger asChild>
+                    <Button type="button" variant="outline" aria-label={`${t('Created')}: ${text}`} className={cn('h-10 w-full justify-start gap-2 px-3 font-normal', from || to ? 'pr-10' : '')}>
+                        <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="truncate">{text}</span>
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" collisionPadding={8} aria-label={t('Created')} className="w-auto max-w-[calc(100vw-1rem)]"><DateMenu list={list} close={() => setOpen(false)} /></PopoverContent>
+            </Popover>
+            {from || to ? <Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1 h-8 w-8" aria-label={t('Clear dates')} onClick={() => list.change({ from: '', to: '' })}><X className="h-4 w-4" aria-hidden="true" /></Button> : null}
         </div>
     );
+}
+
+function DateMenu({ list, close }: FieldProps & { close: () => void }) {
+    const { from, to } = list.filters;
+    return <DateRangeCalendar from={from} to={to} onChange={(first, last) => { list.change({ from: first, to: last }); close(); }} />;
 }
 
 function TagField({ list }: FieldProps) {
@@ -201,6 +220,8 @@ interface ColumnFilter {
     active: (filters: TicketFilters) => boolean;
     cleared: Partial<TicketFilters>;
     Field: (props: FieldProps) => ReactNode;
+    /** What the heading opens, when it is not the field itself. */
+    Menu?: (props: FieldProps & { close: () => void }) => ReactNode;
 }
 
 /** The filter behind each column heading. The same fields make up the Filters window. */
@@ -212,7 +233,7 @@ const COLUMN_FILTERS: Partial<Record<TicketSort, ColumnFilter>> = {
     department: { staffOnly: true, active: (filters) => filters.queueId !== 'all' || filters.categoryId !== 'all', cleared: { queueId: 'all', categoryId: 'all' }, Field: DepartmentField },
     requester: { staffOnly: true, active: (filters) => filters.requesterId !== 'all', cleared: { requesterId: 'all' }, Field: RequesterField },
     assignee: { staffOnly: true, active: (filters) => filters.assigneeId !== 'all', cleared: { assigneeId: 'all' }, Field: AssigneeField },
-    createdAt: { active: (filters) => Boolean(filters.from || filters.to), cleared: { from: '', to: '' }, Field: DateField },
+    createdAt: { active: (filters) => Boolean(filters.from || filters.to), cleared: { from: '', to: '' }, Field: DateField, Menu: DateMenu },
 };
 
 export function columnFilter(column: TicketSort, role: string | undefined) {
@@ -220,7 +241,7 @@ export function columnFilter(column: TicketSort, role: string | undefined) {
     return filter && (!filter.staffOnly || role !== 'USER') ? filter : undefined;
 }
 
-/** Every filter and the order in one window. On a phone, where a ticket is a card without headings, it is the only place for them. */
+/** Every filter in one window. On a phone, where a ticket is a card without headings, it also holds the order. */
 export function TicketFiltersButton({ list, columns }: FieldProps & { columns: readonly TicketSort[] }) {
     const { t } = useLanguage();
     const id = useId();
@@ -242,11 +263,12 @@ export function TicketFiltersButton({ list, columns }: FieldProps & { columns: r
                 </DialogTrigger>
                 <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle>{t('Filters and order')}</DialogTitle>
+                        <DialogTitle>{t('Filters')}</DialogTitle>
                         <DialogDescription>{t('The list follows each change, and stays filtered when you open a ticket and come back.')}</DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-5 sm:grid-cols-2">
-                        <div className="min-w-0 space-y-1.5 sm:col-span-2">
+                        {/* From `md` up, the column headings order the list. */}
+                        <div className="min-w-0 space-y-1.5 sm:col-span-2 md:hidden">
                             <Label htmlFor={`${id}-order`}>{t('Order by')}</Label>
                             <div className="grid grid-cols-2 gap-2">
                                 <Select value={order.column} onValueChange={(value) => { const column = value as TicketSort; list.change({ order: { column, direction: isDateColumn(column) ? 'desc' : 'asc' } }); }}>

@@ -6,13 +6,12 @@ import { AlertTriangle, Inbox, Search } from 'lucide-react';
 import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
 import { FilterInput, TicketFiltersButton } from '@/components/tickets/ticket-filters';
+import { TicketQuickFilters } from '@/components/tickets/quick-filters';
 import { TicketTable } from '@/components/tickets/ticket-table';
 import { useTicketList } from '@/components/tickets/use-ticket-list';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import type { TicketSort } from '@/lib/ticket-list';
-
-const COLUMNS: TicketSort[] = ['key', 'title', 'department', 'requester', 'assignee', 'status', 'priority', 'createdAt'];
+import { ticketColumns } from '@/lib/ticket-list';
 
 export default function QueueInboxPage() {
     const { t } = useLanguage();
@@ -34,6 +33,8 @@ export default function QueueInboxPage() {
         // Without a department there is nothing to ask for.
         enabled: Boolean(departments.data?.length),
     });
+
+    const columns = ticketColumns(list.role);
 
     if (departments.error && !departments.data) {
         return (
@@ -66,9 +67,10 @@ export default function QueueInboxPage() {
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                         <FilterInput aria-label={t('Search tickets')} placeholder={t('Key, title, people, tags, category…')} value={list.filters.search} onChange={(search) => list.change({ search })} className="h-9 pl-9" />
                     </div>
-                    <div className="sm:ml-auto"><TicketFiltersButton list={list} columns={COLUMNS} /></div>
+                    <div className="sm:ml-auto"><TicketFiltersButton list={list} columns={columns} /></div>
                 </div>
-                <TicketTable list={list} columns={COLUMNS} />
+                <TicketQuickFilters list={list} />
+                <TicketTable list={list} columns={columns} departments />
             </Card>
         </div>
     );

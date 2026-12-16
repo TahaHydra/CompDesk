@@ -28,11 +28,11 @@ const LAYOUT: Record<TicketSort, string> = {
     key: 'max-md:order-1',
     status: 'max-md:order-2',
     priority: 'max-md:order-3',
-    requester: 'max-md:order-4 md:hidden lg:table-cell',
+    requester: 'max-md:order-4 md:hidden min-[1150px]:table-cell',
     createdAt: 'max-md:order-5 max-md:ml-auto',
     department: 'hidden 2xl:table-cell',
     assignee: 'hidden xl:table-cell',
-    updatedAt: 'hidden min-[1400px]:table-cell',
+    updatedAt: 'hidden 2xl:table-cell',
 };
 
 function TicketCell({ column, ticket, children }: { column: TicketSort; ticket: ListedTicket; children?: ReactNode }) {
@@ -72,7 +72,13 @@ function TicketCell({ column, ticket, children }: { column: TicketSort; ticket: 
 }
 
 /** A list of tickets whose headings order and filter it in place. */
-export function TicketTable({ list, columns, empty }: { list: TicketList; columns: readonly TicketSort[]; empty?: ReactNode }) {
+export function TicketTable({ list, columns, departments = false, empty }: {
+    list: TicketList;
+    columns: readonly TicketSort[];
+    /** Names the department under each title. */
+    departments?: boolean;
+    empty?: ReactNode;
+}) {
     const { t } = useLanguage();
     const { tickets, result, pagination, order, filterCount } = list;
     const { page } = list.filters;
@@ -98,11 +104,11 @@ export function TicketTable({ list, columns, empty }: { list: TicketList; column
                                 const active = Boolean(filter?.active(list.filters));
                                 return (
                                     <th key={column} scope="col" aria-sort={ariaSort(direction)} className={cn('px-1 py-1 text-left font-semibold', LAYOUT[column])}>
-                                        <ColumnMenu label={t(COLUMN_LABELS[column])} active={active} className="uppercase tracking-wide"
-                                            sort={{ direction, date: isDateColumn(column), onChange: (next) => list.change({ order: next ? { column, direction: next } : null }) }}>
+                                        <ColumnMenu label={t(COLUMN_LABELS[column])} active={active} wide={isDateColumn(column)} className="uppercase tracking-wide"
+                                            sort={{ direction, date: isDateColumn(column), onChange: (next) => list.change({ order: { column, direction: next } }) }}>
                                             {filter ? (close) => (
                                                 <div className="space-y-2">
-                                                    <filter.Field list={list} />
+                                                    {filter.Menu ? <filter.Menu list={list} close={close} /> : <filter.Field list={list} />}
                                                     {active ? <Button type="button" size="sm" variant="ghost" className="w-full" onClick={() => { list.change(filter.cleared); close(); }}>{t('Clear this filter')}</Button> : null}
                                                 </div>
                                             ) : undefined}
@@ -117,7 +123,7 @@ export function TicketTable({ list, columns, empty }: { list: TicketList; column
                             <tr key={ticket.id} className="transition-colors hover:bg-muted/30 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1.5 max-md:px-4 max-md:py-3">
                                 {columns.map((column) => (
                                     <TicketCell key={column} column={column} ticket={ticket}>
-                                        {columns.includes('department') && ticket.queue ? <p className="truncate text-xs font-normal text-muted-foreground 2xl:hidden">{ticket.queue.name}</p> : null}
+                                        {departments && ticket.queue ? <p className="truncate text-xs font-normal text-muted-foreground">{ticket.queue.name}</p> : null}
                                         <TicketTagChips tags={ticket.tags ?? []} />
                                     </TicketCell>
                                 ))}

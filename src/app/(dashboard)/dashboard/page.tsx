@@ -4,9 +4,9 @@ import { useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, CheckCircle2, Clock, Flame, Hourglass, Link as LinkIcon, Plus, Ticket, TrendingUp, type LucideIcon } from 'lucide-react';
+import { AlertCircle, ArrowRight, ArrowUpRight, CheckCircle2, Clock, Flame, Hourglass, Link as LinkIcon, Plus, Ticket, TrendingUp, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardTitle } from '@/components/ui/card';
+import { Card, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/layout/page-header';
 import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
@@ -15,7 +15,7 @@ import { TicketFiltersButton } from '@/components/tickets/ticket-filters';
 import { TicketTable } from '@/components/tickets/ticket-table';
 import { useTicketList } from '@/components/tickets/use-ticket-list';
 import type { DashboardLink } from '@/lib/dashboard-links';
-import { broadestView, writeTicketFilters, type TicketSort } from '@/lib/ticket-list';
+import { broadestView, ticketColumns, writeTicketFilters } from '@/lib/ticket-list';
 import { cn } from '@/lib/utils';
 
 interface DashboardData {
@@ -34,8 +34,7 @@ interface StatCard {
     priorities?: string[];
 }
 
-const STAFF_COLUMNS: TicketSort[] = ['key', 'title', 'requester', 'assignee', 'status', 'priority', 'createdAt', 'updatedAt'];
-const REQUESTER_COLUMNS = STAFF_COLUMNS.filter((column) => column !== 'requester');
+const linkClass = 'group inline-flex min-h-11 max-w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 const sameValues = (left: string[], right: string[]) => left.length === right.length && left.every((value) => right.includes(value));
 
 export default function DashboardPage() {
@@ -64,7 +63,7 @@ export default function DashboardPage() {
 
     const stats = data?.stats ?? { total: 0, new: 0, open: 0, pending: 0, resolved: 0, urgent: 0 };
     const customLinks = data?.customLinks ?? [];
-    const columns = list.role === 'USER' ? REQUESTER_COLUMNS : STAFF_COLUMNS;
+    const columns = ticketColumns(list.role);
     const standard = mode === 'standard';
     const statCards: StatCard[] = [
         { label: t('Total Tickets'), value: stats.total, icon: Ticket, className: 'text-primary', statuses: [] },
@@ -103,7 +102,7 @@ export default function DashboardPage() {
             <div role="group" aria-label={t('Show the tickets of one status')} className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
                 {statCards.map((card, index) => (
                     <button key={card.label} type="button" aria-pressed={card === shown} aria-controls="dashboard-tickets" onClick={() => show(card)}
-                        className={cn('animate-rise rounded-xl border bg-card p-4 text-left text-card-foreground shadow-sm transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:p-5', card === shown && 'border-primary bg-primary/5 hover:border-primary')}
+                        className={cn('animate-rise rounded-xl border bg-card p-4 text-left text-card-foreground shadow-sm max-lg:first:col-span-2 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:p-5', card === shown && 'border-primary bg-primary/5 hover:border-primary')}
                         style={{ '--i': index } as React.CSSProperties}>
                         <span className="flex items-center justify-between gap-2">
                             <span className="min-w-0">
@@ -117,17 +116,22 @@ export default function DashboardPage() {
             </div>
 
             {customLinks.length ? (
-                <section className="space-y-4">
-                    <h2 className="flex items-center gap-2 text-lg font-semibold"><LinkIcon className="h-5 w-5 text-primary" />{t('Quick Links')}</h2>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <section className="space-y-2.5">
+                    <h2 className="text-sm font-medium text-muted-foreground">{t('Quick Links')}</h2>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
                         {customLinks.map((link) => {
-                            const content = <Card className="h-full border shadow-sm transition-colors hover:border-primary/45"><CardContent className="flex items-center gap-3 p-4"><div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/35">{link.iconUrl ? <Image src={link.iconUrl} alt="" width={32} height={32} className="h-8 w-8 object-contain" unoptimized /> : <LinkIcon className="h-4 w-4 text-muted-foreground" />}</div><p className="min-w-0 flex-1 truncate text-sm font-medium">{link.title}</p><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" /></CardContent></Card>;
+                            const content = (
+                                <>
+                                    {link.iconUrl ? <Image src={link.iconUrl} alt="" width={24} height={24} className="h-6 w-6 shrink-0 object-contain" unoptimized /> : <LinkIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                                    <span className="min-w-0 break-words">{link.title}</span>
+                                </>
+                            );
                             if (link.type === 'ticket_form') {
                                 const params = new URLSearchParams({ queueId: link.queueId });
                                 if (link.categoryId) params.set('categoryId', link.categoryId);
-                                return <Link href={`/tickets/new?${params}`} key={`ticket_form:${link.queueId}:${link.categoryId ?? ''}`} className="group block">{content}</Link>;
+                                return <Link href={`/tickets/new?${params}`} key={`ticket_form:${link.queueId}:${link.categoryId ?? ''}`} className={linkClass}>{content}</Link>;
                             }
-                            return <a href={link.url} target="_blank" rel="noopener noreferrer" key={`external:${link.url}`} className="group block">{content}</a>;
+                            return <a href={link.url} target="_blank" rel="noopener noreferrer" key={`external:${link.url}`} className={linkClass}>{content}<ArrowUpRight className="hidden h-3.5 w-3.5 shrink-0 sm:block text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></a>;
                         })}
                     </div>
                 </section>

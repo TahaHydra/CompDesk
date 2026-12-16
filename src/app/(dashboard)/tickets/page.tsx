@@ -9,12 +9,10 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
 import { FilterInput, TicketFiltersButton } from '@/components/tickets/ticket-filters';
+import { TicketQuickFilters } from '@/components/tickets/quick-filters';
 import { TicketTable } from '@/components/tickets/ticket-table';
 import { useTicketList } from '@/components/tickets/use-ticket-list';
-import { broadestView, type TicketSort } from '@/lib/ticket-list';
-
-const STAFF_COLUMNS: TicketSort[] = ['key', 'title', 'department', 'requester', 'assignee', 'status', 'priority', 'createdAt'];
-const REQUESTER_COLUMNS = STAFF_COLUMNS.filter((column) => column !== 'requester');
+import { broadestView, ticketColumns } from '@/lib/ticket-list';
 
 export default function TicketsPage() {
     const { t } = useLanguage();
@@ -25,7 +23,7 @@ export default function TicketsPage() {
         defaultView: (role, filters) => filters.search ? broadestView(role) : 'my',
     });
     const widest = broadestView(list.role);
-    const columns = list.role === 'USER' ? REQUESTER_COLUMNS : STAFF_COLUMNS;
+    const columns = ticketColumns(list.role);
     const scope: string | undefined = list.result.data?.scope?.label;
 
     return (
@@ -50,7 +48,8 @@ export default function TicketsPage() {
                     </div>
                     <TicketFiltersButton list={list} columns={columns} />
                 </div>
-                <TicketTable list={list} columns={columns} />
+                <TicketQuickFilters list={list} />
+                <TicketTable list={list} columns={columns} departments />
             </Card>
         </div>
     );

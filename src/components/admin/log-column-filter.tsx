@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Button } from '@/components/ui/button';
 import { ariaSort, ColumnMenu, type ColumnSort } from '@/components/ui/column-menu';
+import { DateRangeCalendar } from '@/components/ui/date-range-calendar';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -158,25 +159,17 @@ export function LogDateColumnFilter({ label, from, to, sort, onChange }: {
     sort?: LogColumnSort;
     onChange: (from: string, to: string) => void;
 }) {
-    const id = useId();
     const { t } = useLanguage();
+    const active = Boolean(from || to);
     return (
-        <LogColumnFilter label={label} active={Boolean(from || to)} sort={sort}
-            onClear={() => onChange('', '')}
-            onApply={(fields) => {
-                const start = String(fields.get('from') ?? '');
-                const end = String(fields.get('to') ?? '');
-                if (start && end && start > end) return 'End date must be on or after start date';
-                onChange(start, end);
-            }}>
-            <div className="space-y-1.5">
-                <Label htmlFor={id + '-from'}>{t('From date (UTC)')}</Label>
-                <Input id={id + '-from'} name="from" type="date" defaultValue={from} />
-            </div>
-            <div className="space-y-1.5">
-                <Label htmlFor={id + '-to'}>{t('To date (UTC)')}</Label>
-                <Input id={id + '-to'} name="to" type="date" defaultValue={to} />
-            </div>
-        </LogColumnFilter>
+        <ColumnMenu label={label} active={active} sort={sort} wide className="text-sm font-medium">
+            {(close) => (
+                <div className="space-y-2">
+                    {/* Days are UTC here, like the times in the list, and an email can be due later. */}
+                    <DateRangeCalendar from={from} to={to} today={new Date().toISOString().slice(0, 10)} future onChange={(first, last) => { onChange(first, last); close(); }} />
+                    {active ? <Button type="button" size="sm" variant="ghost" className="w-full" onClick={() => { onChange('', ''); close(); }}>{t('Clear this filter')}</Button> : null}
+                </div>
+            )}
+        </ColumnMenu>
     );
 }

@@ -14,7 +14,9 @@ New accounts start in the language selected during installation unless they alre
 
 ## Ticket lists
 
-Select a heading in the dashboard, **Tickets** or **Department Inbox** table to order the list or filter it by that column. Several statuses or priorities can be chosen together. **Filters** opens every filter in one window, including tags; on a phone, where tickets are shown as cards, it is also where you choose the order. **Reset filters** clears them all.
+The dashboard, **Tickets** and **Department Inbox** share the same table. Select the name of a column to order the list by it, and select it again to reverse the order. The icon beside the name filters by that column. Several statuses or priorities can be chosen together, and dates are chosen in one calendar: select the first day, then the last one, or a common period such as **Last 7 days**. **Filters** opens every filter in one window, including tags; on a phone, where tickets are shown as cards, it is also where you choose the order. **Reset filters** clears them all.
+
+In **Tickets** and **Department Inbox**, the buttons above the table set everyday filters in one press: **Unresolved**, **To assign**, **Pending**, **Urgent or high** and **Last 7 days**. They can be combined.
 
 Filters and order stay while the browser tab is open, also after opening a ticket and coming back. They are part of the address, so a filtered list can be bookmarked or sent to a colleague, who only sees the tickets they may open.
 
@@ -280,13 +282,13 @@ In **Admin → Users**, choose **Disabled accounts** in the status filter and se
 
 ### Email activity
 
-Super Admins can open **Logs → Email** or use **View delivery logs** in **Settings → Email Notifications**. **Queue** opens in scheduled order and **Delivery history** shows up to 30 days of outcomes. Search by ticket, event, status, provider or reason. Open a column heading to search its filter options or change the display order. Each row represents one recipient's notification. Provider acceptance confirms submission. Check the relay or Microsoft 365 message trace to confirm mailbox delivery.
+Super Admins can open **Logs → Email** or use **View delivery logs** in **Settings → Email Notifications**. **Queue** opens in scheduled order and **Delivery history** shows up to 30 days of outcomes. Search by ticket, event, status, provider or reason. Use the icon beside a column name to search its filter options, and the name itself to change the display order. Each row represents one recipient's notification. Provider acceptance confirms submission. Check the relay or Microsoft 365 message trace to confirm mailbox delivery.
 
 CompDesk retries temporary rejections up to five total attempts. If the connection ended after a message might have been accepted, CompDesk flags the outcome for review and avoids an automatic resend. The history shows delivery metadata and a short reason. Test messages report their diagnostics in **Email Delivery**. Personal reminder email status appears on the owner's ticket.
 
 ### Audit logs
 
-Super Admins can open **Logs → Activity** to review administrative and ticket events. Search by action, entity, IP address, or the actor’s name or email. The **Action** menu suggests individual actions and groups from recent records. The **Entity** menu suggests recorded entities. You can also enter an exact action or entity to search older records. Open column headings to combine filters or change the sort order before paging through matching entries.
+Super Admins can open **Logs → Activity** to review administrative and ticket events. Search by action, entity, IP address, or the actor’s name or email. The **Action** menu suggests individual actions and groups from recent records. The **Entity** menu suggests recorded entities. You can also enter an exact action or entity to search older records. Use the icons beside the column names to combine filters, or the names to change the sort order, before paging through matching entries.
 
 ## Operational notes
 

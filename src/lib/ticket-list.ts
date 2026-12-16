@@ -7,6 +7,10 @@ export type TicketSort = (typeof TICKET_SORTS)[number];
 export type SortDirection = 'asc' | 'desc';
 export interface TicketOrder { column: TicketSort; direction: SortDirection }
 
+/** The same columns wherever tickets are listed. Requesters only see their own tickets. */
+const COLUMNS: readonly TicketSort[] = ['key', 'title', 'requester', 'assignee', 'status', 'priority', 'createdAt', 'updatedAt'];
+export const ticketColumns = (role: string | undefined) => role === 'USER' ? COLUMNS.filter((column) => column !== 'requester') : COLUMNS;
+
 export const PAGE_SIZES = [10, 20, 50] as const;
 /** Withdrawn tickets are never listed, so they are not a choice. */
 const STATUSES = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT', 'RESOLVED', 'CLOSED'];

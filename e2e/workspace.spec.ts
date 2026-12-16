@@ -519,8 +519,10 @@ test('a list keeps its filters and order when a ticket is opened, on every way b
     await page.getByRole('searchbox', { name: 'Title contains' }).fill('printer');
     await expect(page).toHaveURL(/title=printer/);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: /^Filter by Title/ }).click();
-    await page.getByRole('button', { name: 'Sort descending' }).click();
+    // One press orders by the column, the next one reverses it.
+    await page.getByRole('button', { name: 'Sort Title' }).click();
+    await expect.poll(titles).toEqual(['Alpha printer', 'Zebra printer']);
+    await page.getByRole('button', { name: 'Sort Title' }).click();
     await expect.poll(titles).toEqual(['Zebra printer', 'Alpha printer']);
     await expect(page.getByRole('columnheader', { name: /Title/ })).toHaveAttribute('aria-sort', 'descending');
     const { search } = new URL(page.url());
@@ -546,6 +548,25 @@ test('a list keeps its filters and order when a ticket is opened, on every way b
     await page.getByRole('button', { name: 'Reset filters' }).first().click();
     await expect(page).not.toHaveURL(/priority=/);
     await page.reload();
+    await expect(page.locator('main')).toContainText('Calm printer');
+
+    // The calendar applies a period once both days are chosen, in any order, also with the keyboard.
+    await page.getByRole('button', { name: 'Filter by Created' }).click();
+    await expectAccessible(page);
+    const day = (offset: number) => { const date = new Date(); date.setDate(date.getDate() + offset); return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
+    await page.locator(`[data-day="${day(0)}"]`).click();
+    expect(page.url()).not.toContain('from=');
+    await page.keyboard.press('ArrowUp');
+    await expect(page.locator(`[data-day="${day(-7)}"]`)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`from=${day(-7)}&to=${day(0)}`));
+    await expect(page.locator('main')).toContainText('Calm printer');
+    const urgent = page.getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: 'Urgent or high' });
+    await urgent.click();
+    await expect(page).toHaveURL(/priority=HIGH%2CURGENT.*from=/);
+    await expect(page.locator('main')).not.toContainText('Calm printer');
+    await expect(urgent).toHaveAttribute('aria-pressed', 'true');
+    await urgent.click();
     await expect(page.locator('main')).toContainText('Calm printer');
 
     // On a phone a ticket is a card, and one window holds every filter.

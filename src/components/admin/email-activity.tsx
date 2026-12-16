@@ -67,11 +67,11 @@ export function EmailActivity() {
     });
 
     const sortFor = (column: SortColumn) => ({
-        direction: sort?.column === column ? sort.direction : undefined,
+        direction: sort?.column === column ? sort.direction : !sort && column === 'date' ? view === 'history' ? 'desc' as const : 'asc' as const : undefined,
         date: column === 'date',
-        onChange: (direction?: LogSortDirection) => {
+        onChange: (direction: LogSortDirection) => {
             setPage(1);
-            setSorting((current) => ({ ...current, [view]: direction ? { column, direction } : undefined }));
+            setSorting((current) => ({ ...current, [view]: { column, direction } }));
         },
     });
 
@@ -135,7 +135,7 @@ export function EmailActivity() {
                                     <th scope="col" className="px-2 py-1" aria-sort={logAriaSort(sortFor('provider').direction)}><LogSelectColumnFilter
                                         label={t('Provider')} allLabel={t('All providers')} value={appliedFilters.provider} options={providers} sort={sortFor('provider')}
                                         onChange={(provider) => updateFilters({ provider })} /></th>
-                                    <th scope="col" className="px-2 py-1" aria-sort={logAriaSort(sortFor('date').direction ?? (!sort ? (view === 'history' ? 'desc' : 'asc') : undefined))}><LogDateColumnFilter
+                                    <th scope="col" className="px-2 py-1" aria-sort={logAriaSort(sortFor('date').direction)}><LogDateColumnFilter
                                         label={t(view === 'history' ? 'Date (UTC)' : 'Next attempt (UTC)')}
                                         from={appliedFilters.dateFrom} to={appliedFilters.dateTo}
                                         sort={sortFor('date')} onChange={(dateFrom, dateTo) => updateFilters({ dateFrom, dateTo })} /></th>

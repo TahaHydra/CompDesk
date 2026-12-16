@@ -86,11 +86,11 @@ export function AuditActivity() {
     };
 
     const sortFor = (column: SortColumn) => ({
-        direction: sort?.column === column ? sort.direction : undefined,
+        direction: sort?.column === column ? sort.direction : !sort && column === 'date' ? 'desc' as const : undefined,
         date: column === 'date',
-        onChange: (direction?: LogSortDirection) => {
+        onChange: (direction: LogSortDirection) => {
             setPage(1);
-            setSort(direction ? { column, direction } : undefined);
+            setSort({ column, direction });
         },
     });
 
@@ -138,7 +138,7 @@ export function AuditActivity() {
                     <table className="w-full text-sm">
                         <thead className="border-y bg-muted/40 text-left text-muted-foreground">
                             <tr>
-                                <th scope="col" className="px-2 py-1" aria-sort={logAriaSort(sortFor('date').direction ?? (!sort ? 'desc' : undefined))}>
+                                <th scope="col" className="px-2 py-1" aria-sort={logAriaSort(sortFor('date').direction)}>
                                     <LogDateColumnFilter label={t('Date (UTC)')} from={filters.dateFrom} to={filters.dateTo}
                                         sort={sortFor('date')} onChange={(dateFrom, dateTo) => updateFilters({ dateFrom, dateTo })} />
                                 </th>
