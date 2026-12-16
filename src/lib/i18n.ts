@@ -26,6 +26,7 @@ const french: Record<string, string> = {
     'Sort {column}': 'Trier par {column}',
     'Sort ascending': 'Ordre croissant',
     'Sort descending': 'Ordre décroissant',
+    'Default order': 'Ordre par défaut',
     'Oldest first': 'Les plus anciens d’abord',
     'Newest first': 'Les plus récents d’abord',
     'Search {column} options': 'Rechercher dans les options ({column})',

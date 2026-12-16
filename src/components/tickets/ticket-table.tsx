@@ -82,8 +82,8 @@ export function TicketTable({ list, columns, departments = false, empty }: {
     empty?: ReactNode;
 }) {
     const { t } = useLanguage();
-    const { tickets, result, pagination, order, filterCount } = list;
-    const { page } = list.filters;
+    const { tickets, result, pagination, filterCount } = list;
+    const { page, order } = list.filters;
     const failure = result.error ? t(result.error.message) : '';
 
     if (result.isError && !result.data) {
@@ -101,13 +101,13 @@ export function TicketTable({ list, columns, departments = false, empty }: {
                     <thead className="max-md:hidden">
                         <tr className="border-b bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
                             {columns.map((column) => {
-                                const direction = order.column === column ? order.direction : undefined;
+                                const direction = order?.column === column ? order.direction : undefined;
                                 const filter = columnFilter(column, list.role);
                                 const active = Boolean(filter?.active(list.filters));
                                 return (
                                     <th key={column} scope="col" aria-sort={ariaSort(direction)} className={cn('px-1 py-1 text-left font-semibold', LAYOUT[column])}>
                                         <ColumnMenu label={t(COLUMN_LABELS[column])} active={active} wide={isDateColumn(column)} className="uppercase tracking-wide"
-                                            sort={{ direction, date: isDateColumn(column), onChange: (next) => list.change({ order: { column, direction: next } }) }}>
+                                            sort={{ direction, date: isDateColumn(column), onChange: (next) => list.change({ order: next ? { column, direction: next } : null }) }}>
                                             {filter ? (close) => (
                                                 <div className="space-y-2">
                                                     {filter.Menu ? <filter.Menu list={list} close={close} /> : <filter.Field list={list} />}

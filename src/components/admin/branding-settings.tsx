@@ -242,7 +242,10 @@ export function BrandingSettings() {
             </Card>
 
             <div className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div><Label htmlFor="project-links" className="text-base">{t('xHydra and GitHub links')}</Label><p className="text-sm text-muted-foreground">{t('Shown at the bottom of the navigation and, for everyone, on the sign-in page. Where they are hidden, people who are not administrators only see “CompDesk by xHydra” there, without the version. Staff keep the About window.')}</p></div>
+                <div>
+                    <Label htmlFor="project-links" className="text-base">{t('xHydra and GitHub links')}</Label>
+                    <p className="text-sm text-muted-foreground">{t('When hidden, the navigation and sign-in footers show only a CompDesk link to xhydra.fr. Administrators can still check for updates in About.')}</p>
+                </div>
                 <Select value={form.projectLinks} onValueChange={(value) => update('projectLinks', value as BrandingConfig['projectLinks'])}>
                     <SelectTrigger id="project-links" className="shrink-0 sm:w-52"><SelectValue /></SelectTrigger>
                     <SelectContent>{PROJECT_LINK_AUDIENCES.map((audience) => <SelectItem key={audience} value={audience}>{t(AUDIENCE_LABELS[audience])}</SelectItem>)}</SelectContent>

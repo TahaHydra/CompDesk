@@ -566,6 +566,31 @@ test('signing out leaves the ticket too', async ({ browser }) => {
     });
 });
 
+test('table headings cycle through both directions and restore the default without a marker', async ({ browser }) => {
+    const page = await openAs(browser, 'superAdmin');
+    for (const [path, label, first] of [
+        ['/dashboard', 'Title', 'ascending'],
+        ['/tickets', 'Created', 'descending'],
+        ['/admin/departments', 'Department', 'ascending'],
+        ['/admin/logs', 'Date', 'descending'],
+        ['/admin/logs?view=email', 'Event', 'ascending'],
+        ['/statistics/agents', 'Agent', 'ascending'],
+    ]) {
+        await page.goto(path);
+        const button = page.getByRole('button', { name: 'Sort ' + label, exact: true });
+        const heading = page.getByRole('columnheader').filter({ has: button });
+        await expect(button).toBeVisible();
+        await expect(page.locator('th[aria-sort]')).toHaveCount(0);
+        await button.click();
+        await expect(heading).toHaveAttribute('aria-sort', first);
+        await button.click();
+        await expect(heading).toHaveAttribute('aria-sort', first === 'ascending' ? 'descending' : 'ascending');
+        await button.press('Enter');
+        await expect(page.locator('th[aria-sort]')).toHaveCount(0);
+        await expect(button.locator('svg')).toHaveCount(0);
+    }
+});
+
 test('a list keeps its filters and order when a ticket is opened, on every way back', async ({ browser }) => {
     const id = await fileTicket(browser, 'Zebra printer', 'Network', 'URGENT', 'superAdmin');
     await fileTicket(browser, 'Alpha printer', 'Network', 'URGENT', 'superAdmin');
@@ -606,6 +631,13 @@ test('a list keeps its filters and order when a ticket is opened, on every way b
     await page.getByRole('complementary').getByRole('link', { name: 'Department Inbox' }).click();
     await expectList();
 
+    // The third press clears only the explicit sort, including after navigating away.
+    await page.getByRole('button', { name: 'Sort Title' }).click();
+    await expect(page).not.toHaveURL(/[?&](sort|direction)=/);
+    await expect(page).toHaveURL(/title=printer/);
+    await expect(page).toHaveURL(/priority=URGENT/);
+    await expect.poll(titles).toEqual(['Alpha printer', 'Zebra printer']);
+
     await page.getByRole('button', { name: 'Reset filters' }).first().click();
     await expect(page).not.toHaveURL(/priority=/);
     await page.reload();
@@ -632,10 +664,13 @@ test('a list keeps its filters and order when a ticket is opened, on every way b
 
     // On a phone a ticket is a card, and one window holds every filter.
     const phone = await openAs(browser, 'superAdmin', 'en', { width: 390, height: 800 });
-    await phone.goto('/tickets?view=all&search=printer');
+    await phone.goto('/tickets?view=all&search=printer&sort=title&direction=asc');
     await expect(phone.getByRole('columnheader')).toHaveCount(0);
     await phone.getByRole('button', { name: /^Filters/ }).click();
     await phone.getByRole('checkbox', { name: 'Low' }).check();
+    await phone.getByRole('combobox', { name: 'Order by' }).click();
+    await phone.getByRole('option', { name: 'Default order' }).click();
+    await expect(phone).not.toHaveURL(/[?&](sort|direction)=/);
     await expectAccessible(phone);
     await phone.getByRole('button', { name: 'Show 1 ticket' }).click();
     await expect(phone.getByRole('link', { name: 'Calm printer' })).toBeVisible();
@@ -737,14 +772,28 @@ test('requesters have no statistics, and the project links can be hidden from th
     await page.goto('/dashboard');
     await expect(navigation.getByRole('link', { name: 'Help Center' })).toBeVisible();
     await expect(navigation.getByRole('link', { name: /xHydra|GitHub/ })).toHaveCount(0);
-    await expect(navigation.getByText('CompDesk by xHydra', { exact: true })).toBeVisible();
-    await expect(navigation).not.toContainText(/v\d|MIT/);
+    const checkBrand = async (viewer: Page) => {
+        const sidebar = viewer.getByRole('complementary');
+        const link = sidebar.locator('a[href="https://xhydra.fr"]');
+        await expect(link).toBeVisible();
+        await expect(link).toHaveText('CompDesk');
+        await expect(sidebar).not.toContainText(/xHydra|GitHub|v\d|Open source|MIT/);
+    };
+    await checkBrand(page);
     await staff.reload();
     await expect(staff.getByRole('complementary').getByRole('link', { name: 'Built by xHydra' })).toBeVisible();
     const visitor = await (await browser.newContext({ baseURL: origin })).newPage();
     await visitor.goto('/auth/signin');
     await expect(visitor.locator('#email')).toBeVisible();
     await expect(visitor.getByRole('link', { name: 'xHydra' })).toHaveCount(0);
+    await expect(visitor.locator('a[href="https://xhydra.fr"]')).toHaveText('CompDesk');
+
+    await staff.getByRole('combobox', { name: 'xHydra and GitHub links' }).click();
+    await staff.getByRole('option', { name: 'Hidden from everyone' }).click();
+    await staff.getByRole('button', { name: 'Save branding' }).click();
+    await expect.poll(async () => (await (await staff.request.get('/api/branding/admin')).json()).projectLinks).toBe('nobody');
+    await staff.reload();
+    await checkBrand(staff);
 });
 
 test('an upgraded installation keeps its statuses until a Super Admin switches to the five standard ones', async ({ browser }) => {

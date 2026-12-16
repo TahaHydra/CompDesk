@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { FIRST_AGENT_PAGE, FIRST_REPORT_YEAR, PERIODS, periodParams, reportPeriod, type DepartmentReport, type Overview, type PerformanceReport } from '@/lib/statistics';
 import { cn } from '@/lib/utils';
 import { TicketOverview } from './ticket-overview';
+import type { ComparisonPage } from './agent-comparison';
 import { DepartmentWorkload } from './department-workload';
 import { Performance } from './performance';
 
@@ -50,7 +51,7 @@ function Report({ report }: { report: Statistics['report'] }) {
     const params = useSearchParams();
     const period = reportPeriod(params) ?? 30;
     const thisYear = new Date().getUTCFullYear();
-    const [page, setPage] = useState(FIRST_AGENT_PAGE);
+    const [page, setPage] = useState<ComparisonPage>({ ...FIRST_AGENT_PAGE, sort: null });
     const queueId = params.get('queueId') || undefined;
     const manager = role === 'ADMIN' || role === 'SUPER_ADMIN';
     const tabs: Statistics['report'][] = ['overview', 'departments', 'personal'];
@@ -65,8 +66,10 @@ function Report({ report }: { report: Statistics['report'] }) {
     if (report === 'agents') {
         api.set('page', String(page.page));
         api.set('limit', String(page.limit));
-        api.set('sort', page.sort);
-        api.set('direction', page.direction);
+        if (page.sort) {
+            api.set('sort', page.sort);
+            api.set('direction', page.direction);
+        }
         if (page.activity && page.activity !== 'all') api.set('activity', page.activity);
         if (page.q) api.set('q', page.q);
         if (page.selected.length) api.set('selected', page.selected.join(','));

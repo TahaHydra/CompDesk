@@ -56,7 +56,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
-import { BrandLogo } from '@/components/branding/brand-logo';
+import { BrandLogo, CompDeskLink } from '@/components/branding/brand-logo';
 import { AboutDialog } from '@/components/layout/about-dialog';
 import { UpdateDialog, UpdateFooterControl } from '@/components/layout/update-dialog';
 import { UpdateProvider } from '@/components/providers/update-provider';
@@ -143,8 +143,6 @@ export default function AppShell({
     const userRole = session.user.role;
     const showProjectLinks = branding.projectLinks === 'staff' ? userRole !== 'USER' : branding.projectLinks !== 'nobody';
     const isAdminUser = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
-    // Where the project links are hidden, only administrators still need the version and the updates.
-    const plainFooter = !showProjectLinks && !isAdminUser;
     const initials = session?.user?.name?.split(' ').map(n => n[0]).join('').toUpperCase() ?? '?';
 
     // Close the mobile drawer whenever the route changes. We deliberately do NOT
@@ -297,34 +295,37 @@ export default function AppShell({
                 </ScrollArea>
 
                 {/* Updates and project links */}
-                <div className={cn('shrink-0 border-t px-3 py-3 empty:hidden', collapsed ? 'flex flex-col items-center gap-2' : 'space-y-1')}>
-                    {!plainFooter ? <UpdateFooterControl sidebarCollapsed={collapsed} />
-                        : <p className={cn('text-xs text-muted-foreground', collapsed && 'lg:hidden')}>{t('CompDesk by xHydra')}</p>}
-                    {showProjectLinks ? <div className={cn('flex items-center text-xs font-medium text-muted-foreground', collapsed ? 'flex-col gap-2' : 'gap-1.5')}>
-                        <a
-                            href="https://xhydra.fr"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
-                            aria-label={collapsed ? `${t('Built by xHydra')} — xhydra.fr` : undefined}
-                        >
-                            <Image src="/brand/xhydra-mark-black.png" alt="" aria-hidden="true" width={12} height={12} className="dark:hidden" />
-                            <Image src="/brand/xhydra-mark-white.png" alt="" aria-hidden="true" width={12} height={12} className="hidden dark:block" />
-                            {!collapsed && <span>{t('Built by xHydra')}</span>}
-                        </a>
-                        {!collapsed && <span aria-hidden="true">·</span>}
-                        <a
-                            href="https://github.com/TahaHydra/CompDesk"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
-                            aria-label={collapsed ? t('GitHub — github.com/TahaHydra/CompDesk') : undefined}
-                        >
-                            <Github className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            {!collapsed && <span>GitHub</span>}
-                        </a>
-                    </div> : null}
-                </div>
+                {showProjectLinks ? (
+                    <div className={cn('shrink-0 border-t px-3 py-3', collapsed ? 'flex flex-col items-center gap-2' : 'space-y-1')}>
+                        <UpdateFooterControl sidebarCollapsed={collapsed} />
+                        <div className={cn('flex items-center text-xs font-medium text-muted-foreground', collapsed ? 'flex-col gap-2' : 'gap-1.5')}>
+                            <a
+                                href="https://xhydra.fr"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
+                                aria-label={collapsed ? `${t('Built by xHydra')} — xhydra.fr` : undefined}
+                            >
+                                <Image src="/brand/xhydra-mark-black.png" alt="" aria-hidden="true" width={12} height={12} className="dark:hidden" />
+                                <Image src="/brand/xhydra-mark-white.png" alt="" aria-hidden="true" width={12} height={12} className="hidden dark:block" />
+                                {!collapsed && <span>{t('Built by xHydra')}</span>}
+                            </a>
+                            {!collapsed && <span aria-hidden="true">·</span>}
+                            <a
+                                href="https://github.com/TahaHydra/CompDesk"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
+                                aria-label={collapsed ? t('GitHub — github.com/TahaHydra/CompDesk') : undefined}
+                            >
+                                <Github className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                {!collapsed && <span>GitHub</span>}
+                            </a>
+                        </div>
+                    </div>
+                ) : (
+                    <div className={cn('shrink-0 border-t p-3', collapsed && 'lg:hidden')}><CompDeskLink /></div>
+                )}
 
                 {/* Collapse button — desktop only */}
                 <button

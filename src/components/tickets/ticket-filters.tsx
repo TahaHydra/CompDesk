@@ -239,7 +239,8 @@ export function TicketFiltersButton({ list, columns }: FieldProps & { columns: r
     const { t } = useLanguage();
     const id = useId();
     const [open, setOpen] = useState(false);
-    const { filterCount, order } = list;
+    const { filterCount } = list;
+    const { order } = list.filters;
     const reset = () => list.reset({ view: list.filters.view });
     const fields = (Object.keys(COLUMN_FILTERS) as TicketSort[]).flatMap((column) => {
         const filter = columnFilter(column, list.role);
@@ -264,14 +265,22 @@ export function TicketFiltersButton({ list, columns }: FieldProps & { columns: r
                         <div className="min-w-0 space-y-1.5 sm:col-span-2 md:hidden">
                             <Label htmlFor={`${id}-order`}>{t('Order by')}</Label>
                             <div className="grid grid-cols-2 gap-2">
-                                <Select value={order.column} onValueChange={(value) => { const column = value as TicketSort; list.change({ order: { column, direction: isDateColumn(column) ? 'desc' : 'asc' } }); }}>
-                                    <SelectTrigger id={`${id}-order`}><SelectValue /></SelectTrigger>
-                                    <SelectContent>{columns.map((column) => <SelectItem key={column} value={column}>{t(COLUMN_LABELS[column])}</SelectItem>)}</SelectContent>
+                                <Select value={order?.column ?? 'default'} onValueChange={(value) => {
+                                    const column = columns.find((item) => item === value);
+                                    list.change({ order: column ? { column, direction: isDateColumn(column) ? 'desc' : 'asc' } : null });
+                                }}>
+                                    <SelectTrigger id={`${id}-order`} className={order ? undefined : 'col-span-2'}><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="default">{t('Default order')}</SelectItem>
+                                        {columns.map((column) => <SelectItem key={column} value={column}>{t(COLUMN_LABELS[column])}</SelectItem>)}
+                                    </SelectContent>
                                 </Select>
-                                <Select value={order.direction} onValueChange={(value) => list.change({ order: { ...order, direction: value as SortDirection } })}>
-                                    <SelectTrigger aria-label={t('Order direction')}><SelectValue /></SelectTrigger>
-                                    <SelectContent>{(['asc', 'desc'] as const).map((direction) => <SelectItem key={direction} value={direction}>{t(orderLabel(direction, isDateColumn(order.column)))}</SelectItem>)}</SelectContent>
-                                </Select>
+                                {order && (
+                                    <Select value={order.direction} onValueChange={(value) => list.change({ order: { ...order, direction: value as SortDirection } })}>
+                                        <SelectTrigger aria-label={t('Order direction')}><SelectValue /></SelectTrigger>
+                                        <SelectContent>{(['asc', 'desc'] as const).map((direction) => <SelectItem key={direction} value={direction}>{t(orderLabel(direction, isDateColumn(order.column)))}</SelectItem>)}</SelectContent>
+                                    </Select>
+                                )}
                             </div>
                         </div>
                         {fields.map(({ column, Field }) => (

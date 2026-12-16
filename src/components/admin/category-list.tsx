@@ -31,7 +31,10 @@ export function CategoryListHeader({ order, onOrder }: { order: CategoryOrder; o
             <span />
             {columns.map(([column, label]) => (
                 <span key={column} className="-ml-2">
-                    <ColumnMenu label={t(label)} className="uppercase tracking-wide" sort={{ direction: order.column === column ? order.direction : undefined, onChange: (direction) => onOrder({ column, direction }) }} />
+                    <ColumnMenu label={t(label)} className="uppercase tracking-wide" sort={{
+                        direction: order.column === column ? order.direction : undefined,
+                        onChange: (direction) => onOrder(direction ? { column, direction } : { column: '', direction: 'asc' }),
+                    }} />
                 </span>
             ))}
             <span />

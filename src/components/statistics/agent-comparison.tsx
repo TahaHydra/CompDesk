@@ -1,9 +1,10 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ListFilter, Search } from 'lucide-react';
+import { CheckCircle2, ListFilter, Search } from 'lucide-react';
 import { initials } from '@/components/people/person-name';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ariaSort, ColumnMenu } from '@/components/ui/column-menu';
 import { Input } from '@/components/ui/input';
 import { ListPagination } from '@/components/ui/list-pagination';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -22,14 +23,14 @@ function value(agent: AgentPerformance, key: Measure) {
     return key === 'active' ? activeTotal(agent.active) : agent[key];
 }
 
-export type AgentPaging = { page: AgentPage; setPage: Dispatch<SetStateAction<AgentPage>>; busy: boolean; query: string };
+export type ComparisonPage = Omit<AgentPage, 'sort'> & { sort: SortKey | null };
+export type AgentPaging = { page: ComparisonPage; setPage: Dispatch<SetStateAction<ComparisonPage>>; busy: boolean; query: string };
 
 export function AgentComparison({ data, page, setPage, busy, query }: { data: PerformanceReport } & AgentPaging) {
     const { t, language } = useLanguage();
     const [search, setSearch] = useState(page.q);
     const [selection, setSelection] = useState<string[]>([]);
     const onlySelected = page.selected.length > 0;
-    const ascending = page.direction === 'asc';
     const date = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
     const number = new Intl.NumberFormat(language).format;
     const rows = data.agents;
@@ -52,17 +53,15 @@ export function AgentComparison({ data, page, setPage, busy, query }: { data: Pe
     }, [page.page, page.limit, total, busy, setPage]);
 
     function header(key: SortKey) {
-        const current = page.sort === key;
-        const Icon = !current ? ArrowUpDown : ascending ? ArrowUp : ArrowDown;
+        const direction = page.sort === key ? page.direction : undefined;
         return (
-            <th key={key} scope="col" className={cn('px-3 py-3 font-semibold', key === 'name' && 'pl-6 text-left')}
-                aria-sort={!current ? 'none' : ascending ? 'ascending' : 'descending'}>
-                <button type="button" className={cn('inline-flex items-center gap-1 rounded-sm uppercase tracking-wide hover:text-primary', current && 'text-primary')}
-                    onClick={() => setPage({ ...page, page: 1, sort: key,
-                        direction: (current ? !ascending : key === 'name' || key.endsWith('Seconds')) ? 'asc' : 'desc' })}>
-                    {t(key === 'name' ? 'Agent' : measures[key])}
-                    <Icon className={cn('h-3.5 w-3.5 shrink-0', !current && 'opacity-60')} aria-hidden />
-                </button>
+            <th key={key} scope="col" className={cn('px-1 py-1 font-semibold', key === 'name' && 'pl-4 text-left')} aria-sort={ariaSort(direction)}>
+                <ColumnMenu label={t(key === 'name' ? 'Agent' : measures[key])} className="whitespace-normal uppercase tracking-wide"
+                    sort={{
+                        direction,
+                        descendingFirst: key !== 'name' && !key.endsWith('Seconds'),
+                        onChange: (next) => setPage({ ...page, page: 1, sort: next ? key : null, direction: next ?? 'asc' }),
+                    }} />
             </th>
         );
     }

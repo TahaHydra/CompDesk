@@ -67,7 +67,7 @@ export function AdminTable<Row extends { id: string; name: string }>({ name, row
                                 <th key={column.id} scope="col" aria-sort={ariaSort(direction)} className={cn('text-left font-semibold', column.order ? 'px-2 py-1' : 'px-4 py-2', column.className)}>
                                     {column.order ? (
                                         <ColumnMenu label={column.label} className="uppercase tracking-wide"
-                                            sort={{ direction, date: column.date, onChange: (next) => setOrder({ column: column.id, direction: next }) }} />
+                                            sort={{ direction, date: column.date, onChange: (next) => setOrder(next ? { column: column.id, direction: next } : { column: '', direction: 'asc' }) }} />
                                     ) : column.label}
                                 </th>
                             );

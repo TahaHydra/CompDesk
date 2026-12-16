@@ -70,11 +70,11 @@ export function EmailActivity() {
     });
 
     const sortFor = (column: SortColumn) => ({
-        direction: sort?.column === column ? sort.direction : !sort && column === 'date' ? view === 'history' ? 'desc' as const : 'asc' as const : undefined,
+        direction: sort?.column === column ? sort.direction : undefined,
         date: column === 'date',
-        onChange: (direction: LogSortDirection) => {
+        onChange: (direction: LogSortDirection | null) => {
             setPage(1);
-            setSorting((current) => ({ ...current, [view]: { column, direction } }));
+            setSorting((current) => ({ ...current, [view]: direction ? { column, direction } : undefined }));
         },
     });
 

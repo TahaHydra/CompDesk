@@ -5,7 +5,7 @@ import { signIn, signOut } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { ArrowRight, Lock, Mail } from 'lucide-react';
-import { BrandLogo } from '@/components/branding/brand-logo';
+import { BrandLogo, CompDeskLink } from '@/components/branding/brand-logo';
 import { useBranding } from '@/components/providers/branding-provider';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { Button } from '@/components/ui/button';
@@ -199,7 +199,7 @@ function SignInForm() {
                         <Image src="/brand/xhydra-mark-white.png" alt="" aria-hidden="true" width={12} height={12} className="hidden dark:block" />
                         xHydra
                     </a>
-                </p> : null}
+                </p> : <p className="text-center"><CompDeskLink /></p>}
             </CardContent>
         </Card>
     );

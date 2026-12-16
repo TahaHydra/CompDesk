@@ -93,11 +93,11 @@ export function AuditActivity() {
     };
 
     const sortFor = (column: SortColumn) => ({
-        direction: sort?.column === column ? sort.direction : !sort && column === 'date' ? 'desc' as const : undefined,
+        direction: sort?.column === column ? sort.direction : undefined,
         date: column === 'date',
-        onChange: (direction: LogSortDirection) => {
+        onChange: (direction: LogSortDirection | null) => {
             setPage(1);
-            setSort({ column, direction });
+            setSort(direction ? { column, direction } : undefined);
         },
     });
 

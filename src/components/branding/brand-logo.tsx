@@ -7,6 +7,16 @@ import { Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useBranding } from '@/components/providers/branding-provider';
 
+/** Minimal footer when the full project credits are hidden. */
+export function CompDeskLink() {
+    return (
+        <a href="https://xhydra.fr" target="_blank" rel="noopener noreferrer"
+            className="inline-flex items-center text-xs font-medium text-muted-foreground underline-offset-4 hover:text-primary hover:underline">
+            CompDesk
+        </a>
+    );
+}
+
 export function BrandLogo({
     compact = false,
     decorative = false,

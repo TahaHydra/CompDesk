@@ -14,7 +14,9 @@ New accounts start in the language selected during installation unless they alre
 
 ## Ticket lists
 
-The dashboard, **Tickets** and **Department Inbox** share the same table. Select the name of a column to order the list by it, and select it again to reverse the order. The icon beside the name filters by that column. Several statuses or priorities can be chosen together, and dates are chosen in one calendar: select the first day, then the last one, or a common period such as **Last 7 days**. **Filters** opens every filter in one window, including tags; on a phone, where tickets are shown as cards, it is also where you choose the order. **Reset filters** clears them all.
+The dashboard, **Tickets** and **Department Inbox** share the same table. Select a column name to sort, select it again to reverse the order and a third time to return to the default order. The triangle disappears and your filters stay in place. The dashboard normally shows the most recently updated tickets first. Tickets and Department Inbox normally show the newest requests first.
+
+Use the funnel to the left of a heading to filter that column. A filled funnel marks an active filter. You can combine statuses and priorities, choose a date range in the calendar or pick a period such as **Last 7 days**. **Filters** opens all filters, including tags. On a phone, use **Filters → Order by → Default order** to clear sorting. **Reset filters** clears the filters.
 
 In **Tickets** and **Department Inbox**, the buttons above the table set everyday filters in one press: **Unresolved**, **To assign**, **Pending**, **Urgent or high** and **Last 7 days**. They can be combined.
 
@@ -205,6 +207,8 @@ Configure:
 - the logo at the top of the navigation, on by default (hiding it keeps the application name);
 - local and Microsoft login visibility and Microsoft button text;
 - optional demo-account information.
+
+Under **xHydra and GitHub links**, choose who sees the project credits. When hidden, the sidebar footer shows only **CompDesk**, which opens [xhydra.fr](https://xhydra.fr). Both hidden options also use this link on the sign-in page. Administrators can still check for updates from **About**.
 
 Uploaded brand assets accept PNG, JPEG, WebP, GIF, or ICO up to 5 MB. SVG is rejected. Each asset has a preview and individual reset; **Reset all defaults** removes uploaded branding assets that are no longer referenced. Saving reloads the shell so metadata and CSS variables update together.
 
