@@ -107,6 +107,14 @@ CompDesk must be served over HTTPS outside localhost. The production Compose top
 
 ![CompDesk dashboard](docs/screenshots/demo-dashboard.png)
 
+### Ticket conversation
+
+![A ticket with a formatted reply, an internal note and the reply editor](docs/screenshots/ticket-conversation.png)
+
+| Follow a ticket | Ticket email |
+| --- | --- |
+| ![A ticket after choosing Follow: the button reads Unfollow](docs/screenshots/ticket-follow.png) | ![Assignment email with the logo, the ticket card and an Open ticket button](docs/screenshots/email-ticket-assigned.png) |
+
 | Department Inbox | Help Center |
 | --- | --- |
 | ![CompDesk Department Inbox](docs/screenshots/department-inbox.png) | ![CompDesk Help Center](docs/screenshots/help-center.png) |
