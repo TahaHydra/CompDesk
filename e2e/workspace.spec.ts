@@ -735,11 +735,47 @@ test('a team lets a requester read and answer a colleague ticket, as its request
     await expect(unfollow).toBeVisible();
     await expectAccessible(page);
 
+    // The final message visibility, not the team right, controls newly claimed attachments.
+    const addReplyFile = async (filename: string, isInternal: boolean) => {
+        const headers = { Origin: origin };
+        const upload = await staff.request.post('/api/upload', {
+            headers,
+            multipart: { file: { name: filename, mimeType: 'text/plain', buffer: Buffer.from(filename) } },
+        });
+        expect(upload.ok(), await upload.text()).toBe(true);
+        const { temporaryId } = await upload.json();
+        expect((await page.request.get(`/api/upload/${temporaryId}`)).status()).toBe(404);
+        const response = await staff.request.post(`/api/tickets/${shared.id}/comments`, {
+            headers,
+            data: { content: filename, isInternal, temporaryAttachmentIds: [temporaryId] },
+        });
+        expect(response.status(), await response.text()).toBe(201);
+        return prisma.attachment.findUniqueOrThrow({ where: { id: temporaryId } });
+    };
+    const publicFile = await addReplyFile('team-public.txt', false);
+    const internalFile = await addReplyFile('team-confidential.txt', true);
+    expect(publicFile.isInternal).toBe(false);
+    expect(internalFile.isInternal).toBe(true);
+    const expectTeamFilesPrivate = async () => {
+        const response = await page.request.get(`/api/tickets/${shared.id}`);
+        expect(response.status()).toBe(200);
+        const ticket = await response.json();
+        expect(ticket.attachments.map(({ id }: { id: string }) => id)).toContain(publicFile.id);
+        expect(JSON.stringify(ticket)).not.toContain(internalFile.id);
+        expect(JSON.stringify(ticket)).not.toContain('team-confidential.txt');
+        expect((await page.request.get(`/api/upload/${publicFile.id}`)).status()).toBe(200);
+        for (const suffix of ['', '/preview?size=large']) {
+            expect((await page.request.get(`/api/upload/${internalFile.id}${suffix}`)).status()).toBe(403);
+        }
+    };
+    await expectTeamFilesPrivate(); // REPLY
+
     // Lowering the right takes effect on the open page, then turning teams off closes the ticket.
     await prisma.teamMember.update({ where: { teamId_userId: { teamId: team.id, userId: requester.id } }, data: { access: 'READ' } });
     await page.reload();
     await expect(page.getByText(/You can read this ticket because it is shared with your team/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send Reply' })).toHaveCount(0);
+    await expectTeamFilesPrivate(); // READ
     await staff.goto('/admin/settings?tab=features');
     await staff.getByRole('switch', { name: 'Teams' }).click();
     await expect.poll(async () => (await page.request.get(`/api/tickets/${shared.id}`)).status()).toBe(403);
