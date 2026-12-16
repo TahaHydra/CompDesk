@@ -14,6 +14,7 @@ import { ticketActivitySql } from '../../src/lib/statistics-server';
 import { serializeTemplate } from '../../src/lib/ticket-form/service';
 import { TicketFormValidationError, validateTicketFormSubmission } from '../../src/lib/ticket-form/validation';
 import { migrationId } from './mapping';
+import { formattedVersion } from '../../src/lib/rich-text';
 
 const mysql = process.env.GLPI_TEST_MYSQL_URL;
 const postgres = process.env.GLPI_TEST_POSTGRES_URL;
@@ -105,7 +106,7 @@ test('read-only GLPI preview, paged import, reports, access removal and attachme
         await admin.query('INSERT INTO glpi_tickets_users VALUES (1,1,1,1),(2,1,2,2)');
         await admin.query('INSERT INTO glpi_tickets_tickets VALUES (1,1,101,1)');
         // The private follow-up is stored the way GLPI 10 stored rich text.
-        await admin.query("INSERT INTO glpi_itilfollowups VALUES (1,1,'Ticket',2,0,'2025-03-10 10:25','Reply'),(2,101,'Ticket',2,1,'2026-03-11',?)",
+        await admin.query("INSERT INTO glpi_itilfollowups VALUES (1,1,'Ticket',2,0,'2025-03-10 10:25','<p>Reply <b>now</b></p>'),(2,101,'Ticket',2,1,'2026-03-11',?)",
             ['&#60;p&#62;Bonjour,&#60;/p&#62;&#60;p&#62;Note priv&#38;eacute;e &#38;lt;br&#38;gt;&#60;/p&#62;']);
         await admin.query("INSERT INTO glpi_logs VALUES (1,1,'Ticket'),(2,1,'Ticket'),(3,101,'Ticket')");
         await admin.query("INSERT INTO glpi_itilsolutions VALUES (1,1,'Ticket',2,'2025-03-12 10:00',3)");
@@ -176,6 +177,24 @@ test('read-only GLPI preview, paged import, reports, access removal and attachme
         assert.equal(await db.groupMember.count({ where: { userId } }), 0);
         assert.deepEqual(await managed(), []);
         assert.equal(await db.ticket.count(), 101);
+        // An import made before formatting was kept gets it back with a command of its own.
+        const reply = { id: migrationId(source, 'event', '1/follow-up/1') };
+        const formattedReply = await db.timelineEvent.findUniqueOrThrow({ where: reply });
+        assert.ok(formattedVersion((formattedReply.metadata as { rich: unknown }).rich, formattedReply.content));
+        const earlier = Object.fromEntries(Object.entries(formattedReply.metadata as Prisma.JsonObject).filter(([key]) => key !== 'rich'));
+        await db.timelineEvent.update({ where: reply, data: { metadata: earlier } });
+        const formatting = (...extra: string[]) => {
+            const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/glpi/cli.ts', '--backfill-formatting', '--source', source, '--assume-utc', ...extra], { env, encoding: 'utf8', timeout: 45000 });
+            assert.equal(result.status, 0, result.stderr + result.stdout);
+            return result.stdout;
+        };
+        const shown = formatting('--dry-run', '--ticket', 'GLPI-BRANCH-EAST-1');
+        assert.match(shown, /0 ticket description\(s\) and 1 follow-up\(s\)/);
+        assert.match(shown, /"now" \(bold\)[^]*Nothing was changed/);
+        assert.deepEqual((await db.timelineEvent.findUniqueOrThrow({ where: reply })).metadata, earlier);
+        assert.match(formatting('--apply', '--yes'), /1 record\(s\) updated/);
+        assert.deepEqual(await db.timelineEvent.findUniqueOrThrow({ where: reply }), formattedReply);
+        assert.match(formatting('--apply', '--yes'), /Nothing was changed/);
         const deletedTicket = migrationId(source, 'ticket', 50), deletedUser = migrationId(source, 'user', 3);
         await db.ticket.delete({ where: { id: deletedTicket } });
         await db.user.delete({ where: { id: deletedUser } });

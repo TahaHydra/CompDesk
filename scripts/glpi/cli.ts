@@ -14,6 +14,7 @@ import {
     reviewTicketForm, startImport, verifySourceBinding,
     type AttachmentIssue,
 } from './destination';
+import { backfillFormatting } from './formatting';
 import { createMigrationMapper, nativeKeyLabel, planTicketFields } from './mapping';
 import { readGlpi, validTimeZone } from './source';
 
@@ -36,6 +37,8 @@ The guided command reads GLPI, shows a preview and asks before importing.
   --plain-ticket-keys     Use ticket keys like HEAD-OFFICE-123, without GLPI- in front. Keep it on every retry.
   --technical-history     Add one internal note per ticket with its GLPI change log and related records.
   --restore-deleted       Recreate records deleted in CompDesk after an earlier import.
+  --backfill-formatting   Import nothing. Give tickets and follow-ups imported earlier their formatting back.
+  --ticket KEY            With --backfill-formatting: only this CompDesk ticket, shown before and after.
   --source-timezone ZONE  GLPI server time zone for dates stored without one, such as Europe/Paris.
   --assume-utc            Read GLPI dates stored without a time zone as UTC.
   --help                  Show this help.
@@ -99,6 +102,7 @@ async function main() {
         'entity-organizations': { type: 'boolean' }, 'entra-object-ids': { type: 'boolean' }, 'ticket-fields': { type: 'boolean' },
         'plain-ticket-keys': { type: 'boolean' }, 'technical-history': { type: 'boolean' }, 'restore-deleted': { type: 'boolean' },
         'source-timezone': { type: 'string' }, 'assume-utc': { type: 'boolean' },
+        'backfill-formatting': { type: 'boolean' }, ticket: { type: 'string' },
     } });
     if (values.help) {
         console.log(help);
@@ -107,6 +111,8 @@ async function main() {
     if ((values['dry-run'] && values.apply) || (values.yes && !values.apply)) {
         throw new Error('Use --dry-run for preview only, or --apply --yes for unattended import.');
     }
+    const backfill = Boolean(values['backfill-formatting']);
+    if (values.ticket !== undefined && !backfill) throw new Error('--ticket is only used with --backfill-formatting.');
     const zone = values['source-timezone'];
     if (zone !== undefined && values['assume-utc']) throw new Error('Use either --source-timezone or --assume-utc.');
     if (zone !== undefined && !validTimeZone(zone)) throw new Error('Use an IANA time zone such as Europe/Paris with --source-timezone.');
@@ -166,7 +172,7 @@ async function main() {
             throw new Error('With --plain-ticket-keys this label would give imported tickets keys like those CompDesk issues itself. Choose another label.');
         }
         const secret = await password();
-        const fileInput = await ask('GLPI files directory (leave blank for tickets and history only)', values.files ?? get('GLPI_FILES_DIR'));
+        const fileInput = backfill ? '' : await ask('GLPI files directory (leave blank for tickets and history only)', values.files ?? get('GLPI_FILES_DIR'));
         const files = fileInput ? await realpath(fileInput).catch(() => { throw new Error('The GLPI files directory could not be opened. Check its path and permissions.'); }) : undefined;
         if (files && !(await stat(files)).isDirectory()) throw new Error('The GLPI files path must be a directory.');
         await verifyFileRoots(files);
@@ -195,6 +201,14 @@ async function main() {
         snapshot = await readGlpi(mysql, progress, zone, { enabled: entityOrganizations, binding: target.binding?.value },
             { entraObjectIds, ticketFields: values['ticket-fields'] });
         verifySourceBinding(target, snapshot.fingerprint);
+        if (backfill) {
+            if (!target.binding) throw new Error('Nothing was imported under this label. Use the label of the earlier import.');
+            const confirm = async (changes: number) => Boolean(values.yes || (ui
+                && (await ui.question(`\nConfirm you have a CompDesk database backup. Type FORMAT to update ${changes.toLocaleString()} record(s). `, { signal: interrupt.signal })) === 'FORMAT'));
+            const result = await backfillFormatting(db, snapshot.pages, { source, ticket: values.ticket, log: message => console.log(message), confirm: values['dry-run'] ? undefined : confirm });
+            if (!result.written) console.log('\nNothing was changed.');
+            return;
+        }
         const ticketFields = values['ticket-fields'] ? planTicketFields(snapshot.data, source, snapshot.schema) : undefined;
         const mapper = createMigrationMapper(snapshot.data, source, target.emails, entityOrganizations,
             { ticketFields, heldObjectIds: entraObjectIds ? target.objectIds : undefined, plainTicketKeys, technicalHistory, existingNames: target.names });

@@ -1,58 +1,23 @@
-import { createRequire } from 'node:module';
+import type { RichDocument } from '@/lib/rich-text';
 import type { Prisma, TicketStatus, Priority, Severity, TimelineEventType } from '@prisma/client';
 import { v5 as uuid } from 'uuid';
 import { z } from 'zod';
+import { glpiRichText } from './rich';
 import type { FieldTable, SourceData, SourceRow, SourceSchema, SourceTable } from './source';
+import { nameText, plain, text } from './text';
 
-const require = createRequire(import.meta.url);
-const { convert } = require('html-to-text') as { convert: (html: string, options: object) => string };
+export { nameText, plain } from './text';
+
 const namespace = '97683b3d-cacf-4da7-a0c3-83a3ddd63c01';
 const epoch = new Date(0);
 const emailSchema = z.email().max(254);
 const statuses: Record<number, TicketStatus> = { 1: 'NEW', 2: 'OPEN', 3: 'OPEN', 4: 'PENDING_USER', 5: 'RESOLVED', 6: 'CLOSED' };
 const priorities: Record<number, Priority> = { 1: 'LOW', 2: 'LOW', 3: 'NORMAL', 4: 'HIGH', 5: 'URGENT', 6: 'URGENT' };
 const severities: Record<number, Severity> = { 1: 'S4', 2: 'S4', 3: 'S3', 4: 'S2', 5: 'S1', 6: 'S1' };
-const text = (value: unknown) => typeof value === 'string' ? value.replaceAll('\0', '').trim() : '';
 const number = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) ? value : 0;
 const date = (...values: unknown[]): Date | undefined => values.find(
     (value): value is Date => value instanceof Date && Number.isFinite(value.getTime()),
 );
-
-const htmlTag = /<(?:\/?[a-z][a-z0-9:-]*(?:\s[^<>]*)?\/?>|!--)/i;
-const textOptions = {
-    wordwrap: false,
-    limits: { maxInputLength: Infinity },
-    selectors: [
-        { selector: 'a', options: { ignoreHref: true } },
-        { selector: 'table', format: 'dataTable', options: { uppercaseHeaderCells: false } },
-        ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(selector => ({ selector, options: { uppercase: false } })),
-        ...['img', 'script', 'style', 'iframe', 'object', 'template'].map(selector => ({ selector, format: 'skip' })),
-    ],
-};
-
-// A name or title is plain text, never markup. GLPI 10 stored its <, > and & as entities, and older rows hold others.
-// Each complete entity is decoded once, so an entity a person typed on purpose stays as typed.
-export function nameText(value: unknown) {
-    return text(value).replace(/&(?:#\d{2,7}|#x[0-9a-f]{2,6}|[a-z][a-z0-9]{1,31});/gi, entity => convert(entity, textOptions) || entity)
-        .replace(/\u00a0/g, ' ').trim();
-}
-
-// Rich text. GLPI 11 stores the markup itself. GLPI 10 stored it with <, > and & as &#60;, &#62; and &#38;, and
-// earlier versions with < and > as &lt; and &gt;. Only a value without real tags can carry such a layer, and it is
-// undone exactly once: a tag that a person typed as visible text is escaped a second time and stays visible.
-export function plain(value: unknown): string {
-    let html = text(value);
-    if (!/[<&]/.test(html)) return html.replace(/\r\n?/g, '\n');
-    if (!htmlTag.test(html)) {
-        if (/&#(?:60|62|38);/.test(html)) html = html.replace(/&#(60|62|38);/g, (_, code) => String.fromCharCode(Number(code)));
-        else if (/&lt;(?:\/?[a-z][a-z0-9:-]*(?:\s[^<>&]*)?\/?&gt;|!--)/i.test(html)) html = html.replace(/&(lt|gt);/g, (_, name) => name === 'lt' ? '<' : '>');
-        // Without markup every < is text and every line break counts, as GLPI shows it.
-        if (!htmlTag.test(html)) html = html.replace(/</g, '&lt;').replace(/\r\n?|\n/g, '<br>');
-    }
-    // An & that does not start a complete entity is text: "?id=5&notify=1" must not become "¬ify=1".
-    html = html.replace(/&(?!(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});)/gi, '&amp;');
-    return convert(html, textOptions).replace(/\u00a0/g, ' ').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').trimEnd();
-}
 
 // A heading only where the reader would otherwise not know what the entry is. Solutions and approvals are internal notes.
 const headed = (heading: string, content: unknown) => [heading, plain(content)].filter(Boolean).join('\n');
@@ -552,12 +517,12 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
             if (!priorities[number(row.priority)]) warn('Tickets without a recognized priority (set to Normal)');
 
             function event(kind: string, value: SourceRow, type: TimelineEventType, content: string, authorId: string,
-                timestamp: Date | undefined, extra?: Prisma.InputJsonObject) {
+                timestamp: Date | undefined, extra?: Prisma.InputJsonObject, rich?: RichDocument) {
                 timeline.push({
                     id: id('event', `${sourceId}/${kind}/${value.id}`), ticketId, userId: authorId, type, content,
                     createdAt: timestamp ?? createdAt, metadata: {
                         glpi: type === 'INTERNAL_NOTE' ? metadata(value, extra) : publicMetadata(kind, value, extra),
-                        source: 'glpi', recordType: kind,
+                        source: 'glpi', recordType: kind, ...rich ? { rich: rich as unknown as Prisma.InputJsonObject } : {},
                     },
                 });
             }
@@ -598,8 +563,9 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
                 if (staffReply && timestamp && (!firstPublicResponseAt || timestamp < firstPublicResponseAt)) firstPublicResponseAt = timestamp;
                 const unattributed = !internal && !staffReply && !requesters.includes(actor(item.users_id));
                 if (unattributed) warn('Unattributed public follow-ups');
-                event('follow-up', item, internal ? 'INTERNAL_NOTE' : 'COMMENT', plain(item.content), actor(item.users_id), timestamp,
-                    { staffReply, unattributed });
+                const formatted = glpiRichText(item.content);
+                event('follow-up', item, internal ? 'INTERNAL_NOTE' : 'COMMENT', formatted?.text ?? plain(item.content), actor(item.users_id), timestamp,
+                    { staffReply, unattributed }, formatted?.document);
                 linkedDocuments('ITILFollowup', item.id, internal);
             }
             for (const item of tasks.get(sourceId) ?? []) {
@@ -683,6 +649,7 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
             const watchers = [...new Set([...requesters.slice(1), ...seenActors(3)])].filter(userId => userId !== requesterId).map(userId => ({
                 id: id('watcher', `${sourceId}/${userId}`), ticketId, userId,
             }));
+            const formatted = glpiRichText(row.content);
             const fieldValues: Record<string, string | boolean> = {};
             for (const item of storedFields.get(sourceId) ?? []) {
                 const field = ticketFields.get(number(item.plugin_fields_fields_id));
@@ -693,7 +660,8 @@ export function createMigrationMapper(data: SourceData, source: string, destinat
             return {
                 sourceId, timeline, assignments, watchers, documents: [...attachments.values()], fieldValues,
                 data: {
-                    id: ticketId, key: ticketKey(sourceId), title, description: plain(row.content) || null,
+                    id: ticketId, key: ticketKey(sourceId), title, description: formatted?.text ?? (plain(row.content) || null),
+                    ...formatted ? { descriptionRich: formatted.document as unknown as Prisma.InputJsonObject } : {},
                     status: row.is_deleted ? 'WITHDRAWN' : statuses[number(row.status)] ?? 'NEW',
                     priority: priorities[number(row.priority)] ?? 'NORMAL', severity: severities[number(row.impact)] ?? null,
                     queueId: queue(entity), categoryId: category(entity, number(row.itilcategories_id)), requesterId,

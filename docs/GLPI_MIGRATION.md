@@ -170,6 +170,20 @@ npm run migrate:glpi -- --source head-office --technical-history --dry-run --rep
 
 The option applies to tickets created by the run. Tickets that already exist are not changed. With Docker, add `--technical-history` to both commands below.
 
+### Formatting of earlier imports
+
+Earlier versions imported plain text only. `--backfill-formatting` reads the original texts from the same GLPI snapshot and gives descriptions and follow-ups their formatting back. It imports nothing else. Use the source label of the import, and look at one ticket first:
+
+```powershell
+npm run migrate:glpi -- --backfill-formatting --source head-office --dry-run --ticket GLPI-HEAD-OFFICE-123
+npm run migrate:glpi -- --backfill-formatting --source head-office --ticket GLPI-HEAD-OFFICE-123
+npm run migrate:glpi -- --backfill-formatting --source head-office --dry-run
+```
+
+The first command shows that ticket before and after and writes nothing. The second changes only that ticket, and the third counts what is left. Run it again without `--dry-run` for the rest, after a database backup, and type `FORMAT` to confirm. Running it twice is safe.
+
+A text is changed only if it is still exactly what was imported and has no formatted version. Texts that someone edited or removed in CompDesk stay as they are, and so does a text whose wording would not be kept completely. Dates of last change stay the same and nobody is notified. The plain text used by e-mails, search and the API changes with it, for example `•` in front of list items. With Docker, use the same options with `node scripts/glpi-migration.mjs` as shown below.
+
 ### Time zones
 
 GLPI 11 normally stores dates as `TIMESTAMP` columns, which the importer reads in UTC. Databases upgraded from older GLPI versions may still have `DATETIME` columns. These hold the GLPI server's local time without a time zone. The preview lists them in a warning, and the import will not start until you choose how to read them. Pass `--source-timezone` with the time zone the GLPI server used, for example `Europe/Paris`. Pass `--assume-utc` only if that server ran in UTC.
@@ -226,7 +240,7 @@ The options in the table above work the same way with Docker. Add them after the
 | Groups and members | Groups remain groups. CompDesk copies memberships once during the first successful reference import. It preserves local membership changes and revocations during retries. Review groups before granting any department access. |
 | Tickets | Original GLPI ticket number in the key, title, description, status, priority, due dates, and creation, update, resolution, and closure dates when available. GLPI’s trash maps to Withdrawn. GLPI's impact becomes the severity only if the Severity field is turned on in the default ticket form before the import; it is off by default. Use [`--ticket-fields`](#import-custom-ticket-fields) to keep custom fields of the Fields plugin. |
 | Ticket participants | The first requester linked to a GLPI user becomes the CompDesk requester, with an email-only requester as fallback. Further requesters and observers become watchers, and assigned users become assignees. A valid email-only address has one disabled account across tickets. Tickets without any requester use a separate disabled account named **Imported history**. |
-| Conversations and history | The ticket reads like the GLPI ticket page. Its timeline has the creation, the follow-ups and tasks with their public or private visibility, and solutions, approvals and links to other tickets as internal notes, each by its author and at its GLPI date. Public entries keep only the GLPI table and record number, so requesters do not see GLPI's internal fields. GLPI's change log and related records stay out of the timeline. See [Technical history](#technical-history). The importer emits no emails or webhooks. |
+| Conversations and history | The ticket reads like the GLPI ticket page. Its timeline has the creation, the follow-ups and tasks with their public or private visibility, and solutions, approvals and links to other tickets as internal notes, each by its author and at its GLPI date. Bold, italic, underline, strikethrough, links, lists, headings, quotes and tinted boxes of ticket descriptions and follow-ups are kept; a tinted box becomes a quote and a table becomes one line per row. Everything else is imported as plain text. Public entries keep only the GLPI table and record number, so requesters do not see GLPI's internal fields. GLPI's change log and related records stay out of the timeline. See [Technical history](#technical-history). The importer emits no emails or webhooks. |
 | Ticket attachments | Files are copied into CompDesk’s authenticated storage, using the existing file type, size, storage quota, and configured malware scanning rules. Private parent records keep their attachments private. If several source links disagree on visibility, the file is private. |
 | Knowledge base | Articles and English/French translations are imported as unpublished drafts in plain text. CompDesk articles are Markdown, so lists survive and other formatting needs a review. Review content and audience before publishing them. |
 
