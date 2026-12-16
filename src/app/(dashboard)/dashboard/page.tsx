@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, ArrowUpRight, CheckCircle2, Clock, Flame, Hourglass, LayoutDashboard, Link as LinkIcon, Plus, Ticket, TrendingUp, type LucideIcon } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Clock, Flame, Hourglass, LayoutDashboard, Link as LinkIcon, Plus, Ticket, TrendingUp, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -35,7 +35,7 @@ interface StatCard {
     priorities?: string[];
 }
 
-const linkClass = 'group inline-flex min-h-11 max-w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
+const linkClass = 'inline-flex min-h-11 max-w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 const sameValues = (left: string[], right: string[]) => left.length === right.length && left.every((value) => right.includes(value));
 
 export default function DashboardPage() {
@@ -131,7 +131,7 @@ export default function DashboardPage() {
                                 if (link.categoryId) params.set('categoryId', link.categoryId);
                                 return <Link href={`/tickets/new?${params}`} key={`ticket_form:${link.queueId}:${link.categoryId ?? ''}`} className={linkClass}>{content}</Link>;
                             }
-                            return <a href={link.url} target="_blank" rel="noopener noreferrer" key={`external:${link.url}`} className={linkClass}>{content}<ArrowUpRight className="hidden h-3.5 w-3.5 shrink-0 sm:block text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></a>;
+                            return <a href={link.url} target="_blank" rel="noopener noreferrer" key={`external:${link.url}`} className={linkClass}>{content}</a>;
                         })}
                     </div>
                 </section>
