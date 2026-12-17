@@ -245,7 +245,7 @@ describe('statistics access', () => {
         signIn('ADMIN');
         grants({ admin: ['ops'], agent: ['tech'], departments: [{ id: 'tech', name: 'IT' }, { id: 'ops', name: 'Ops' }] });
         const data = await (await request('queueId=tech')).json();
-        expect(data.view).toBe('all');
+        expect(data.view).toBe('queue');
         expect(mockPrisma.queue.findMany.mock.lastCall![0].where.id.in.sort()).toEqual(['ops', 'tech']);
         expect(mockPrisma.ticket.groupBy.mock.calls[0][0].where.queueId.in).toEqual(['tech']);
         const sql = mockPrisma.$queryRaw.mock.calls[0][0];

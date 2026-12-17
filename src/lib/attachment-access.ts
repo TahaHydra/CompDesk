@@ -1,6 +1,6 @@
 import type { Attachment, Role } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { ticketAccess } from '@/lib/teams';
+import { ticketAccess, ticketRole } from '@/lib/teams';
 import { resolveStoredAttachmentPath } from '@/lib/attachment-storage';
 import { isAttachmentDownloadable } from '@/lib/attachment-security';
 import { ticketAttachmentVisibleToRole } from '@/lib/ticket-form/privacy';
@@ -19,8 +19,8 @@ export async function loadReadableAttachment(user: { id: string; role: Role }, i
         include: { ticket: { select: { id: true, requesterId: true, queueId: true, categoryId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
     });
     if (!attachment) return { error: 'Attachment not found', status: 404 };
-    if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, user.role)) return { error: 'Forbidden', status: 403 };
-    if (!(await ticketAccess(user, attachment.ticket))) return { error: 'Forbidden', status: 403 };
+    const access = await ticketAccess(user, attachment.ticket);
+    if (!access || !ticketAttachmentVisibleToRole(attachment.ticket, attachment, ticketRole(user.role, access))) return { error: 'Forbidden', status: 403 };
     if (attachment.deletedAt) return { error: 'Attachment was removed', status: 410 };
     if (!isAttachmentDownloadable(attachment.scanStatus)) return { error: 'Attachment is quarantined and unavailable', status: 423 };
     const filePath = resolveStoredAttachmentPath(attachment.path, attachment.ticketId);

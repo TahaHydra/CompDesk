@@ -8,6 +8,7 @@ import { useLanguage } from '@/components/providers/language-provider';
 import { TagChip } from '@/components/tags/tag-chip';
 import { AssigneeSummary } from '@/components/tickets/assignee-summary';
 import { PriorityBadge, StatusBadge } from '@/components/tickets/ticket-badges';
+import { TicketPreview } from '@/components/tickets/ticket-preview';
 import { COLUMN_LABELS, columnFilter, isDateColumn } from '@/components/tickets/ticket-filters';
 import type { ListedTicket, TicketList } from '@/components/tickets/use-ticket-list';
 import { Button } from '@/components/ui/button';
@@ -49,7 +50,9 @@ function TicketCell({ column, ticket, children }: { column: TicketSort; ticket: 
         case 'title':
             return (
                 <td className={cn('px-3 py-3 font-medium max-md:p-0 md:w-full md:min-w-48 md:max-w-0', LAYOUT.title)}>
-                    <Link href={`/tickets/${ticket.id}`} className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-md:line-clamp-2 md:block md:truncate">{ticket.title}</Link>
+                    <TicketPreview ticketId={ticket.id}>
+                        <Link href={`/tickets/${ticket.id}`} className="w-fit max-w-full rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-md:line-clamp-2 md:block md:truncate">{ticket.title}</Link>
+                    </TicketPreview>
                     {children}
                 </td>
             );

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Plus, Search, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/layout/page-header';
 import { useLanguage } from '@/components/providers/language-provider';
 import { FilterInput, TicketFiltersButton } from '@/components/tickets/ticket-filters';
@@ -30,35 +30,48 @@ export default function TicketsPage() {
     // A remembered team list goes back to one's own tickets once no team opens any.
     const teamListGone = mine?.seesTickets === false && list.view === 'team';
     useEffect(() => { if (teamListGone) change({ view: null }); }, [change, teamListGone]);
-    const tabs = widest !== 'my' ? { value: widest, label: t(widest === 'queue' ? 'Departments' : 'All permitted') } : mine?.seesTickets ? { value: 'team', label: t('My team') } : null;
+    const tabs = [{ value: 'my', label: t('My Tickets') }];
+    if (widest === 'all') {
+        if (list.role !== 'SUPER_ADMIN') tabs.push({ value: 'queue', label: t('Departments') });
+        tabs.push({ value: 'all', label: t('All permitted') });
+    } else if (mine?.seesTickets) {
+        tabs.push({ value: 'team', label: t('My team') });
+    }
+    const selected = tabs.some((tab) => tab.value === list.view) ? list.view : widest;
+    const table = (
+        <>
+            <TicketQuickFilters list={list} />
+            <TicketTable list={list} columns={columns} departments />
+        </>
+    );
     const scope: string | undefined = list.result.data?.scope?.label;
 
     return (
         <div className="space-y-6">
-            <PageHeader icon={Ticket} title={t('Tickets')} description={[t('{count} tickets total', { count: list.pagination.total }), scope && t(scope)].filter(Boolean).join(' · ')}>
+            <PageHeader icon={Ticket} title={t('Tickets')} description={[t(list.pagination.total === 1 ? '{count} ticket total' : '{count} tickets total', { count: list.pagination.total }), scope && t(scope)].filter(Boolean).join(' · ')}>
                 <Button asChild className="gap-2"><Link href="/tickets/new"><Plus className="h-4 w-4" /> {t('New Ticket')}</Link></Button>
             </PageHeader>
-            <Card className="overflow-hidden">
-                <div className="flex flex-col gap-2 border-b p-3 md:flex-row md:items-center md:justify-between md:gap-3">
-                    {tabs ? (
-                        <Tabs value={list.view === 'my' ? 'my' : tabs.value} onValueChange={(view) => list.change({ view })}>
-                            <TabsList>
-                                <TabsTrigger value="my">{t('My Tickets')}</TabsTrigger>
-                                <TabsTrigger value={tabs.value}>{tabs.label}</TabsTrigger>
+            <Tabs asChild value={selected} onValueChange={(view) => list.change({ view })}>
+                <Card className="overflow-hidden">
+                    <div className="flex flex-col gap-2 border-b p-3 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
+                        {tabs.length > 1 ? (
+                            <TabsList aria-label={t('Tickets')} className="h-auto max-md:h-auto flex-wrap">
+                                {tabs.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
                             </TabsList>
-                        </Tabs>
-                    ) : null}
-                    <div className="flex min-w-0 items-center gap-2 md:ml-auto">
-                    <div className="relative min-w-0 flex-1 md:w-64 lg:w-80">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                        <FilterInput aria-label={t('Search tickets')} title={t('Key, title, people, tags, category…')} placeholder={t('Search…')} value={list.filters.search} onChange={(search) => list.change({ search })} className="pl-9" />
+                        ) : null}
+                        <div className="flex min-w-0 items-center gap-2 md:ml-auto">
+                            <div className="relative min-w-0 flex-1 md:w-64 lg:w-80">
+                                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                                <FilterInput aria-label={t('Search tickets')} title={t('Key, title, people, tags, category…')} placeholder={t('Search…')} value={list.filters.search} onChange={(search) => list.change({ search })} className="pl-9" />
+                            </div>
+                            <TicketFiltersButton list={list} columns={columns} />
+                        </div>
                     </div>
-                    <TicketFiltersButton list={list} columns={columns} />
-                    </div>
-                </div>
-                <TicketQuickFilters list={list} />
-                <TicketTable list={list} columns={columns} departments />
-            </Card>
+                    {tabs.length > 1 ? tabs.map(({ value }) => (
+                        <TabsContent key={value} value={value} className="mt-0 focus-visible:ring-inset">{table}</TabsContent>
+                    )) : table}
+                </Card>
+            </Tabs>
         </div>
     );
 }

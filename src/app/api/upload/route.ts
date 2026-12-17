@@ -80,7 +80,8 @@ export async function POST(req: NextRequest) {
                 where: { id: ticketId }, select: { id: true, requesterId: true, queueId: true, categoryId: true },
             });
             if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
-            if (!canReply(await ticketAccess(session.user, ticket))) {
+            const access = await ticketAccess(session.user, ticket);
+            if (!canReply(access) || isInternal && access !== 'full') {
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
         }

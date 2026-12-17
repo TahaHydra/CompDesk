@@ -132,10 +132,8 @@ export async function replaceStaffGrants(userId: string, { grants, expected, cat
 
 /** Removes grants the new role cannot use, so that they do not come back to life if the role changes again. */
 export async function dropUnusableGrants(tx: Prisma.TransactionClient, userId: string, role: Role) {
-    if (role !== 'USER') {
-        await tx.queueMember.deleteMany({ where: { userId, role: 'requester' } });
-        await tx.teamMember.deleteMany({ where: { userId } });
-    }
+    // Direct requester grants are independent of staff grants. Team sharing remains requester-only.
+    if (role !== 'USER') await tx.teamMember.deleteMany({ where: { userId } });
     if (role !== 'ADMIN') {
         await tx.queueMember.deleteMany({ where: { userId, role: 'admin' } });
         await tx.organizationMember.deleteMany({ where: { userId } });

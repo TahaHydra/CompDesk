@@ -161,8 +161,8 @@ export const frenchMessages: Record<string, string> = {
     'My requested tickets': 'Mes demandes',
     'My requested or assigned tickets': 'Mes demandes et tickets assignés',
     'All tickets globally': 'Tous les tickets',
+    'My requests and tickets I can handle': 'Mes demandes et les tickets que je peux traiter',
     'All tickets in accessible departments': 'Tickets des départements accessibles',
-    'All tickets in accessible or administered departments': 'Tickets des départements accessibles ou administrés',
     'The Department Inbox could not be loaded.': 'La boîte du département n’a pas pu être chargée.',
 
     // Loading and saving
@@ -506,6 +506,7 @@ export const frenchMessages: Record<string, string> = {
     'Private departments': 'Départements privés',
     'Private': 'Privé',
     'Role of {name}': 'Rôle de {name}',
+    'Extra request access for {name}': 'Accès supplémentaires aux demandes pour {name}',
     'Request access': 'Accès aux demandes',
     'Public departments only': 'Départements publics',
     '{count} private department': '{count} département privé',
@@ -720,6 +721,9 @@ export const frenchMessages: Record<string, string> = {
     'You asked to be reminded about ticket {key}.': 'Vous avez demandé un rappel pour le ticket {key}.',
     'Note': 'Note',
     'Open ticket': 'Ouvrir le ticket',
+    'Ticket preview': 'Aperçu du ticket',
+    'Ticket preview unavailable.': 'Aperçu du ticket indisponible.',
+    'Reply from {name}': 'Réponse de {name}',
     'Reference': 'Référence',
     'Staff only': 'Réservé au support',
     'If the button does not work, copy this link into your browser:': 'Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :',

@@ -134,6 +134,17 @@ it('does not expose hidden field definitions or values in requester ticket lists
     expect(JSON.stringify(payload)).toContain('visible');
 });
 
+it('projects personal requests outside the agent scope as requester rows, including replays', async () => {
+    mockAuth.mockResolvedValue({ user: { ...user, role: 'AGENT' } });
+    mockCanAccessQueue.mockResolvedValue(false);
+    for (const response of [await GET(new NextRequest('http://localhost/api/tickets?view=my')), await POST(request())]) {
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        expect(text).toContain('visible');
+        expect(text).not.toContain('private-');
+    }
+});
+
 it('projects the idempotent web creation response for the requester role', async () => {
     const response = await POST(request());
     expect(response.status).toBe(200);

@@ -39,6 +39,7 @@
     --popover: 220 11% 10%;
     --popover-foreground: 210 18% 94%;
     --primary: var(--brand-primary-dark, 243 58% 64%);
+    --primary-readable: color-mix(in srgb, hsl(var(--primary)), white 24%);
     --primary-foreground: 220 18% 8%;
     --secondary: 220 9% 17%;
     --secondary-foreground: 210 16% 92%;
@@ -114,6 +115,11 @@
 /* Gradient text — reserved for the brand mark */
 .gradient-text {
   color: hsl(var(--primary));
+}
+
+/* Preserve the selected brand hue on the dark navigation surface. */
+.dark #primary-navigation :is(.gradient-text, .text-primary) {
+  color: var(--primary-readable);
 }
 
 .brand-gradient {

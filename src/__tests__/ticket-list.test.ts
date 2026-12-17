@@ -8,7 +8,7 @@ const mockPrisma = {
 };
 jest.mock('@/lib/auth', () => ({ auth: mockAuth }));
 jest.mock('@/lib/prisma', () => ({ prisma: mockPrisma }));
-jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), loadStaffScope: jest.fn().mockResolvedValue({}), getAdministeredQueueIds: jest.fn().mockResolvedValue([]) }));
+jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), loadStaffScope: jest.fn().mockResolvedValue({ global: false, departmentIds: [], categories: [], administeredDepartmentIds: [] }), getAdministeredQueueIds: jest.fn().mockResolvedValue([]) }));
 jest.mock('@/lib/logger', () => ({ __esModule: true, default: { error: jest.fn() } }));
 
 import { NextRequest } from 'next/server';

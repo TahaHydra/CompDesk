@@ -162,7 +162,7 @@ async function validateRecipient(event: QueuedEmail['event'], target: Target): P
     const access = await ticketAccess(recipient, ticket);
     if (!access) return null;
     if (event === 'TICKET_CREATED') return recipient.id === ticket.requesterId ? 'requester' : null;
-    const assigned = recipient.role !== 'USER' && !!await prisma.ticketAssignee.findUnique({
+    const assigned = access === 'full' && recipient.role !== 'USER' && !!await prisma.ticketAssignee.findUnique({
         where: { ticketId_userId: { ticketId: ticket.id, userId: recipient.id } },
         select: { userId: true },
     });

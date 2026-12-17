@@ -84,9 +84,6 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
     const draft = useReplyAttachments();
     const assignmentRequestLock = useRef(false);
 
-    const isAgent = session?.user?.role === 'AGENT' || session?.user?.role === 'ADMIN' || session?.user?.role === 'SUPER_ADMIN';
-
-    const viewers = useTicketPresence(id, isAgent);
     const listHref = useLastTicketList();
     const { data: ticket, isLoading, isError, error, refetch } = useQuery({
         queryKey: ['ticket', id],
@@ -98,6 +95,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         refetchInterval: 15000,
     });
 
+    const isAgent = ticket?.canHandle === true;
+    const viewers = useTicketPresence(id, isAgent);
     const { data: users } = useQuery({
         queryKey: ['users'],
         queryFn: async () => {

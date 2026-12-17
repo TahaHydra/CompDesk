@@ -3,7 +3,7 @@ import type { Prisma, Role } from '@prisma/client';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
-import { canRequestAt, getAdministeredQueueIds, isAdminRole, isAgentRole, requestableQueueWhere } from '@/lib/permissions';
+import { getAdministeredQueueIds, isAdminRole, loadStaffScope, navigableQueueIds, requestableQueueWhere, requestRoleAt } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { normalizeTagScopes, tagAvailabilityWhere, type TagScopeRule } from '@/lib/tag-scope';
 import { createTagSchema, updateTagSchema } from '@/lib/validations';
@@ -81,25 +81,36 @@ export async function GET(req: NextRequest) {
         const manage = params.get('manage') === 'true';
         if (manage && !isAdminRole(role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-        if (role === 'USER' && queueId && !(await canRequestAt(session.user.id, role, { queueId, categoryId: categoryId ?? null }))) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        const userId = session.user.id;
+        const effective = queueId ? await requestRoleAt(userId, role, { queueId, categoryId: categoryId ?? null }) : role;
+        if (!effective) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        let where = queueId ? tagAvailabilityWhere(queueId, categoryId) : undefined;
+        let visibleScopes: Prisma.TagScopeWhereInput | undefined;
+        if (!manage && !queueId && role !== 'SUPER_ADMIN') {
+            const personal = { queue: await requestableQueueWhere(userId) };
+            const staff = await loadStaffScope(userId, role);
+            visibleScopes = role === 'USER' ? personal : { OR: [
+                personal,
+                { queueId: { in: staff.departmentIds } },
+                { queueId: { in: navigableQueueIds(staff) }, categoryId: null },
+                ...staff.categories.map(({ queueId, id }) => ({ queueId, categoryId: id })),
+            ] };
+            where = { OR: [
+                { allDepartments: true },
+                { scopes: { some: visibleScopes } },
+                { tickets: { some: { ticket: { requesterId: userId } } } },
+            ] };
         }
-        // Requesters see the tags they can use or that are already on their own tickets, not those of other departments.
-        const requesterTags: Prisma.TagWhereInput = { OR: [
-            { allDepartments: true },
-            { scopes: { some: { queue: await requestableQueueWhere(session.user.id) } } },
-            { tickets: { some: { ticket: { requesterId: session.user.id } } } },
-        ] };
 
         const tags = await prisma.tag.findMany({
-            where: queueId ? tagAvailabilityWhere(queueId, categoryId) : role === 'USER' ? requesterTags : undefined,
+            where,
             include: {
-                scopes: { select: SCOPE_SELECT },
+                scopes: { where: visibleScopes, select: SCOPE_SELECT },
                 ...(manage ? { _count: { select: { tickets: true } } } : {}),
             },
             orderBy: { name: 'asc' },
         });
-        if (!isAgentRole(role)) return NextResponse.json(tags.map(({ id, name, color }) => ({ id, name, color })));
+        if (effective === 'USER') return NextResponse.json(tags.map(({ id, name, color }) => ({ id, name, color })));
 
         const administered = manage ? await administeredQueues(session.user.id, role) : new Set<string>();
         return NextResponse.json(tags.map((tag) => ({

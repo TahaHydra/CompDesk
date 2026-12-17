@@ -57,7 +57,7 @@ it('queues only recipients the current grants allow, whatever they watch or are 
     expect(jobs.map((job: { recipientId: string }) => job.recipientId).sort()).toEqual(['current-agent', 'requester']);
     const { where } = mockPrisma.user.findMany.mock.calls[0][0];
     expect(where).toMatchObject({ isActive: true, id: { not: 'author' } });
-    expect(where.AND[1]).toEqual({ OR: [{ id: 'requester', role: 'USER' }, staffAtWhere({ queueId: 'current-department', categoryId: 'current-category' })] });
+    expect(where.AND[1]).toEqual({ OR: [{ id: 'requester' }, staffAtWhere({ queueId: 'current-department', categoryId: 'current-category' })] });
     expect(jobs.find((job: { recipientId: string }) => job.recipientId === 'current-agent')).toEqual({
         event: 'PUBLIC_COMMENT', ticketId: 'ticket', recipientId: 'current-agent', timelineIds: ['comment'],
         createdAt: expect.any(Date), nextAttemptAt: expect.any(Date),

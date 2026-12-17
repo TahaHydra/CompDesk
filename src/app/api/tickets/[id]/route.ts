@@ -11,7 +11,7 @@ import { fireWebhook } from '@/lib/webhooks';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
 import { activeViewers, PRESENCE_SECONDS } from '@/lib/ticket-presence';
-import { canAccessTicket, canDeleteTicket, canHandleTicketsAt, staffAtWhere } from '@/lib/permissions';
+import { canDeleteTicket, canHandleTicketsAt, staffAtWhere } from '@/lib/permissions';
 import { fieldsVisibleToRoleFromSnapshot, parseTicketFormSchemaSnapshot } from '@/lib/ticket-form/validation';
 import { authenticatedAttachmentUrl } from '@/lib/attachment-storage';
 import { restartedSlaDueAt, statusTimestampChanges } from '@/lib/tickets/lifecycle';
@@ -20,7 +20,7 @@ import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipie
 import { projectFormFileValues, projectTicketBuiltIns, projectTicketTimelineEvent, ticketAttachmentVisibleToRole, ticketBuiltInAllowed } from '@/lib/ticket-form/privacy';
 import { BuiltInTicketField, Prisma } from '@prisma/client';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
-import { canReply, describeTicketTeams, ticketAccess } from '@/lib/teams';
+import { canReply, describeTicketTeams, ticketAccess, ticketRole } from '@/lib/teams';
 import { TemplateResolutionError } from '@/lib/ticket-form/service';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
 import { holdAccounts } from '@/lib/tickets/current-access';
@@ -74,8 +74,9 @@ export async function GET(
 
         // Per-entry rights come from the same rules the comment and upload APIs enforce,
         // so the page never offers an action the server refuses.
-        const actor = { id: session.user.id, role: session.user.role };
-        const isStaffViewer = isAgentOrAbove(session.user.role);
+        const role = ticketRole(session.user.role, access);
+        const actor = { id: session.user.id, role };
+        const isStaffViewer = isAgentOrAbove(role);
         const canModerate = await canModerateTicketConversation(actor, ticket);
         const canLeaveUncategorized = isStaffViewer && await canHandleTicketsAt(actor.id, actor.role, { queueId: ticket.queueId, categoryId: null });
         const deleterIds = isStaffViewer
@@ -102,23 +103,23 @@ export async function GET(
 
         const uncertainResponse = !ticket.firstPublicResponseAt && hasUncertainImportedResponse(ticket.timeline);
         // Filter internal notes and historical form fields for the requesting role.
-        if (session.user.role === 'USER') {
+        if (role === 'USER') {
             ticket.timeline = ticket.timeline.filter((event) => event.type !== 'INTERNAL_NOTE');
         }
-        if (session.user.role !== 'SUPER_ADMIN') {
+        if (role !== 'SUPER_ADMIN') {
             ticket.timeline = ticket.timeline.map((event) => event.deletedAt
                 ? { ...event, content: '[Deleted comment]', metadata: { deleted: true }, deleteReason: null }
                 : event);
         }
-        ticket.timeline = ticket.timeline.map((event) => projectTicketTimelineEvent(ticket, event, session.user.role));
+        ticket.timeline = ticket.timeline.map((event) => projectTicketTimelineEvent(ticket, event, role));
         const snapshot = parseTicketFormSchemaSnapshot(ticket.formSchemaSnapshot);
-        const historicalFields = fieldsVisibleToRoleFromSnapshot(ticket.formSchemaSnapshot, session.user.role);
+        const historicalFields = fieldsVisibleToRoleFromSnapshot(ticket.formSchemaSnapshot, role);
         const detailFields = new Set(ticket.resolvedTemplate?.fields.map((field) => field.fieldKey));
         const storedValues = ticket.submittedFormValues && typeof ticket.submittedFormValues === 'object' && !Array.isArray(ticket.submittedFormValues)
             ? ticket.submittedFormValues as Record<string, unknown>
             : {};
         const downloadableAttachments = ticket.attachments.filter(
-            (attachment) => !attachment.deletedAt && isAttachmentDownloadable(attachment.scanStatus) && ticketAttachmentVisibleToRole(ticket, attachment, session.user.role)
+            (attachment) => !attachment.deletedAt && isAttachmentDownloadable(attachment.scanStatus) && ticketAttachmentVisibleToRole(ticket, attachment, role)
         );
         const attachmentUrlsByStoredPath = new Map<string, string>(
             downloadableAttachments.map((attachment) => [attachment.path, authenticatedAttachmentUrl(attachment.id)] as const)
@@ -130,7 +131,7 @@ export async function GET(
             historicalFields
                 .filter((field) => Object.prototype.hasOwnProperty.call(storedValues, field.fieldKey))
                 .map((field) => {
-                    const value = field.type === 'FILE' ? projectFormFileValues(ticket, storedValues[field.fieldKey], session.user.role) : storedValues[field.fieldKey];
+                    const value = field.type === 'FILE' ? projectFormFileValues(ticket, storedValues[field.fieldKey], role) : storedValues[field.fieldKey];
                     if (!Array.isArray(value)) return [field.fieldKey, value];
                     return [field.fieldKey, value.map((item) => {
                         if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
@@ -166,7 +167,7 @@ export async function GET(
 
         // Read-only, non-exclusive viewer presence. Heartbeats use the dedicated
         // presence endpoint and never mutate ticket business timestamps. Never used for authorization.
-        const activePresence = isAgentOrAbove(session.user.role)
+        const activePresence = isAgentOrAbove(role)
             ? await activeViewers(id)
             : [];
         const presenceInfo = {
@@ -175,18 +176,18 @@ export async function GET(
             expiresAfterSeconds: PRESENCE_SECONDS,
         };
 
-        const projectedTicket = projectTicketBuiltIns(ticket, session.user.role);
+        const projectedTicket = projectTicketBuiltIns(ticket, role);
         const privacy = await loadPrivacyContext(actor);
         const unredactedTicket = {
             ...projectedTicket,
             // Staff see where each tag applies; requesters only see the tag itself.
             tags: (projectedTicket.tags ?? []).map(({ tag, ...ticketTag }) => ({
                 ...ticketTag,
-                tag: session.user.role === 'USER'
+                tag: role === 'USER'
                     ? { id: tag.id, name: tag.name, color: tag.color }
                     : { id: tag.id, name: tag.name, color: tag.color, allDepartments: tag.allDepartments, scopes: tag.scopes.map((scope) => ({ queueId: scope.queueId, categoryId: scope.categoryId, queueName: scope.queue.name, categoryName: scope.category?.name ?? null })) },
             })),
-            ...(session.user.role === 'USER' ? {
+            ...(role === 'USER' ? {
                 queue: { id: ticket.queue.id, name: ticket.queue.name, description: ticket.queue.description },
                 category: ticket.category ? { id: ticket.category.id, name: ticket.category.name, description: ticket.category.description } : null,
                 // Contact details are then filtered by the people privacy policy below.
@@ -196,7 +197,7 @@ export async function GET(
                     user: { id: assignment.user.id, name: assignment.user.name, image: assignment.user.image, role: assignment.user.role, email: assignment.user.email },
                 })),
             } : {}),
-            watchers: session.user.role === 'USER' ? [] : ticket.watchers.map((watcher) => ({
+            watchers: role === 'USER' ? [] : ticket.watchers.map((watcher) => ({
                 id: watcher.id,
                 user: { id: watcher.user.id, name: watcher.user.name },
             })),
@@ -210,7 +211,7 @@ export async function GET(
             // Null when the ticket is the viewer's own: its requester is always told. Staff and team members choose.
             following: canFollowTicket(actor, ticket, access) ? ticket.watchers.some((watcher) => watcher.userId === actor.id) : null,
             teams: await describeTicketTeams(actor, ticket),
-            attachments: ticket.attachments.filter((attachment) => ticketAttachmentVisibleToRole(ticket, attachment, session.user.role)).map((attachment) => ({
+            attachments: ticket.attachments.filter((attachment) => ticketAttachmentVisibleToRole(ticket, attachment, role)).map((attachment) => ({
                 id: attachment.id,
                 isInternal: attachment.isInternal,
                 filename: attachment.filename,
@@ -222,7 +223,7 @@ export async function GET(
                 path: !attachment.deletedAt && isAttachmentDownloadable(attachment.scanStatus)
                     ? authenticatedAttachmentUrl(attachment.id)
                     : null,
-                canDelete: ticketAttachmentVisibleToRole(ticket, attachment, session.user.role, true) && canDeleteTicketAttachment(actor, attachment, canReply(access)),
+                canDelete: ticketAttachmentVisibleToRole(ticket, attachment, role, true) && canDeleteTicketAttachment(actor, attachment, canReply(access)),
             })),
             formSchemaSnapshot: undefined,
             submittedFormValues: undefined,
@@ -238,13 +239,14 @@ export async function GET(
         ], privacy, [ticket.queueId], ticket.requesterId);
         return NextResponse.json(assertApiResponseSafe({
             ...safeTicket,
+            canHandle: isStaffViewer,
             peopleHints,
             slaInfo,
             presenceInfo,
             // Same checks the PATCH handler enforces, so the page never offers an edit the server refuses.
             tagPermissions: {
-                visible: ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, session.user.role),
-                editable: isAgentOrAbove(session.user.role) && ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, session.user.role, true),
+                visible: ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, role),
+                editable: isAgentOrAbove(role) && ticketBuiltInAllowed(ticket, BuiltInTicketField.TAGS, role, true),
             },
             ...(isStaffViewer ? { canLeaveUncategorized } : {}),
             historicalForm: snapshot ? {
@@ -277,14 +279,16 @@ export async function PATCH(
 
         const existingTicket = await prisma.ticket.findUnique({ where: { id } });
         if (!existingTicket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
-        if (!(await canAccessTicket(session.user.id, session.user.role, existingTicket))) {
+        const access = await ticketAccess(session.user, existingTicket);
+        if (access !== 'full' && access !== 'requester') {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
+        const effectiveRole = ticketRole(session.user.role, access);
         const { expectedVersion, tagIds, ...changes } = parsed.data;
         const builtInChanges = { title: BuiltInTicketField.TITLE, description: BuiltInTicketField.DESCRIPTION, priority: BuiltInTicketField.PRIORITY, severity: BuiltInTicketField.SEVERITY } as const;
-        if (Object.entries(builtInChanges).some(([key, builtIn]) => changes[key as keyof typeof changes] !== undefined && !ticketBuiltInAllowed(existingTicket, builtIn, session.user.role, true))
-            || tagIds !== undefined && !ticketBuiltInAllowed(existingTicket, BuiltInTicketField.TAGS, session.user.role, true)) {
+        if (Object.entries(builtInChanges).some(([key, builtIn]) => changes[key as keyof typeof changes] !== undefined && !ticketBuiltInAllowed(existingTicket, builtIn, effectiveRole, true))
+            || tagIds !== undefined && !ticketBuiltInAllowed(existingTicket, BuiltInTicketField.TAGS, effectiveRole, true)) {
             return NextResponse.json({ error: 'A requested field is not editable for your role' }, { status: 403 });
         }
         if (expectedVersion !== existingTicket.version) {
@@ -293,7 +297,7 @@ export async function PATCH(
         if (changes.status === 'WITHDRAWN') {
             return NextResponse.json({ error: 'Use the ticket withdrawal action to preserve history' }, { status: 400 });
         }
-        if (session.user.role === 'USER') {
+        if (effectiveRole === 'USER') {
             const protectedKeys = ['title', 'description', 'queueId', 'categoryId', 'priority', 'severity'] as const;
             if (tagIds !== undefined || protectedKeys.some((key) => changes[key] !== undefined)) {
                 return NextResponse.json({ error: 'Requesters may only use their documented limited status transitions; other ticket fields require an agent' }, { status: 403 });
@@ -313,7 +317,7 @@ export async function PATCH(
             }
         }
         // A new category can change who sees the ticket as much as a new department does.
-        if (moves && !(await canHandleTicketsAt(session.user.id, session.user.role, destination))) {
+        if (moves && !(await canHandleTicketsAt(session.user.id, effectiveRole, destination))) {
             return NextResponse.json({ error: 'You can only move a ticket to a department or category you handle' }, { status: 403 });
         }
         if (moves && await prisma.ticketAssignee.count({ where: { ticketId: id, user: { NOT: staffAtWhere(destination) } } }) > 0) {
@@ -326,7 +330,7 @@ export async function PATCH(
         // A description edited as plain text replaces its formatted version, so the two never disagree.
         if (changes.description !== undefined) updateData.descriptionRich = Prisma.DbNull;
         if (changes.status && changes.status !== existingTicket.status) {
-            if (!canTransition(existingTicket.status, changes.status, session.user.role, await getStatusMode())) {
+            if (!canTransition(existingTicket.status, changes.status, effectiveRole, await getStatusMode())) {
                 return NextResponse.json({ error: `Cannot transition from ${existingTicket.status} to ${changes.status}` }, { status: 400 });
             }
             Object.assign(updateData, statusTimestampChanges(existingTicket.status, changes.status, mutationTime));
@@ -363,7 +367,7 @@ export async function PATCH(
                 // The checks above may be out of date by now.
                 const { id: actorId, role } = session.user;
                 if ((await holdAccounts(tx, [actorId])).get(actorId) !== role
-                    || !(await canAccessTicket(actorId, role, existingTicket, tx))
+                    || await ticketAccess(session.user, existingTicket, tx) !== access
                     || moves && !(await canHandleTicketsAt(actorId, role, destination, tx))) throw new Error('ACCESS_REMOVED');
                 const changed = await tx.ticket.updateMany({ where: { id, version: expectedVersion }, data: { ...updateData, version: { increment: 1 } } as never });
                 if (changed.count !== 1) throw new Error('TICKET_VERSION_CONFLICT');
@@ -394,8 +398,8 @@ export async function PATCH(
 
         if (changes.status === 'RESOLVED') fireWebhook('ticket.resolved', { ticketId: id, key: updatedTicket.key, title: updatedTicket.title });
         void auditLog({ userId: session.user.id, action: 'ticket.updated', entity: 'ticket', entityId: id, metadata: { changes, tagIds: uniqueTagIds, expectedVersion, resultingVersion: updatedTicket.version, sla: slaAudit } });
-        const privacy = await loadPrivacyContext(session.user);
-        return NextResponse.json(assertApiResponseSafe(redactTicketPeople(projectTicketFormForRole(updatedTicket, session.user.role), privacy)));
+        const privacy = await loadPrivacyContext({ id: session.user.id, role: effectiveRole });
+        return NextResponse.json(assertApiResponseSafe(redactTicketPeople(projectTicketFormForRole(updatedTicket, effectiveRole), privacy)));
     } catch (error) {
         logger.error('Failed to update ticket', { error });
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

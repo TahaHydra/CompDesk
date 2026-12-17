@@ -1,6 +1,6 @@
 import type { Prisma, Role, TeamSharing } from '@prisma/client';
 import { getFeatureFlag } from '@/lib/feature-flags';
-import { canAccessTicket, type TicketLocation } from '@/lib/permissions';
+import { canAccessTicket, canHandleTicketsAt, type TicketLocation } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 
 /**
@@ -26,19 +26,25 @@ const sharedWith = (ticket: SharedTicket): Prisma.TeamWhereInput => ({
     members: { some: { userId: ticket.requesterId, user: { role: 'USER' } } },
 });
 
-/** Everything, reading and replying, or reading only. Null when the ticket must stay closed. */
-export type TicketAccess = 'full' | 'reply' | 'read';
+/** Full account role, personal requester rights outside staff scope, or shared team rights. */
+export type TicketAccess = 'full' | 'requester' | 'reply' | 'read';
 
-/** What someone may do with a ticket: `full` is the rule for requesters and staff, the rest comes from a team. */
+/** Call only after checking access. Personal and shared access never confer staff capabilities. */
+export const ticketRole = (role: Role, access: TicketAccess | null): Role => access === 'full' ? role : 'USER';
+
+/** A staff member can open their own request even after the last handling grant is removed. */
 export async function ticketAccess(user: { id: string; role: Role }, ticket: SharedTicket, db: Db = prisma): Promise<TicketAccess | null> {
-    if (await canAccessTicket(user.id, user.role, ticket, db)) return 'full';
-    if (user.role !== 'USER' || !await enabled(db)) return null;
+    if (await canAccessTicket(user.id, user.role, ticket, db)) {
+        if (user.role !== 'USER' && ticket.requesterId === user.id && !await canHandleTicketsAt(user.id, user.role, ticket, db)) return 'requester';
+        return 'full';
+    }
+    if (user.role !== 'USER' || ticket.requesterId === user.id || !await enabled(db)) return null;
     const memberships = await db.teamMember.findMany({ where: { ...READERS, userId: user.id, team: sharedWith(ticket) }, select: { access: true } });
     if (!memberships.length) return null;
     return memberships.some(({ access }) => access === 'REPLY') ? 'reply' : 'read';
 }
 
-export const canReply = (access: TicketAccess | null) => access === 'full' || access === 'reply';
+export const canReply = (access: TicketAccess | null) => access === 'full' || access === 'requester' || access === 'reply';
 
 /** {@link ticketAccess} for a list: the tickets this requester sees through a team, without their own. Null when there can be none. */
 export async function teamTicketsWhere(user: { id: string; role: Role }, db: Db = prisma): Promise<Prisma.TicketWhereInput | null> {

@@ -192,21 +192,37 @@ export async function requestableQueueWhere(userId: string, db: Pick<Prisma.Tran
 }
 
 /**
- * Whether this person may open a ticket at this location, and so read its form and suggestions.
- * Requesters are authorized for whole departments; staff only where they can also handle the ticket.
+ * The role used for both form resolution and submission. A staff grant takes precedence,
+ * otherwise the same public and private request grants apply to everyone.
  */
-export async function canRequestAt(userId: string, role: Role, location: TicketLocation, db: Db & Pick<Prisma.TransactionClient, 'appSetting'> = prisma): Promise<boolean> {
-    if (role !== 'USER') return canHandleTicketsAt(userId, role, location, db);
-    return Boolean(await db.queue.findFirst({ where: { AND: [{ id: location.queueId }, await requestableQueueWhere(userId, db)] }, select: { id: true } }));
+export async function requestRoleAt(userId: string, role: Role, location: TicketLocation, db: Db & Pick<Prisma.TransactionClient, 'appSetting'> = prisma): Promise<Role | null> {
+    if (role !== 'USER' && await canHandleTicketsAt(userId, role, location, db)) return role;
+    const department = await db.queue.findFirst({ where: { AND: [{ id: location.queueId }, await requestableQueueWhere(userId, db)] }, select: { id: true } });
+    return department ? 'USER' : null;
 }
 
+export async function canRequestAt(userId: string, role: Role, location: TicketLocation, db: Db & Pick<Prisma.TransactionClient, 'appSetting'> = prisma): Promise<boolean> {
+    return (await requestRoleAt(userId, role, location, db)) !== null;
+}
+
+/** For request pickers only. Never pass these extra departments into a handling or routing check. */
+export async function requestDepartments(userId: string, scope: StaffScope) {
+    const personal = new Set(scope.global ? [] : await queueIds(await requestableQueueWhere(userId), prisma));
+    const where: Prisma.QueueWhereInput = scope.global ? { isActive: true } : {
+        isActive: true, id: { in: unique([...personal, ...navigableQueueIds(scope)]) },
+    };
+    return { where, covers: (location: TicketLocation) => personal.has(location.queueId) || scopeCovers(scope, location) };
+}
+
+/** Own requests or work in scope. Use canHandleTicketsAt for staff actions and ticketAccess for the viewer's role. */
 export async function canAccessTicket(
     userId: string,
     role: Role,
     ticket: { requesterId: string } & TicketLocation,
     db?: Db
 ): Promise<boolean> {
-    if (role === 'USER') return ticket.requesterId === userId;
+    if (ticket.requesterId === userId) return true;
+    if (role === 'USER') return false;
     return canHandleTicketsAt(userId, role, ticket, db);
 }
 

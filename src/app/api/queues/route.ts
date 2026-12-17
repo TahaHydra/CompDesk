@@ -10,6 +10,7 @@ import {
     navigableQueueWhere,
     scopeCovers,
     requestableQueueWhere,
+    requestDepartments,
 } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { redactPerson } from '@/lib/people-privacy';
@@ -45,8 +46,21 @@ export async function GET(req: NextRequest) {
         const accessible = url.searchParams.get('accessible') === 'true';
         const where: Prisma.QueueWhereInput = {};
         const scope = await loadStaffScope(session.user.id, session.user.role);
+        if (url.searchParams.get('requestable') === 'true') {
+            const requests = await requestDepartments(session.user.id, scope);
+            const departments = await prisma.queue.findMany({
+                where: requests.where, orderBy: { name: 'asc' },
+                select: { id: true, name: true, description: true, isPublic: true, isActive: true, organization: { select: { id: true, name: true } } },
+            });
+            return NextResponse.json(departments.map((department) => ({
+                ...department, wholeDepartment: requests.covers({ queueId: department.id, categoryId: null }),
+            })));
+        }
 
-        if (session.user.role === 'SUPER_ADMIN') {
+        if (accessible && url.searchParams.get('includeOwn') === 'true' && !scope.global && session.user.role !== 'USER') {
+            where.isActive = true;
+            where.OR = [navigableQueueWhere(scope), { tickets: { some: { requesterId: session.user.id } } }];
+        } else if (session.user.role === 'SUPER_ADMIN') {
             if (!includeInactive) where.isActive = true;
         } else if (session.user.role === 'ADMIN') {
             Object.assign(where, accessible ? navigableQueueWhere(scope) : { id: { in: await getAdministeredQueueIds(session.user.id) } });

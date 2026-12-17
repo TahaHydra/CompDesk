@@ -76,12 +76,16 @@ describe('who may request from a department', () => {
         expect(mockPrisma.tag.findMany.mock.calls[0][0].where.OR).toContainEqual({ scopes: { some: { queue: await requestableQueueWhere('person') } } });
     });
 
-    it('does not give staff anything through a requester membership', async () => {
+    it.each(['AGENT', 'ADMIN'] as const)('keeps requester forms available to %s without granting a private department by default', async (role) => {
         const here = { queueId: PRIVATE, categoryId: null };
-        expect(await canRequestAt('agent', 'AGENT', here)).toBe(false);
-        expect(mockPrisma.queue.findFirst).not.toHaveBeenCalled();
-        expect(JSON.stringify(mockPrisma.queue.findMany.mock.calls)).not.toContain('requester');
-        expect(await canRequestAt('root', 'SUPER_ADMIN', here)).toBe(true);
+        expect(await canRequestAt('agent', role, here)).toBe(false);
+        mockPrisma.queue.findFirst.mockResolvedValue({ id: PRIVATE });
+        expect(await canRequestAt('agent', role, here)).toBe(true);
+        signIn(role, 'agent');
+        expect((await getCategories(request(`/api/categories?requestable=true&queueId=${PRIVATE}`))).status).toBe(200);
+        expect((await getCategories(request(`/api/categories?queueId=${PRIVATE}`))).status).toBe(403);
+        mockPrisma.queue.findFirst.mockResolvedValue(null);
+        expect((await resolveForm(request(`/api/ticket-form/resolve?queueId=${PRIVATE}&previewRole=SUPER_ADMIN`))).status).toBe(403);
     });
 });
 
@@ -112,21 +116,20 @@ describe('granting access', () => {
         expect(mockPrisma.queueMember.createMany).not.toHaveBeenCalled();
     });
 
-    it('rejects staff accounts, inactive departments and duplicates', async () => {
+    it('rejects inactive departments and duplicates but allows independent request grants for staff', async () => {
         mockPrisma.queue.count.mockResolvedValue(0);
         expect((await patchUser({ requestQueueIds: [PRIVATE] })).status).toBe(400);
         expect((await patchUser({ requestQueueIds: [PRIVATE, PRIVATE] })).status).toBe(400);
         mockPrisma.queue.count.mockResolvedValue(1);
-        expect((await patchUser({ role: 'AGENT', requestQueueIds: [PRIVATE] })).status).toBe(400);
+        expect((await patchUser({ role: 'AGENT', requestQueueIds: [PRIVATE] })).status).toBe(200);
         mockPrisma.user.findUnique.mockResolvedValue({ id: TARGET, role: 'AGENT', isActive: true, normalizedEmail: 'p@example.com' });
-        expect((await patchUser({ requestQueueIds: [PRIVATE] })).status).toBe(400);
-        expect(mockPrisma.queueMember.createMany).not.toHaveBeenCalled();
+        expect((await patchUser({ requestQueueIds: [PRIVATE] })).status).toBe(200);
     });
 
-    it('clears the memberships of the previous role', async () => {
+    it('clears obsolete staff grants but preserves request access on promotion', async () => {
         await patchUser({ role: 'AGENT' });
         const dropped = () => mockPrisma.queueMember.deleteMany.mock.calls.map(([{ where }]) => where.role).sort();
-        expect(dropped()).toEqual(['admin', 'requester']);
+        expect(dropped()).toEqual(['admin']);
         expect(mockPrisma.organizationMember.deleteMany).toHaveBeenCalledWith({ where: { userId: TARGET } });
         expect(mockPrisma.categoryMember.deleteMany).not.toHaveBeenCalled();
         mockPrisma.queueMember.deleteMany.mockClear();
@@ -135,7 +138,7 @@ describe('granting access', () => {
         expect(mockPrisma.categoryMember.deleteMany).toHaveBeenCalledWith({ where: { userId: TARGET } });
         mockPrisma.queueMember.deleteMany.mockClear();
         await patchUser({ role: 'ADMIN' });
-        expect(dropped()).toEqual(['requester']);
+        expect(dropped()).toEqual([]);
     });
 });
 

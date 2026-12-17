@@ -88,6 +88,8 @@ Visible required fields and configured rules are shown in the browser, then inde
 
 **Tickets** lists your requests. Open a ticket to see its current department/category, form version, submitted custom data, conversation, attachments, status, and SLA information. Historical form labels and values remain as submitted even if an administrator later edits or archives the current form or category.
 
+Agents and administrators keep their requests in **My Tickets** alongside their current assignments. **All permitted** and the dashboard include both personal requests and department work. **Departments** and **Department Inbox** show only tickets you can handle. If you request help from a department or category you do not handle, you can still read and answer public replies. You can read internal notes only where you have staff access, including through an organization.
+
 You can add public comments and view notifications. You are told about replies and changes on your own tickets; internal notes are never shown or sent to end users. See [Notifications](#notifications).
 
 **My team.** If your administrator put you in a team, **Who can see this ticket?** in the new ticket form names the colleagues who will be able to read it, and you can change it later in the ticket's details. If you may see your colleagues' tickets, **My team** beside **My Tickets** lists them. You are not told about their updates unless you select **Follow** on a ticket or answer it.
@@ -248,7 +250,7 @@ Once departments belong to organizations, lists and filters group them under the
 
 ### Departments
 
-Each department has active/public/auto-assignment settings and an optional default Ticket Template. An empty assignment inherits the protected system default. Users see public departments and the private ones they can request in; agents see their assigned departments; department administrators see departments they administer; super administrators see all.
+Each department has active/public/auto-assignment settings and an optional default Ticket Template. An empty assignment inherits the protected system default. Everyone can request help in active public departments and private departments granted to them. Staff can also file requests wherever they handle tickets.
 
 A super administrator assigns active ADMIN users in the department editor. A department administrator can choose any active shared template as that department's default, but cannot rename, delete, deactivate, or change the membership of the department.
 
@@ -338,7 +340,7 @@ After saving, CompDesk tells you if open tickets are still assigned to the perso
 
 ### Giving requesters access to private departments
 
-In **Admin → Users**, open **Request access** beside a requester and tick the private departments where they can open tickets. Public departments are open to everyone and are shown ticked. See [Where requesters can open tickets](PERMISSIONS.md#where-requesters-can-open-tickets).
+In **Admin → Users**, open **Request access** beside a requester, agent or department administrator and tick the private departments where they can open tickets. Public departments are open to everyone and are shown ticked. These choices survive promotion. To restore a private grant removed by a previous version, select it again here. See [Where requesters can open tickets](PERMISSIONS.md#where-requesters-can-open-tickets).
 
 The department filter lists everyone linked to a department: its agents, its administrators and the requesters given access to it, directly or through a group. **Without a department** finds accounts that have none.
 

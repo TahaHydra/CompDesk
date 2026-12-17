@@ -60,7 +60,7 @@ export default function QueueInboxPage() {
 
     return (
         <div className="space-y-6">
-            <PageHeader icon={Inbox} title={t('Department Inbox')} description={t('{count} tickets in your departments', { count: list.pagination.total })} />
+            <PageHeader icon={Inbox} title={t('Department Inbox')} description={t(list.pagination.total === 1 ? '{count} ticket in your departments' : '{count} tickets in your departments', { count: list.pagination.total })} />
             <Card className="overflow-hidden">
                 <div className="flex items-center justify-between gap-2 border-b p-3 sm:gap-3">
                     <div className="relative min-w-0 flex-1 sm:max-w-80">

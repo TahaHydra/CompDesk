@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canAccessTicket, isAgentRole } from '@/lib/permissions';
+import { canHandleTicketsAt, isAgentRole } from '@/lib/permissions';
 import { activeViewers } from '@/lib/ticket-presence';
 
 async function authorize(ticketId: string) {
@@ -15,7 +15,7 @@ async function authorize(ticketId: string) {
         select: { id: true, queueId: true, categoryId: true, requesterId: true },
     });
     if (!ticket) return { error: NextResponse.json({ error: 'Ticket not found' }, { status: 404 }) };
-    if (!(await canAccessTicket(session.user.id, session.user.role, ticket))) {
+    if (!(await canHandleTicketsAt(session.user.id, session.user.role, ticket))) {
         return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
     }
     return { session, ticket };

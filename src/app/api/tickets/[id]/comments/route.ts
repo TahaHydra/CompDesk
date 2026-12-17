@@ -11,7 +11,7 @@ import { canDeleteTimelineEntry, canEditTimelineEntry, canModerateTicketConversa
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
 import { RICH_TEXT_FORMAT, RichTextError } from '@/lib/rich-text';
 import { prepareRichMessage } from '@/lib/rich-text-server';
-import { canReply, ticketAccess } from '@/lib/teams';
+import { canReply, ticketAccess, ticketRole } from '@/lib/teams';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import { requestSourceIp } from '@/lib/request-ip';
 import { TicketFormValidationError } from '@/lib/ticket-form/validation';
@@ -64,7 +64,8 @@ export async function POST(
         }
 
         const access = await ticketAccess(session.user, ticket);
-        if (!canReply(access)) {
+        const role = ticketRole(session.user.role, access);
+        if (!canReply(access) || isInternal && role === 'USER') {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
@@ -76,19 +77,19 @@ export async function POST(
             : [];
         const movedFiles: PreparedAttachment[] = [];
         // Inline images in a new upload can only be checked inside the transaction that creates them.
-        const prepared = files.length ? null : await messageBody(ticket, isInternal, session.user.role, content, rich);
-        const isFirstPublicStaffResponse = !ticket.firstPublicResponseAt && isAgentOrAbove(session.user.role) && !isInternal;
+        const prepared = files.length ? null : await messageBody(ticket, isInternal, role, content, rich);
+        const isFirstPublicStaffResponse = !ticket.firstPublicResponseAt && isAgentOrAbove(role) && !isInternal;
         const event = await prisma.$transaction(async (tx) => {
             const currentTicket = files.length ? await tx.ticket.findUnique({ where: { id } }) : ticket;
             if (!currentTicket) return null;
             const currentAccess = files.length || access === 'reply' ? await ticketAccess(session.user, currentTicket, tx) : access;
-            if (!canReply(currentAccess)) return null;
+            if (currentAccess !== access) return null;
             if (currentAccess === 'reply') {
                 // A colleague who answers follows the ticket.
                 await tx.ticketWatcher.createMany({ data: [{ ticketId: id, userId: session.user.id }], skipDuplicates: true });
             }
             await commitAttachments(tx, { ticketId: id, uploaderId: session.user.id, isInternal }, files, movedFiles);
-            const message = prepared ?? await messageBody(currentTicket, isInternal, session.user.role, content, rich, tx);
+            const message = prepared ?? await messageBody(currentTicket, isInternal, role, content, rich, tx);
             const created = await tx.timelineEvent.create({
                 data: {
                     ticketId: id,
@@ -179,11 +180,12 @@ export async function PATCH(
             return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
         }
 
-        if (!canReply(await ticketAccess(session.user, ticket))) {
+        const access = await ticketAccess(session.user, ticket);
+        if (!canReply(access)) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
-        const actor = { id: session.user.id, role: session.user.role };
+        const actor = { id: session.user.id, role: ticketRole(session.user.role, access) };
         const entry = { ...event, authorRole: event.user?.role ?? null };
         const canModerate = await canModerateTicketConversation(actor, ticket);
         if (!canEditTimelineEntry(actor, entry, canModerate)) {
@@ -195,7 +197,7 @@ export async function PATCH(
         }
 
         const oldContent = event.content;
-        const message = await messageBody(ticket, event.type === 'INTERNAL_NOTE', session.user.role, content, rich);
+        const message = await messageBody(ticket, event.type === 'INTERNAL_NOTE', actor.role, content, rich);
         // An edit without formatting drops the earlier formatted version, so the two never disagree.
         const previous = { ...((event.metadata as Record<string, unknown>) ?? {}) };
         delete previous.format;
@@ -274,11 +276,12 @@ export async function DELETE(
             return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
         }
 
-        if (!canReply(await ticketAccess(session.user, ticket))) {
+        const access = await ticketAccess(session.user, ticket);
+        if (!canReply(access)) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
-        const actor = { id: session.user.id, role: session.user.role };
+        const actor = { id: session.user.id, role: ticketRole(session.user.role, access) };
         const canModerate = await canModerateTicketConversation(actor, ticket);
         if (!canDeleteTimelineEntry(actor, { ...event, authorRole: event.user?.role ?? null }, canModerate)) {
             return NextResponse.json({ error: 'You can only delete your own comments' }, { status: 403 });

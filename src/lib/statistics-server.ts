@@ -1,7 +1,7 @@
 import { Prisma, type Role } from '@prisma/client';
 import { canNavigateQueue, isEmptyScope, loadStaffScope, navigableQueueWhere, scopeWithin, ticketScopeSql, ticketScopeWhere } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
-import { broadestTicketView } from '@/lib/ticket-search';
+import { reportTicketView } from '@/lib/ticket-search';
 import {
     ACTIVE_STATUSES, activityBuckets, statisticsWindow,
     type ActiveCounts, type Department, type DepartmentReport, type Measurements, type Overview, type Period, type Workload,
@@ -119,7 +119,7 @@ export async function statisticsOverview(userId: string, role: Role, period: Per
     const totals = events.find((row) => row.day === null);
     const daily = events.filter((row): row is ActivityRow & { day: string } => row.day !== null);
     return {
-        report: 'overview', view: broadestTicketView(role), departments: scope.departments, active, monthly,
+        report: 'overview', view: reportTicketView(role), departments: scope.departments, active, monthly,
         buckets: activityBuckets(start, days, daily, monthly),
         received: totals?.received ?? 0, resolved: totals?.resolved ?? 0,
         responses: totals?.responses ?? 0, resolutions: totals?.resolutions ?? 0,
@@ -152,5 +152,5 @@ export async function departmentStatistics(userId: string, role: Role): Promise<
             }
         }
     }
-    return { report: 'departments', view: broadestTicketView(role), departments };
+    return { report: 'departments', view: reportTicketView(role), departments };
 }
