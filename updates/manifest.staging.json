@@ -1,8 +1,8 @@
 {
-  "latest": "0.8.1",
+  "latest": "0.8.2",
   "severity": "normal",
-  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.1",
-  "published_at": "2026-12-17T21:37:16Z",
-  "summary": "Beta 8.1 uses the version number 0.8.1. Installations running v0.9.0-beta.8 or an earlier public beta require a manual upgrade. Agents and department administrators keep their own tickets and request forms after promotion. Internal notes stay within their current support assignments. Preview a ticket from any ticket list and read full article titles and summaries in a Help Center that adapts to the number of collections.",
+  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.2",
+  "published_at": "2026-12-17T22:16:41Z",
+  "summary": "Super Admins can now choose the format of ticket numbers. Keep the yearly format, such as TCK-2026-000123, or switch to a prefix and a number that never restarts, such as SUPPORT-123. After a GLPI import, new tickets can continue the imported series. Installations that do not change the setting keep their current ticket numbers.",
   "upgrade_notes": "Rehearsal manifest for upgrade testing. Point a test installation at it with COMPDESK_UPDATE_MANIFEST_URL; never at production. Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together before upgrading."
 }

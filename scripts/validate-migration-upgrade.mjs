@@ -16,7 +16,7 @@ const { Client } = pg;
 //   releases touch. Bump LATEST_RELEASE_MIGRATION to the newest shipped migration on every release.
 const HISTORICAL_RELEASE_MIGRATION = '20260727130000_add_multiple_ticket_assignees';
 const BETA_6_RELEASE_MIGRATION = '20261117140000_category_help_suggestions'; // v0.9.0-beta.6 and beta.6.1
-const LATEST_RELEASE_MIGRATION = '20261216150000_involvement_notifications'; // v0.8.1
+const LATEST_RELEASE_MIGRATION = '20261216150000_involvement_notifications'; // v0.8.2
 const sourcePrisma = path.resolve('prisma');
 const suppliedUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 
