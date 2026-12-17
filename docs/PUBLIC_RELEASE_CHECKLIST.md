@@ -4,6 +4,8 @@ This checklist defines the release gates for the CompDesk version in `package.js
 
 ## Version handling
 
+The public beta channel uses `"releaseChannel": "beta"` in `package.json` even for numeric tags such as `v0.8.1`. This keeps the stable Docker `latest` tag untouched. Remove the channel marker for a stable release.
+
 `package.json` is the only place the version is typed. The application footer, update checks and image verification read it (`src/lib/version.ts`); `src/__tests__/release-version.test.ts` fails CI if the lockfile, release note, update manifests or README disagree with it, and the image workflow refuses a tag that differs from it.
 
 1. **Prepare:** `npm run release:prepare -- <version>` sets `package.json` and `package-lock.json` and creates `docs/releases/v<version>.md` if missing. Its first paragraph becomes the README and in-app update summary.

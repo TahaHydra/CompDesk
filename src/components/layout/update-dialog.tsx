@@ -12,7 +12,7 @@ import { formatDateMinute } from '@/lib/dates';
 import { useUpdates } from '@/components/providers/update-provider';
 import { copyText } from '@/lib/browser-clipboard';
 import { cn } from '@/lib/utils';
-import { BACKUP_DOCUMENTATION, UPGRADE_DOCUMENTATION, RELEASES_URL, canInspectUpdates, compareVersions, updatePresentation, type UpdateHealth, type UpdateInstructions, type UpdateState } from '@/lib/updates';
+import { BACKUP_DOCUMENTATION, UPGRADE_DOCUMENTATION, RELEASES_URL, canInspectUpdates, compareReleases, updatePresentation, type UpdateHealth, type UpdateInstructions, type UpdateState } from '@/lib/updates';
 
 interface FooterProps {
     role: string; version: string; state: UpdateState; dismissed: string | null; sidebarCollapsed: boolean;
@@ -51,7 +51,7 @@ export function UpdateFooterControl({ sidebarCollapsed }: { sidebarCollapsed: bo
 
 export function UpdateStatus({ state }: { state: UpdateState }) {
     const { t } = useLanguage();
-    if (state.manifest && compareVersions(state.manifest.latest, state.installed) > 0) return <>{t('v{version} available', { version: state.manifest.latest })}</>;
+    if (state.manifest && compareReleases(state.manifest.latest, state.installed) > 0) return <>{t('v{version} available', { version: state.manifest.latest })}</>;
     if (state.checkStatus === 'ok' && !state.stale && state.manifest) return <>{t('Up to date')}</>;
     return <>{t(state.checkStatus === 'unavailable' ? 'Update check unavailable' : state.checkStatus === 'not_checked' ? 'Not checked yet' : 'Last check is out of date')}</>;
 }
@@ -64,7 +64,7 @@ export function UpdateDetails({ role, state, health, instructions, busy, message
     const { t, language } = useLanguage();
     if (!canInspectUpdates(role)) return null;
     const manifest = state.manifest;
-    const available = Boolean(manifest && compareVersions(manifest.latest, state.installed) > 0);
+    const available = Boolean(manifest && compareReleases(manifest.latest, state.installed) > 0);
     const privileged = role === 'SUPER_ADMIN';
     const date = (value: string | null | undefined) => value ? formatDateMinute(value, language) : t('Unknown');
     const healthItems: [string, boolean | null | undefined][] = [

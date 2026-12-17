@@ -89,6 +89,15 @@ export function compareVersions(a: string, b: string): number {
     return 0;
 }
 
+// The public betas through beta.8 used the 0.9.0-beta.* prefix before the switch to 0.8.1.
+// Only those shipped tags precede 0.8.1. Keep normal SemVer comparisons for all other versions.
+export function compareReleases(a: string, b: string): number {
+    const previousBeta = /^0\.9\.0-beta\.(?:[1-8]|4\.[12]|[56]\.1)(?:\+.*)?$/;
+    if (previousBeta.test(a) && compareVersions(b, '0.8.1') >= 0 && !previousBeta.test(b)) return -1;
+    if (previousBeta.test(b) && compareVersions(a, '0.8.1') >= 0 && !previousBeta.test(a)) return 1;
+    return compareVersions(a, b);
+}
+
 export function canInspectUpdates(role: string): boolean {
     return role === 'ADMIN' || role === 'SUPER_ADMIN';
 }
@@ -98,7 +107,7 @@ export function dismissalKey(userId: string): string {
 }
 
 export function updatePresentation(role: string, installed: string, manifest: UpdateManifest | null, dismissed: string | null) {
-    const visible = canInspectUpdates(role) && Boolean(manifest && compareVersions(manifest.latest, installed) > 0);
+    const visible = canInspectUpdates(role) && Boolean(manifest && compareReleases(manifest.latest, installed) > 0);
     return {
         visible,
         expanded: visible && dismissed !== manifest?.latest,

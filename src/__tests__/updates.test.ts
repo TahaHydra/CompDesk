@@ -26,6 +26,13 @@ describe('release metadata and version precedence', () => {
 
 describe('per-user and per-release update visibility', () => {
     const normal = parseUpdateManifest(manifest)!;
+    it('keeps the previous public betas behind 0.8.1 when reading cached release data', () => {
+        const previous = { ...normal, latest: '0.9.0-beta.8' };
+        expect(updatePresentation('ADMIN', '0.8.1', previous, null).visible).toBe(false);
+        expect(updatePresentation('ADMIN', '0.9.0-beta.8', { ...normal, latest: '0.8.1' }, null).visible).toBe(true);
+        expect(updatePresentation('ADMIN', '0.8.1', { ...normal, latest: '0.8.2' }, null).visible).toBe(true);
+        expect(updatePresentation('ADMIN', '0.8.1', { ...normal, latest: '0.9.0' }, null).visible).toBe(true);
+    });
     it.each(['USER', 'AGENT'])('does not offer controls to %s', (role) => {
         expect(updatePresentation(role, '0.9.3', normal, null)).toEqual({ visible: false, expanded: false, tone: null, privileged: false });
     });

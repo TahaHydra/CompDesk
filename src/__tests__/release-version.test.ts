@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareVersions, parseUpdateManifest } from '@/lib/updates';
+import { compareReleases, parseUpdateManifest } from '@/lib/updates';
 import { APP_VERSION } from '@/lib/version';
 import {
     announceManifest,
@@ -43,7 +43,7 @@ describe('one release version across the repository', () => {
     it('never announces a version ahead of the code (announce only after publication)', () => {
         for (const file of [manifest, staging]) {
             expect(parseUpdateManifest(file)).not.toBeNull();
-            expect(compareVersions(file.latest, pkg.version)).toBeLessThanOrEqual(0);
+            expect(compareReleases(file.latest, pkg.version)).toBeLessThanOrEqual(0);
         }
     });
 

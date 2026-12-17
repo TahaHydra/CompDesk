@@ -57,9 +57,10 @@ jobs:
             exit 1
           fi
           version="${tag#v}"
+          channel=$(node -p "require('./package.json').releaseChannel || ''")
           {
             echo "version=$version"
-            if [[ "$version" == *-* ]]; then
+            if [[ "$version" == *-* || "$channel" == "beta" ]]; then
               echo "stable=false"
             else
               echo "stable=true"

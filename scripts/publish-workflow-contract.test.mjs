@@ -87,6 +87,8 @@ test('publishing triggers only on version tags, never on branch pushes or pull r
 });
 
 test('latest is only ever applied for a stable (non-prerelease) version', () => {
+    assert.match(source, /require\('\.\/package\.json'\)\.releaseChannel/);
+    assert.match(source, /\[\[ "\$version" == \*-\* \|\| "\$channel" == "beta" \]\]/);
     const promoteStep = source.slice(source.indexOf('Promote the scanned digest'));
     assert.match(promoteStep, /steps\.version\.outputs\.stable/);
     assert.match(promoteStep, /if \[ "\$\{\{ steps\.version\.outputs\.stable \}\}" = "true" \]/);
