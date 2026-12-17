@@ -50,6 +50,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run db:generate
+      - run: npx prisma validate
       - run: npm run db:migrate:prod
       - run: npx prisma migrate status
       - run: npm run test:migration:glpi
@@ -178,6 +179,9 @@ jobs:
       APP_SETTINGS_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       # Canonical unified stack, its local-build override, and every
       # deprecated/adjacent Compose file must all resolve cleanly.
       - run: docker compose config --quiet
@@ -185,11 +189,14 @@ jobs:
       - run: docker compose -f docker-compose.external-db.yml config --quiet
       - run: docker compose -f docker-compose.legacy.yml config --quiet
       - run: docker compose -f docker-compose.setup.yml config --quiet
-      # Builds once; every check below reuses this same image. (No BuildKit
-      # cache is configured for this job, so this is already a from-scratch
-      # build on the fresh GitHub-hosted runner — a second --no-cache
-      # rebuild here would not validate anything this one doesn't.)
+      - name: Validate the version-pinned release asset
+        run: |
+          version=$(node -p "require('./package.json').version")
+          node scripts/generate-release-compose.mjs "$version" "$RUNNER_TEMP/docker-compose.yml"
+          docker compose -f "$RUNNER_TEMP/docker-compose.yml" config --quiet
+      # Use the same image for the runtime and ownership checks.
       - run: docker build -t compdesk-ci .
+      - run: node scripts/verify-runtime-image.mjs compdesk-ci
       - name: Runtime excludes CSS build tools and the vulnerable brace parser
         run: >-
           docker run --rm --network none --entrypoint node compdesk-ci -e
@@ -216,3 +223,13 @@ jobs:
           docker run --rm --user 1001:1001
           -v compdesk_ci_uploads:/uploads -v compdesk_ci_attachments:/attachments -v compdesk_ci_config:/config
           alpine:3.22 sh -c 'test -w /uploads && test -w /attachments && test -w /config && touch /uploads/runtime-write /attachments/runtime-write'
+      - name: Rehearse installation, restart and recovery before tagging a release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          published=$(node -p "require('./updates/manifest.json').latest")
+          if [ "$version" != "$published" ]; then
+            unset POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD DATABASE_URL AUTH_URL AUTH_SECRET APP_SETTINGS_ENCRYPTION_KEY
+            node --test scripts/docker-lifecycle.test.mjs | sed -E 's/(bootstrap token[^:]*: ).*/\1[redacted]/Ig'
+          fi
+        shell: bash
