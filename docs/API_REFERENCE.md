@@ -160,6 +160,22 @@ Super Admin only. Multipart `file` upload, maximum 5 MB. PNG, JPEG, WebP, GIF, a
 ### `DELETE /api/settings/quick-link-icons?url=...`
 
 Super Admin only. Removes an unreferenced uploaded icon. Deletion returns `409` while a saved dashboard link still uses the file; remove or replace the icon in Settings first.
+
+## Ticket numbering
+
+Ticket numbering is saved through `PATCH /api/settings`, Super Admin only. Each key is optional, and one that is not sent keeps its value.
+
+| Key | Value |
+|---|---|
+| `ticket_key_style` | `yearly` (default, `TCK-2026-000123`) or `sequential` (`TCK-123`). |
+| `ticket_key_prefix` | 2 to 16 letters and digits starting with a letter, with single hyphens between groups. Saved in capitals. Default `TCK`. |
+| `ticket_key_next_number` | `sequential` only, 1 to 2147483647. Moves the counter and is not stored. A number at or below the highest existing key of the prefix returns `400` with the lowest number allowed. |
+
+Saving any of them sets the ticket counter above the highest existing key of the resulting numbering. `GET /api/settings` returns the saved style and prefix.
+
+### `GET /api/settings/ticket-numbering`
+
+Super Admin only. Returns `{ "nextKey": "TCK-2026-000124", "minimumNextNumber": 124 }` for the saved numbering. The three keys above may be sent as query parameters to preview values before saving them. They are validated as on save and return `400` with the reason. Nothing is saved.
 ## Departments and categories
 
 ### `GET /api/queues`

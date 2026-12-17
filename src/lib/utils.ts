@@ -82,8 +82,8 @@ export function sanitizeHtml(html: string): string {
 }
 
 /** Generate ticket key like TCK-2026-000123 */
-export function generateTicketKey(year: number, count: number): string {
-    return `TCK-${year}-${String(count).padStart(6, '0')}`;
+export function generateTicketKey(year: number, count: number, prefix = 'TCK'): string {
+    return `${prefix}-${year}-${String(count).padStart(6, '0')}`;
 }
 
 /** Rate limiter using in-memory store */

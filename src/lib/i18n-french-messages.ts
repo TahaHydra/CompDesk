@@ -752,6 +752,26 @@ export const frenchMessages: Record<string, string> = {
     'Colors could not be saved': 'Les couleurs n’ont pas pu être enregistrées',
     'Delivered': 'Envoyé',
 
+    // Settings: ticket numbering
+    'Ticket numbering': 'Numérotation des tickets',
+    'The key given to each new ticket. Existing tickets keep theirs, and a new ticket never takes a key that is already in use.': 'La référence attribuée à chaque nouveau ticket. Les tickets existants gardent la leur, et un nouveau ticket ne reprend jamais une référence déjà utilisée.',
+    'Key format': 'Format de la référence',
+    'Prefix, year and number, restarting every year': 'Préfixe, année et numéro, qui repart de 1 chaque année',
+    'Prefix and number, never restarting': 'Préfixe et numéro, sans jamais repartir de 1',
+    'Prefix': 'Préfixe',
+    '2 to 16 letters and digits, starting with a letter. Single hyphens may separate groups.': '2 à 16 lettres et chiffres, en commençant par une lettre. Des tirets simples peuvent séparer des groupes.',
+    'Next number (optional)': 'Prochain numéro (facultatif)',
+    'Leave empty to continue the numbering.': 'Laissez vide pour poursuivre la numérotation.',
+    'Lowest number allowed: {number}': 'Plus petit numéro autorisé : {number}',
+    'Next ticket': 'Prochain ticket',
+    'Save ticket numbering': 'Enregistrer la numérotation',
+    'Ticket numbering saved': 'Numérotation des tickets enregistrée',
+    'Ticket numbering could not be saved': 'La numérotation des tickets n’a pas pu être enregistrée',
+    'Use 2 to 16 letters and digits for the ticket prefix, starting with a letter. Single hyphens may separate groups.': 'Le préfixe des tickets doit compter 2 à 16 lettres et chiffres et commencer par une lettre. Des tirets simples peuvent séparer des groupes.',
+    'Enter the next ticket number as a whole number.': 'Saisissez le prochain numéro de ticket sous forme de nombre entier.',
+    'The next ticket number can only be set for sequential numbering.': 'Le prochain numéro de ticket ne peut être défini que pour la numérotation continue.',
+    'Ticket numbering has reached its largest number. Choose another ticket prefix in Settings.': 'La numérotation des tickets a atteint son plus grand numéro. Choisissez un autre préfixe dans les paramètres.',
+
     // Settings: branding
     'Show the logo in the navigation header': 'Afficher le logo en haut de la navigation',
     'The application name stays visible. The sign-in page, emails and favicon keep their own images.': 'Le nom de l’application reste visible. La page de connexion, les e-mails et l’icône du site gardent leurs images.',
@@ -1304,6 +1324,9 @@ export const frenchGeneratedMessages: Record<string, string> = {
     '{language} content is required for this translation': 'Le contenu est obligatoire pour cette traduction ({language})',
     '{language} title is required for this translation': 'Le titre est obligatoire pour cette traduction ({language})',
     'Refusing API response containing forbidden key: {key}': 'Réponse bloquée : elle contient une donnée protégée ({key})',
+    'The next ticket number must be between 1 and {max}.': 'Le prochain numéro de ticket doit être compris entre 1 et {max}.',
+    'The next ticket number must be at least {minimum} because {key} already exists.': 'Le prochain numéro de ticket doit être au moins {minimum}, car {key} existe déjà.',
+    'Ticket keys starting with {prefix}- have reached the largest ticket number. Choose another prefix.': 'Les références commençant par {prefix}- ont atteint le plus grand numéro de ticket. Choisissez un autre préfixe.',
 
     // Single sign-on
     '{count} account link(s) belong to the previous issuer and will no longer sign in after the restart. Users can link the new issuer from Profile; SSO migration moves users without interruption.': '{count} association(s) de comptes dépendent de l’ancien émetteur et ne permettront plus de se connecter après le redémarrage. Les utilisateurs peuvent associer le nouvel émetteur depuis leur profil ; la migration les déplace sans interruption.',

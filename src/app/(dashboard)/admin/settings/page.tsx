@@ -24,6 +24,7 @@ import { WorkspaceLanguageSettings } from '@/components/admin/workspace-language
 import { parseSettingsSection, SettingsNavigation, type SettingsSectionId } from '@/components/admin/settings-navigation';
 import { TicketLevelSettings } from '@/components/admin/ticket-level-settings';
 import { TicketStatusSettings } from '@/components/admin/ticket-status-settings';
+import { TicketNumberingSettings } from '@/components/admin/ticket-numbering-settings';
 import { useLanguage } from '@/components/providers/language-provider';
 import { FEATURE_FLAGS } from '@/lib/feature-flag-defaults';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -767,6 +768,7 @@ const SECTIONS: Record<SettingsSectionId, React.ComponentType> = {
     language: WorkspaceLanguageSettings,
     statuses: TicketStatusSettings,
     levels: TicketLevelSettings,
+    numbering: TicketNumberingSettings,
     links: DashboardLinksTab,
     features: FeatureFlagsTab,
     security: SecuritySettingsTab,

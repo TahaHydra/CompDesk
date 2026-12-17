@@ -9,8 +9,10 @@ import { assertProposedAuthentication, assessActiveEntraChange, assessActiveIssu
 import { MANAGED_ENV_NAMES, ManagedEnvironmentError, readManagedEnvironment } from '@/lib/managed-env';
 import { OidcConfigError } from '@/lib/oidc-provider';
 import { prisma } from '@/lib/prisma';
+import { parseTicketNumberingChange, saveTicketNumbering } from '@/lib/ticket-counter';
 import { LEVEL_COLORS_SETTING, levelColorsSchema } from '@/lib/ticket-levels';
 import { STATUS_MODE_SETTING } from '@/lib/ticket-statuses';
+import { DEFAULT_TICKET_NUMBERING, TICKET_NUMBERING_KEYS } from '@/lib/ticket-numbering';
 import { removeUploadedImage } from '@/lib/uploaded-image';
 import { getEmailDeliveryStatus } from '@/lib/email';
 import { normalizeSettingValue, SettingsValidationError, validateSmtpSecurityCombination } from '@/lib/settings-validation';
@@ -26,6 +28,8 @@ const SMTP_PEM_KEYS = new Set(['smtp_ca_certificate', 'smtp_client_certificate',
 const SSO_LOGIN_KEYS = new Set(['sso_provider', 'login_sso_enabled', 'sso_button_text']);
 const ENV_ONLY_KEYS = new Set<string>([...ENTRA_KEYS, ...OIDC_KEYS]);
 const DB_SECRET_KEYS = new Set(['smtp_password', 'smtp_client_key']);
+// Saved together with the ticket counter by saveTicketNumbering(). The next number only moves the counter.
+const NUMBERING_KEYS = new Set<string>(TICKET_NUMBERING_KEYS);
 const ALLOWED_KEYS = new Set([
     'smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_from', 'smtp_secure', 'smtp_require_tls',
     ...SMTP_PEM_KEYS,
@@ -34,6 +38,7 @@ const ALLOWED_KEYS = new Set([
     'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING, STATUS_MODE_SETTING,
     'feature_attachments_enabled', 'feature_dashboard_links_enabled', 'feature_external_api_enabled',
     'feature_webhooks_enabled', 'feature_organizations_enabled', 'feature_requester_statistics_enabled', 'feature_teams_enabled', 'updates_automatic',
+    ...NUMBERING_KEYS,
 ]);
 // Stored outside this route's GET read model; the SSO tab reads them from the summary instead.
 const DB_READ_KEYS = [...ALLOWED_KEYS].filter((key) => !ENV_ONLY_KEYS.has(key)).concat(SSO_OIDC_SLOT_KEY, 'sso_migration_target', 'sso_migration_phase');
@@ -67,6 +72,8 @@ function mergeSettingSources(dbSettings: Record<string, string>, ssoSummary: Rec
         smtp_client_certificate_summary: dbSettings.smtp_client_certificate ? certificateSummary(dbSettings.smtp_client_certificate) : process.env.SMTP_CLIENT_CERT_FILE ? 'Provided by SMTP_CLIENT_CERT_FILE' : '',
         smtp_client_key: '',
         smtp_client_key_configured: dbSettings.smtp_client_key ? 'true' : 'false',
+        ticket_key_style: dbSettings.ticket_key_style ?? DEFAULT_TICKET_NUMBERING.style,
+        ticket_key_prefix: dbSettings.ticket_key_prefix ?? DEFAULT_TICKET_NUMBERING.prefix,
     };
 }
 
@@ -251,7 +258,7 @@ export async function PATCH(request: Request) {
             if (slotValues.size > 0) restartRequired = (await applyOidcSettings(prefix, slotValues)) || restartRequired;
         }
 
-        const dbEntries = [...values].filter(([key]) => !ENV_ONLY_KEYS.has(key) && key !== 'sso_button_text');
+        const dbEntries = [...values].filter(([key]) => !ENV_ONLY_KEYS.has(key) && key !== 'sso_button_text' && !NUMBERING_KEYS.has(key));
         const upserts = dbEntries.filter((entry): entry is [string, string] => entry[1] !== null && !(DB_SECRET_KEYS.has(entry[0]) && entry[1].trim() === ''));
         const removals = dbEntries.filter(([, value]) => value === null).map(([key]) => key);
         const writes = (db: Pick<Prisma.TransactionClient, 'appSetting'>) => [
@@ -261,11 +268,15 @@ export async function PATCH(request: Request) {
             }),
             ...(removals.length ? [db.appSetting.deleteMany({ where: { key: { in: removals } } })] : []),
         ];
-        if (disablesOrganizations) {
-            // Checked again under the lock organization changes take, so none can be filled meanwhile.
+        const changesNumbering = [...values.keys()].some((key) => NUMBERING_KEYS.has(key));
+        if (disablesOrganizations || changesNumbering) {
             await prisma.$transaction(async (tx) => {
-                await lockOrganizations(tx);
-                if (await organizationsInUse(tx) > 0) throw new OrganizationError(ORGANIZATIONS_IN_USE, 409);
+                if (disablesOrganizations) {
+                    // Checked again under the lock organization changes take, so none can be filled meanwhile.
+                    await lockOrganizations(tx);
+                    if (await organizationsInUse(tx) > 0) throw new OrganizationError(ORGANIZATIONS_IN_USE, 409);
+                }
+                if (changesNumbering) await saveTicketNumbering(tx, parseTicketNumberingChange(submitted));
                 for (const write of writes(tx)) await write;
             });
         } else {
