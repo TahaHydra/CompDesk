@@ -1374,3 +1374,123 @@ test('an old plain-text ticket of 50 lines is folded, narrow enough to read and 
     // Reading never writes.
     expect((await prisma.ticket.findUniqueOrThrow({ where: { id } })).description).toBe(description);
 });
+
+for (const count of [1, 2, 4]) {
+    test(`Help Center fits ${count} collection(s), preserves order and wraps article titles`, async ({ browser }) => {
+        const page = await openAs(browser, 'superAdmin', 'fr', { width: 1536, height: 900 });
+        if (count === 2) await page.addInitScript(() => localStorage.setItem('compdesk-theme', 'dark'));
+        const collections = ['Support', 'Accès', 'Comptes', 'Bureautique'].slice(0, count)
+            .map((title, index) => ({ id: String(index), title, icon: 'book', articleCount: index ? 0 : 3 }));
+        const articles = [
+            { title: 'Rétablir la connexion à distance avec le certificat ' + 'VPN'.repeat(30), summary: 'Vérifier la validité du certificat.' },
+            { title: 'Accès à la messagerie', summary: null },
+            { title: 'Comptes partagés', summary: '   ' },
+        ].map((article, index) => ({ ...article, id: String(index), slug: 'article-' + index, collectionId: '0' }));
+        await page.route('**/api/help/collections', (route) => route.fulfill({ json: collections }));
+        await page.route('**/api/help/articles*', (route) => route.fulfill({ json: route.request().url().includes('?q=') ? articles.slice(0, 1) : articles }));
+        await page.goto('/help');
+
+        const main = page.getByRole('main');
+        const headings = main.getByRole('heading', { level: 3 });
+        const links = main.locator('a[href^="/help/"]');
+        await expect(headings).toHaveText(collections.map(({ title }) => title));
+        await expect(links).toHaveCount(3);
+        await expect(links).toContainText(articles.map(({ title }) => title));
+        await expect(links.first()).toContainText(articles[0].summary!);
+        await expect(links.nth(1).locator('p')).toHaveCount(0);
+        await expect(links.nth(2).locator('p')).toHaveCount(0);
+        await expect(main.getByText('Aucun article pour le moment.')).toHaveCount(count - 1);
+        const columns = (items: typeof links) => items.evaluateAll((elements) => new Set(elements.map((el) => Math.round(el.getBoundingClientRect().left))).size);
+        const checkLayout = async (mobile: boolean) => {
+            await expect.poll(() => columns(headings)).toBe(mobile ? 1 : Math.min(count, 3));
+            await expect.poll(() => columns(links)).toBe(!mobile && count === 1 ? 2 : 1);
+            const title = links.first().getByRole('heading');
+            await expect(title).toHaveText(articles[0].title);
+            expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+            expect(await main.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        };
+        await checkLayout(false);
+        if (count <= 2) await expectAccessible(page);
+        await page.setViewportSize({ width: 360, height: 780 });
+        await checkLayout(true);
+        await main.getByRole('searchbox').fill('certificat');
+        await expect(links).toHaveCount(1);
+        await expect(links.first()).toContainText(articles[0].summary!);
+        await expect(links.first()).toHaveAttribute('href', '/help/article-0');
+    });
+}
+
+test('Help Center keeps the loaded collection layout while articles load and handles an empty library', async ({ browser }) => {
+    const page = await openAs(browser, 'requester');
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/help/collections', (route) => route.fulfill({ json: [{ id: 'help', title: 'Help articles', articleCount: 2 }] }));
+    await page.route('**/api/help/articles', async (route) => { await pending; await route.fulfill({ json: [] }); });
+    await page.goto('/help');
+    const main = page.getByRole('main');
+    const loading = main.locator('section[aria-busy=true]');
+    await expect(loading.getByRole('heading', { name: 'Help articles' })).toBeVisible();
+    await expect(loading.locator('.animate-pulse')).toHaveCount(2);
+    release();
+    await expect(loading).toHaveCount(0);
+    await expect(main.getByText('No articles yet.')).toBeVisible();
+    await page.route('**/api/help/collections', (route) => route.fulfill({ json: [] }));
+    await page.reload();
+    await expect(main.getByText('No articles yet.')).toBeVisible();
+    await expect(main.getByRole('heading', { level: 3 })).toHaveCount(0);
+});
+
+test('ticket previews show only the latest public reply in every list and open on touch', async ({ browser }) => {
+    const title = 'Connexion au VPN impossible';
+    const id = await fileTicket(browser, title, 'Hardware', 'HIGH', 'superAdmin');
+    const { id: userId } = await prisma.user.findUniqueOrThrow({ where: { email: people.superAdmin.email } });
+    const date = (seconds: number) => new Date(Date.now() - seconds * 1000);
+    await prisma.timelineEvent.createMany({ data: [
+        { ticketId: id, userId, type: 'COMMENT', content: 'Old reply', createdAt: date(5) },
+        { ticketId: id, userId, type: 'COMMENT', content: 'Please retry the VPN.', createdAt: date(4) },
+        { ticketId: id, userId, type: 'COMMENT', content: 'Deleted reply', createdAt: date(3), deletedAt: date(1) },
+        { ticketId: id, userId, type: 'INTERNAL_NOTE', content: 'Internal details', createdAt: date(2) },
+    ] });
+    const page = await openAs(browser, 'superAdmin');
+    const link = page.getByRole('link', { name: title, exact: true });
+    const preview = page.getByRole('dialog', { name: 'Ticket preview' });
+    for (const path of ['/dashboard', '/tickets', '/queue']) {
+        await page.goto(path);
+        await link.hover();
+        await expect(preview).toContainText('Please help.');
+        await expect(preview).toContainText('Please retry the VPN.');
+        await expect(preview).not.toContainText(/Internal details|Old reply|Deleted reply/);
+        await preview.hover();
+        await page.keyboard.press('Escape');
+        await expect(preview).toBeHidden();
+    }
+    await link.focus();
+    await expect(preview).toBeVisible();
+    await link.press('ArrowDown');
+    await expect(preview).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(link).toBeFocused();
+    await expect(preview).toBeHidden();
+    await page.route(`**/api/tickets/${id}`, (route) => route.fulfill({ status: 403, json: { error: 'Forbidden' } }), { times: 1 });
+    await link.hover();
+    await expect(preview).toContainText('Ticket preview unavailable.');
+    await expect(preview).not.toContainText('Please retry the VPN.');
+    await preview.getByRole('button', { name: 'Close' }).click();
+    await expect(preview).toBeHidden();
+    await link.press('Enter');
+    await expect(page).toHaveURL(`${origin}/tickets/${id}`);
+
+    await prisma.user.update({ where: { id: userId }, data: { preferredLanguage: 'fr' } });
+    const phone = await browser.newPage({ baseURL: origin, storageState: sessions.get('superAdmin'), hasTouch: true, viewport: { width: 320, height: 660 } });
+    await phone.addInitScript(() => localStorage.setItem('compdesk-theme', 'dark'));
+    await phone.goto('/tickets');
+    await phone.getByRole('link', { name: title }).tap();
+    const card = phone.getByRole('dialog', { name: 'Aperçu du ticket' });
+    await expect(card).toContainText('Please retry the VPN.');
+    await expect(card).toBeInViewport({ ratio: 1 });
+    const open = card.getByRole('link', { name: 'Ouvrir le ticket' });
+    await expect(open).toBeInViewport({ ratio: 1 });
+    await expectAccessible(phone);
+    await open.tap();
+    await expect(phone).toHaveURL(`${origin}/tickets/${id}`);
+});
