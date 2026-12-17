@@ -1,4 +1,4 @@
-import { reserveNextTicketCount } from '@/lib/ticket-counter';
+import { reserveNextTicketKey } from '@/lib/ticket-counter';
 import { randomUUID } from 'node:crypto';
 import { Prisma, Role, type User } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -7,7 +7,7 @@ import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
 import { requestRoleAt } from '@/lib/permissions';
-import { generateTicketKey, sanitizeHtml } from '@/lib/utils';
+import { sanitizeHtml } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
 import { cleanRichDocument, normalizeRichDocument, richTextToPlainText, RichTextError, type RichDocument } from '@/lib/rich-text';
 import {
@@ -158,7 +158,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
                 if (!role || await requestRoleAt(actor.id, role, location, tx) !== formRole) throw new Error('FORBIDDEN_QUEUE');
             }
             const year = new Date().getFullYear();
-            const ticketKey = generateTicketKey(year, await reserveNextTicketCount(tx, year));
+            const ticketKey = await reserveNextTicketKey(tx, year);
             await tx.ticket.create({
                 data: {
                     id: ticketId,

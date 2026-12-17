@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MICROSOFT_AUTH_METHODS } from '@/lib/entra-config';
 import { isAllowedOidcUrl, OIDC_AUTH_METHODS, SSO_PROVIDER_OPTIONS } from '@/lib/sso-presets';
+import { MAX_TICKET_NUMBER, TICKET_KEY_PREFIX_PATTERN, TICKET_KEY_STYLES } from '@/lib/ticket-numbering';
 
 export class SettingsValidationError extends Error {}
 
@@ -42,6 +43,12 @@ const oidcIssuerSchema = z.string().trim().max(512).refine((value) => {
     // Same transport rule as the runtime: HTTPS, or loopback HTTP outside production.
     try { const url = new URL(value); return isAllowedOidcUrl(url) && !url.search && !url.hash; } catch { return false; }
 }, 'Enter the exact HTTPS issuer URL published by the identity provider');
+// Checked before the change of case, which would turn letters such as ß into accepted ones.
+const ticketKeyPrefixSchema = z.string().trim()
+    .regex(new RegExp(TICKET_KEY_PREFIX_PATTERN.source, 'i'), 'Use 2 to 16 letters and digits for the ticket prefix, starting with a letter. Single hyphens may separate groups.')
+    .toUpperCase();
+const ticketNextNumberSchema = z.string().trim().regex(/^[0-9]+$/, 'Enter the next ticket number as a whole number.').transform(Number)
+    .refine((value) => value >= 1 && value <= MAX_TICKET_NUMBER, `The next ticket number must be between 1 and ${MAX_TICKET_NUMBER}.`);
 
 export function normalizeSettingValue(key: string, rawValue: unknown): string {
     const value = String(rawValue);
@@ -75,6 +82,12 @@ export function normalizeSettingValue(key: string, rawValue: unknown): string {
         parsed = z.enum(SSO_PROVIDER_OPTIONS).safeParse(value);
     } else if (key === 'sso_button_text') {
         parsed = z.string().trim().min(1, 'Sign-in button text is required').max(80, 'Sign-in button text must be 80 characters or fewer').safeParse(value);
+    } else if (key === 'ticket_key_style') {
+        parsed = z.enum(TICKET_KEY_STYLES).safeParse(value);
+    } else if (key === 'ticket_key_prefix') {
+        parsed = ticketKeyPrefixSchema.safeParse(value);
+    } else if (key === 'ticket_key_next_number') {
+        parsed = ticketNextNumberSchema.safeParse(value);
     } else {
         return value;
     }

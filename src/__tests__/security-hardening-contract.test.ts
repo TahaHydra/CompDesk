@@ -71,7 +71,7 @@ describe('production hardening contracts', () => {
     });
 
     it('creates ticket records atomically and restores moved files after rollback', () => {
-        expect(ticketCreation).toContain('reserveNextTicketCount(tx, year)');
+        expect(ticketCreation).toContain('reserveNextTicketKey(tx, year)');
         expect(ticketCreation).toContain('commitAttachments(tx,');
         expect(read('src', 'lib', 'tickets', 'commit-attachments.ts')).toContain('tx.attachment.createMany');
         // Nobody is subscribed to a new ticket, and agents are not emailed about it.

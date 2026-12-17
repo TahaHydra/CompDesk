@@ -52,6 +52,7 @@ describe('Ticket Key Generation', () => {
         expect(generateTicketKey(2026, 1)).toBe('TCK-2026-000001');
         expect(generateTicketKey(2026, 123)).toBe('TCK-2026-000123');
         expect(generateTicketKey(2026, 999999)).toBe('TCK-2026-999999');
+        expect(generateTicketKey(2026, 123, 'HD')).toBe('HD-2026-000123');
     });
 });
 

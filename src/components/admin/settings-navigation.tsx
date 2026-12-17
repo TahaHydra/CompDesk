@@ -1,7 +1,7 @@
 'use client';
 
 import {
-    CircleDot, Flag, Globe2, Link as LinkIcon, Lock, Mail, Palette, Package, RefreshCw, Send, Shield, Users, Webhook, KeyRound, ToggleLeft,
+    CircleDot, Flag, Globe2, Hash, Link as LinkIcon, Lock, Mail, Palette, Package, RefreshCw, Send, Shield, Users, Webhook, KeyRound, ToggleLeft,
     type LucideIcon,
 } from 'lucide-react';
 import { useLanguage } from '@/components/providers/language-provider';
@@ -15,6 +15,7 @@ export const SETTINGS_GROUPS = [
             { id: 'language', label: 'Language', icon: Globe2 },
             { id: 'statuses', label: 'Ticket statuses', icon: CircleDot },
             { id: 'levels', label: 'Priority and severity', icon: Flag },
+            { id: 'numbering', label: 'Ticket numbering', icon: Hash },
             { id: 'links', label: 'Quick Links', icon: LinkIcon },
             { id: 'features', label: 'Features', icon: ToggleLeft },
         ],

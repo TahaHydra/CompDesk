@@ -312,6 +312,22 @@ Choose who can see each person's email address, preferred language and job title
 
 Choose one of nine preset colors for each level. Every preset stays readable in the light and dark themes. **Restore defaults** returns to the original colors. Changing a color does not change any ticket, filter or API value.
 
+### Ticket numbering: Super Admin → Settings → Ticket numbering
+
+Every new ticket gets the next key of one series. Existing tickets keep their key.
+
+| Setting | Choices |
+|---|---|
+| **Format** | **Prefix, year and number, restarting every year** (default): `TCK-2026-000123`. **Prefix and number, never restarting**: `TCK-123`. |
+| **Prefix** | `TCK` by default. 2 to 16 letters and digits, starting with a letter. Single hyphens may separate groups, as in `HEAD-OFFICE`. Lowercase letters are saved as capitals. |
+| **Next number (optional)** | Only for the format that never restarts. Leave it empty to continue the numbering. |
+
+**Next ticket** shows the key the next ticket will get, for the values on the page, before you save.
+
+A new ticket never takes a key that already exists. When you save, CompDesk looks for the highest number among the tickets that already have the chosen prefix and continues above it. This is how numbering continues after a [GLPI import](GLPI_MIGRATION.md#continuing-the-glpi-numbering-in-compdesk). A next number at or below that highest number is refused, and the message says the lowest number allowed. Numbers taken afterwards, for example by a later import, are skipped.
+
+Changing the format or the prefix does not renumber anything, and each series resumes where it stopped if you return to it. The change is recorded in the audit log.
+
 ### Other settings
 
 Settings are grouped by subject in a side menu, or in one list on a phone. Each section has its own address, and unsaved changes are kept while you look at another section.
