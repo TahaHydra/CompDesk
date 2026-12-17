@@ -164,7 +164,7 @@ function PreviewDetails({ ticketId }: { ticketId: string }) {
                         <span className="truncate">{data.assignees || t('Unassigned')}</span>
                     </span>
                 ) : null}
-                <Button asChild size="sm" className="shrink-0 gap-1.5 text-xs dark:bg-[var(--primary-readable)] dark:hover:brightness-110">
+                <Button asChild size="sm" className="shrink-0 gap-1.5 text-xs">
                     <Link href={`/tickets/${ticketId}`}>{t('Open ticket')}<ArrowUpRight aria-hidden="true" className="h-4 w-4" /></Link>
                 </Button>
             </div>

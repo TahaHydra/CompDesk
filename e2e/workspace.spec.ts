@@ -93,6 +93,11 @@ test.beforeAll(async () => {
     }).toPass({ timeout: 30_000 });
 });
 
+// Tests reuse saved sessions, but each person's pages and background polling belong to one test.
+test.afterEach(async ({ browser }) => {
+    await Promise.all(browser.contexts().map((context) => context.close()));
+});
+
 test.afterAll(async () => {
     if (application && application.exitCode === null) {
         const exited = new Promise((resolve) => application.once('exit', resolve));
