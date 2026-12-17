@@ -36,7 +36,7 @@ beforeEach(() => {
 
 describe('Phase 2 ticket authorization and search', () => {
     it.each([
-        ['USER', 'my'], ['AGENT', 'queue'], ['ADMIN', 'all'], ['SUPER_ADMIN', 'all'],
+        ['USER', 'my'], ['AGENT', 'all'], ['ADMIN', 'all'], ['SUPER_ADMIN', 'all'],
     ] as const)('chooses the broadest permitted search scope for %s', (role, expected) => {
         expect(broadestTicketView(role)).toBe(expected);
     });
@@ -49,15 +49,15 @@ describe('Phase 2 ticket authorization and search', () => {
         expect(JSON.stringify(lastWhere())).toContain('"status":{"not":"WITHDRAWN"}');
     });
 
-    it('keeps AGENT and ADMIN searches inside centralized department scope', async () => {
+    it('includes personal requests alongside scoped AGENT and ADMIN work', async () => {
         mockAuth.mockResolvedValue(session('AGENT'));
         await getTickets(request('search=printer'));
         expect(mockScope).toHaveBeenCalledWith('agent-1', 'AGENT');
-        expect(lastWhere().AND[0]).toEqual({ queueId: { in: ['queue-a', 'queue-b'] } });
+        expect(lastWhere().AND[0]).toEqual({ OR: [{ requesterId: 'agent-1' }, { queueId: { in: ['queue-a', 'queue-b'] } }] });
 
         mockAuth.mockResolvedValue(session('ADMIN'));
         await getTickets(request('view=all&search=printer'));
-        expect(lastWhere().AND[0]).toEqual({ queueId: { in: ['queue-a', 'queue-b'] } });
+        expect(lastWhere().AND[0]).toEqual({ OR: [{ requesterId: 'admin-1' }, { queueId: { in: ['queue-a', 'queue-b'] } }] });
     });
 
     it('allows SUPER_ADMIN global search without changing other roles', async () => {

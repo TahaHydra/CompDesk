@@ -57,7 +57,7 @@ async function publicRecipientsWhere(
                 { watchedTickets: { some: { ticketId: ticket.id } } },
                 { ticketAssignments: { some: { ticketId: ticket.id } } },
             ] },
-            { OR: [{ id: ticket.requesterId, role: 'USER' }, staffAtWhere(ticket), ...(teamReaders ? [teamReaders] : [])] },
+            { OR: [{ id: ticket.requesterId }, staffAtWhere(ticket), ...(teamReaders ? [teamReaders] : [])] },
         ],
     };
 }

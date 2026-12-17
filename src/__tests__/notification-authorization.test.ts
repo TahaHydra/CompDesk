@@ -42,7 +42,9 @@ describe('notification authorization', () => {
         });
         mockScope.mockResolvedValue(departmentScope('queue-1', 'queue-2'));
         await getNotifications();
-        for (const branch of branches()) expect(branch.ticket.AND[0]).toEqual({ queueId: { in: ['queue-1', 'queue-2'] } });
+        const departments = { queueId: { in: ['queue-1', 'queue-2'] } };
+        expect(branches()[0].ticket.AND[0]).toEqual({ OR: [{ requesterId: 'admin-id' }, departments] });
+        expect(branches()[1].ticket.AND[0]).toEqual(departments);
     });
 
     it('tells staff only about tickets they requested, are assigned to or follow, whatever they can open', async () => {
@@ -52,7 +54,7 @@ describe('notification authorization', () => {
         mockScope.mockResolvedValue(departmentScope('queue-1'));
         await getNotifications();
         expect(branches()).toEqual([
-            { type: { not: 'INTERNAL_NOTE' }, ticket: { AND: [{ queueId: { in: ['queue-1'] } }, ticketInvolvementWhere('agent-id')] } },
+            { type: { not: 'INTERNAL_NOTE' }, ticket: { AND: [{ OR: [{ requesterId: 'agent-id' }, { queueId: { in: ['queue-1'] } }] }, ticketInvolvementWhere('agent-id')] } },
             // Internal notes: assigned, or followed without being the requester.
             { type: 'INTERNAL_NOTE', ticket: { AND: [{ queueId: { in: ['queue-1'] } }, internalNoteInvolvementWhere('agent-id')] } },
         ]);

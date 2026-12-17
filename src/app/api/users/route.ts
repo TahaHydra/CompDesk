@@ -213,7 +213,6 @@ export async function PATCH(req: NextRequest) {
                 if (duplicate && duplicate.id !== userId) throw new Error('DUPLICATE_EMAIL');
             }
             const nextRole = role ?? target.role;
-            if (requestQueueIds?.length && nextRole !== Role.USER) throw new Error('REQUESTERS_ONLY');
             if (queueIds?.length && nextRole === Role.USER) throw new Error('STAFF_ONLY');
             if (queueIds) await assertNewMemberships(tx, userId, 'agent', queueIds);
             // Kept for older clients. The access editor is the main path; this one must not create
@@ -287,7 +286,6 @@ export async function PATCH(req: NextRequest) {
                 SELF_SECURITY_CHANGE: ['You cannot demote or deactivate your own account', 400],
                 LAST_SUPER_ADMIN: ['At least one active super administrator is required', 409],
                 DUPLICATE_EMAIL: ['A user with this email already exists', 409],
-                REQUESTERS_ONLY: ['Request access applies to requesters only; staff use their department assignments', 400],
                 STAFF_ONLY: ['Department assignments apply to staff only; requesters use request access', 400],
                 INVALID_QUEUE: ['One or more departments do not exist or are inactive', 400],
                 DEPARTMENT_AND_CATEGORIES: ['Choose either a whole department or some of its categories', 400],

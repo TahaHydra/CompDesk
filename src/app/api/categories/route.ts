@@ -35,12 +35,19 @@ export async function GET(req: NextRequest) {
         const where: Prisma.CategoryWhereInput = {};
         const scope = await loadStaffScope(session.user.id, session.user.role);
 
-        if (session.user.role === 'USER') {
+        const requestable = session.user.role === 'USER' || url.searchParams.get('requestable') === 'true';
+        if (requestable) {
             if (!queueId) return NextResponse.json({ error: 'queueId is required' }, { status: 400 });
-            if (!(await canRequestAt(session.user.id, session.user.role, { queueId, categoryId: null }))) {
+            if (await canRequestAt(session.user.id, 'USER', { queueId, categoryId: null })) {
+                where.queueId = queueId;
+            } else if (canNavigateQueue(scope, queueId)) {
+                Object.assign(where, navigableCategoryWhere(scope, queueId), { queue: { isActive: true } });
+            } else {
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
+        } else if (queueId && url.searchParams.get('includeOwn') === 'true' && !scope.global) {
             where.queueId = queueId;
+            where.OR = [navigableCategoryWhere(scope, queueId), { tickets: { some: { requesterId: session.user.id, queueId } } }];
         } else if (queueId) {
             if (!canNavigateQueue(scope, queueId)) return NextResponse.json({ error: 'You cannot access this department' }, { status: 403 });
             // Agents of selected categories only learn about those.
@@ -51,7 +58,7 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: 'queueId is required' }, { status: 400 });
         }
 
-        const includeInactive = url.searchParams.get('includeInactive') === 'true'
+        const includeInactive = !requestable && url.searchParams.get('includeInactive') === 'true'
             && (session.user.role === 'SUPER_ADMIN'
                 || (session.user.role === 'ADMIN' && (!queueId || scope.administeredDepartmentIds.includes(queueId))));
         if (!includeInactive) Object.assign(where, { isActive: true, archivedAt: null });
@@ -65,7 +72,7 @@ export async function GET(req: NextRequest) {
             },
             orderBy: [{ queue: { name: 'asc' } }, { name: 'asc' }],
         });
-        if (includeInactive || session.user.role === 'SUPER_ADMIN') {
+        if (includeInactive || !requestable && session.user.role === 'SUPER_ADMIN') {
             return NextResponse.json(categories);
         }
         return NextResponse.json(categories.map((category) => ({

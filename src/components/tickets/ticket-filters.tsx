@@ -127,8 +127,9 @@ function TitleField({ list }: FieldProps) {
 function DepartmentField({ list }: FieldProps) {
     const { t } = useLanguage();
     const { queueId, categoryId } = list.filters;
-    const departments = useQuery<Option[]>({ queryKey: ['queues', 'accessible'], queryFn: () => loadOptions('/api/queues?accessible=true', 'Failed to load departments') });
-    const categories = useQuery<Option[]>({ queryKey: ['categories', 'ticket-filters', queueId], enabled: queueId !== 'all', queryFn: () => loadOptions(`/api/categories?queueId=${encodeURIComponent(queueId)}`, 'Failed to load categories') });
+    const own = list.view === 'queue' ? '' : '&includeOwn=true';
+    const departments = useQuery<Option[]>({ queryKey: ['queues', 'accessible', own], queryFn: () => loadOptions(`/api/queues?accessible=true${own}`, 'Failed to load departments') });
+    const categories = useQuery<Option[]>({ queryKey: ['categories', 'ticket-filters', queueId, own], enabled: queueId !== 'all', queryFn: () => loadOptions(`/api/categories?queueId=${encodeURIComponent(queueId)}${own}`, 'Failed to load categories') });
     // A link may name a department that can no longer be chosen.
     const unlisted = queueId !== 'all' && departments.data && !departments.data.some((department) => department.id === queueId);
     const error = departments.error ?? categories.error;

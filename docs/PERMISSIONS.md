@@ -4,26 +4,26 @@ Authorization is enforced server-side by route guards and centralized department
 
 | Capability | USER | AGENT | department ADMIN | SUPER_ADMIN |
 |---|---|---|---|---|
-| View tickets | Own requested tickets | Tickets in assigned departments and categories | Tickets in administered departments, and in departments and categories assigned as an agent | All tickets |
+| View tickets | Own requested tickets | Own requests and tickets in assigned departments and categories | Own requests and tickets in administered or assigned departments and assigned categories | All tickets |
 | Statistics overview | Own requested tickets | Assigned departments | Administered or agent-assigned departments | All departments |
 | Compare department workload | No | Assigned departments | Administered or agent-assigned departments | All departments |
 | My performance | No | Own work in assigned departments | Own work in administered or agent-assigned departments | Own work across all departments |
 | Compare agents | No | No | Agents in administered departments only | All staff across all departments |
-| Create a ticket | Active public departments, and private ones they were given access to | Assigned departments and categories | Administered departments, and departments and categories assigned as an agent | Any active department |
-| Public comments | Own visible tickets | Visible department tickets | Visible department tickets | All tickets |
-| Internal notes | No | Visible department tickets | Visible department tickets | All tickets |
+| Create a ticket | Active public departments and granted private departments | Public and granted private departments, plus assigned departments and categories | Same as agents, plus administered departments | Any active department |
+| Public comments | Own visible tickets | Own requests and tickets they handle | Own requests and tickets they handle | All tickets |
+| Internal notes | No | Only tickets they can handle | Only tickets they can handle | All tickets |
 | Edit own reply or note | Own public replies, within 24 hours | Within 24 hours | Within 24 hours; any time in administered departments | Any time |
 | Delete own reply or note | Own public replies | Yes | Yes | Yes |
 | Edit or delete other people's replies and notes | No | No | Tickets in administered departments, except a Super Admin's entries | All tickets |
 | Read a deleted reply's original text | No | No | No | Yes |
-| Remove an attachment | Only files they uploaded on their own ticket | Visible department tickets | Visible department tickets | All tickets |
+| Remove an attachment | Only files they uploaded on their own ticket | Tickets they handle, otherwise requester rules | Tickets they handle, otherwise requester rules | All tickets |
 | Assign/claim | No | Eligible tickets in assigned departments | Eligible tickets in visible departments | All eligible tickets |
 | Edit department configuration | No | No | Default form for administered departments | All department settings |
 | Assign ticket forms to categories, one or several at once | No | No | Categories in administered departments | All categories |
 | Create, rename, copy, archive, restore or delete categories | No | No | No | Yes |
 | Withdraw own unassigned ticket | Yes | Yes, when requester | Yes, when requester | Yes |
 | Permanently remove ticket | No | No | No | Yes, with confirmation and audit |
-| Add or remove tags on a ticket | At creation only, if the form shows Tags | Visible department tickets | Visible department tickets | All tickets |
+| Add or remove tags on a ticket | At creation only, if the form shows Tags | Tickets they handle, otherwise requester rules | Tickets they handle, otherwise requester rules | All tickets |
 | Manage tags | No | No | Tags limited to administered departments | All tags |
 | Manage organizations, users, settings, API clients, webhooks | No | No | No | Yes |
 | View audit logs | No | No | No | Yes |
@@ -42,9 +42,9 @@ In the table above, "assigned" and "administered" departments come from these gr
 | Administrator of an organization | The same as administering each of its departments, including those added later | Department admins |
 
 - **The wider grant wins.** Adding a category to someone who already has the whole department changes nothing.
-- **Assignments and subscriptions are not grants.** When the last grant is removed, the person loses the ticket, its attachments, its notifications and its emails, even if they are still assigned to it or watching it.
+- **Assignments and subscriptions are not grants.** When the last handling grant is removed, the person loses staff access even if assigned or following. A requester keeps access to their own public conversation.
 - **Archived categories** accept no new tickets. Their old tickets stay open to the people who have access to them.
-- **Requests made by staff** follow the same rules: an agent does not see their own request in a department they have no access to.
+- **Requests made by staff** remain visible to their author after a role change, move or revocation. A current department, category or organization grant allows staff to see internal notes and files, including on their own requests. Outside those grants the requester sees only public content and requester-visible fields. Their replies do not count as staff responses.
 - **Moving a ticket** to another department or category requires access to both. Assignees who cannot open it there must be removed first.
 - **Agents of different categories** of one department do not appear in each other's staff list or person cards.
 - **Changing someone's role** removes the direct grants the new role cannot use. They do not come back if the role changes again. A Super Admin's departments and categories only decide which new tickets they are told about; if the role is lowered to Agent or Admin, they become the tickets the person can open, as in earlier versions.
@@ -55,7 +55,7 @@ Organizations are optional and group departments for administration only. They a
 
 A requester can open tickets in every active **public** department, plus the private departments they were given access to. A Super Admin grants that access in **Admin → Users → Request access**, through a group linked to the department with the requester role, or through a team. The same rule decides which departments, categories, tags, ticket forms and article suggestions the person can read, in the interface and in the API.
 
-Request access grants nothing else: it never shows other people's tickets, never adds someone to the assignee list and never counts as working in the department. It applies to requesters only. An agent or administrator with a leftover requester membership gains nothing from it; staff use their department assignments.
+Public access and direct or group request grants also apply to agents and administrators. They allow submitting requests without opening other people's tickets or making the person eligible for assignments. The form uses the person's staff role where they can handle tickets and the requester role everywhere else. Direct request grants survive promotion. Team membership ends on promotion, so give someone a direct or group request grant if they still need a private form previously available only through a team.
 
 ## Teams
 

@@ -5,8 +5,8 @@ import { prisma } from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import { filterDashboardLinks, parseDashboardLinks } from '@/lib/dashboard-links';
-import { loadStaffScope, requestableQueueWhere, scopeCovers } from '@/lib/permissions';
-import { broadestTicketView, buildTicketVisibilityWhere, ticketBuiltInVisibilityWhere } from '@/lib/ticket-search';
+import { loadStaffScope, requestDepartments } from '@/lib/permissions';
+import { broadestTicketView, buildTicketVisibilityWhere, forTicketRole, ticketBuiltInVisibilityWhere } from '@/lib/ticket-search';
 
 // GET /api/dashboard/stats
 export async function GET() {
@@ -28,7 +28,7 @@ export async function GET() {
             prisma.ticket.count({ where: { ...activeWhereClause, status: { in: ['NEW', 'OPEN'] } } }),
             prisma.ticket.count({ where: { ...activeWhereClause, status: { in: ['PENDING_USER', 'PENDING_AGENT'] } } }),
             prisma.ticket.count({ where: { ...activeWhereClause, status: { in: ['RESOLVED', 'CLOSED'] } } }),
-            prisma.ticket.count({ where: { AND: [activeWhereClause, ticketBuiltInVisibilityWhere('priority', role)], priority: 'URGENT', status: { notIn: ['CLOSED', 'RESOLVED'] } } }),
+            prisma.ticket.count({ where: { AND: [activeWhereClause, forTicketRole(role, scope, (effective) => ticketBuiltInVisibilityWhere('priority', effective))], priority: 'URGENT', status: { notIn: ['CLOSED', 'RESOLVED'] } } }),
             dashboardLinksEnabled
                 ? prisma.appSetting.findUnique({ where: { key: 'dashboard_links' } })
                 : Promise.resolve(null)
@@ -37,10 +37,20 @@ export async function GET() {
         const parsedLinks = dashboardLinksEnabled
             ? parseDashboardLinks(dashboardLinksSetting?.value)
             : [];
-        const requestable = new Set(role === 'USER' && parsedLinks.some((link) => link.type === 'ticket_form')
-            ? (await prisma.queue.findMany({ where: await requestableQueueWhere(userId), select: { id: true } })).map((queue) => queue.id)
-            : []);
-        const customLinks = filterDashboardLinks(parsedLinks, (location) => role === 'USER' ? requestable.has(location.queueId) : scopeCovers(scope, location));
+        const formLinks = parsedLinks.filter((link) => link.type === 'ticket_form');
+        let customLinks = parsedLinks;
+        if (formLinks.length) {
+            const requests = await requestDepartments(userId, scope);
+            const active = await prisma.queue.findMany({
+                where: { AND: [requests.where, { id: { in: formLinks.map((link) => link.queueId) } }] },
+                select: { id: true, categories: {
+                    where: { id: { in: formLinks.flatMap((link) => link.categoryId ?? []) }, isActive: true, archivedAt: null },
+                    select: { id: true },
+                } },
+            });
+            customLinks = filterDashboardLinks(parsedLinks, (location) => requests.covers(location) && active.some((queue) =>
+                queue.id === location.queueId && (!location.categoryId || queue.categories.some(({ id }) => id === location.categoryId))));
+        }
 
         return NextResponse.json({
             stats: { total, new: fresh, open, pending, resolved, urgent },

@@ -107,7 +107,7 @@ describe('application route and access contracts', () => {
         }
         const ticketDetailRoute = readFileSync(path.join(appRoot, 'api', 'tickets', '[id]', 'route.ts'), 'utf8');
         expect(ticketDetailRoute).toContain("'queueId', 'categoryId', 'priority'");
-        expect(ticketDetailRoute).toContain('canTransition(existingTicket.status, changes.status, session.user.role, await getStatusMode())');
+        expect(ticketDetailRoute).toContain('canTransition(existingTicket.status, changes.status, effectiveRole, await getStatusMode())');
     });
     it('points literal internal links at real application pages', () => {
         const missing: string[] = [];

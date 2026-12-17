@@ -265,16 +265,18 @@ export default function AdminUsersPage() {
         {
             id: 'access', label: t('Access'), plain: true,
             render: (u) => {
-                if (u.role === 'USER') {
-                    return mayManage(u) ? (
-                        <RequestAccessMenu name={u.name} departments={queues ?? []} granted={queueIds(u, 'requester')} disabled={updateUser.isPending}
-                            onChange={(ids) => updateUser.mutate({ userId: u.id, requestQueueIds: ids })} />
-                    ) : null;
-                }
+                const requestAccess = mayManage(u) && u.role !== 'SUPER_ADMIN' ? (
+                    <RequestAccessMenu name={u.name} departments={queues ?? []} granted={queueIds(u, 'requester')} disabled={updateUser.isPending}
+                        staff={u.role !== 'USER'} onChange={(ids) => updateUser.mutate({ userId: u.id, requestQueueIds: ids })} />
+                ) : null;
+                if (u.role === 'USER') return requestAccess;
                 const { summary, names, administered } = access(u);
                 return (
                     <div className="min-w-0 md:max-w-64">
-                        {mayManage(u) ? <Button variant="outline" size="sm" aria-label={t('Ticket access of {name}', { name: u.name })} onClick={() => setAccessUser({ id: u.id, name: u.name })}>{summary}</Button> : summary}
+                        <div className="flex flex-wrap gap-1">
+                            {mayManage(u) ? <Button variant="outline" size="sm" aria-label={t('Ticket access of {name}', { name: u.name })} onClick={() => setAccessUser({ id: u.id, name: u.name })}>{summary}</Button> : summary}
+                            {requestAccess}
+                        </div>
                         {names || administered ? <p className="mt-1 truncate text-xs text-muted-foreground" title={[names, administered].filter(Boolean).join('\n')}>{[names, administered].filter(Boolean).join(' · ')}</p> : null}
                     </div>
                 );

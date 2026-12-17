@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Role } from '@prisma/client';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
-import { canRequestAt, isAdminRole } from '@/lib/permissions';
+import { canAdministerQueue, requestRoleAt } from '@/lib/permissions';
 import { resolveTicketFormTemplate, TemplateResolutionError } from '@/lib/ticket-form/service';
 import logger from '@/lib/logger';
 
@@ -25,13 +25,14 @@ export async function GET(req: NextRequest) {
         if (!parsed.success) {
             return NextResponse.json({ error: 'Invalid template resolution request', details: parsed.error.flatten() }, { status: 400 });
         }
-        if (parsed.data.previewRole && !isAdminRole(session.user.role)) {
+        if (parsed.data.previewRole && !(await canAdministerQueue(session.user.id, session.user.role, parsed.data.queueId))) {
             return NextResponse.json({ error: 'Only administrators can preview another role' }, { status: 403 });
         }
-        if (!(await canRequestAt(session.user.id, session.user.role, { queueId: parsed.data.queueId, categoryId: parsed.data.categoryId ?? null }))) {
+        const requestRole = await requestRoleAt(session.user.id, session.user.role, { queueId: parsed.data.queueId, categoryId: parsed.data.categoryId ?? null });
+        if (!requestRole) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
-        const role = parsed.data.previewRole ?? session.user.role;
+        const role = parsed.data.previewRole ?? requestRole;
         const resolved = await resolveTicketFormTemplate(parsed.data.queueId, parsed.data.categoryId, role);
         return NextResponse.json({
             template: resolved.template,

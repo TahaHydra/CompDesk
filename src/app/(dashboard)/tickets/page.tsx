@@ -30,7 +30,7 @@ export default function TicketsPage() {
     // A remembered team list goes back to one's own tickets once no team opens any.
     const teamListGone = mine?.seesTickets === false && list.view === 'team';
     useEffect(() => { if (teamListGone) change({ view: null }); }, [change, teamListGone]);
-    const tabs = widest !== 'my' ? { value: widest, label: t(widest === 'queue' ? 'Departments' : 'All permitted') } : mine?.seesTickets ? { value: 'team', label: t('My team') } : null;
+    const tabs = widest !== 'my' ? { value: widest, label: t('All permitted') } : mine?.seesTickets ? { value: 'team', label: t('My team') } : null;
     const scope: string | undefined = list.result.data?.scope?.label;
 
     return (
@@ -41,9 +41,10 @@ export default function TicketsPage() {
             <Card className="overflow-hidden">
                 <div className="flex flex-col gap-2 border-b p-3 md:flex-row md:items-center md:justify-between md:gap-3">
                     {tabs ? (
-                        <Tabs value={list.view === 'my' ? 'my' : tabs.value} onValueChange={(view) => list.change({ view })}>
+                        <Tabs value={list.view} onValueChange={(view) => list.change({ view })}>
                             <TabsList>
                                 <TabsTrigger value="my">{t('My Tickets')}</TabsTrigger>
+                                {widest === 'all' && list.role !== 'SUPER_ADMIN' ? <TabsTrigger value="queue">{t('Departments')}</TabsTrigger> : null}
                                 <TabsTrigger value={tabs.value}>{tabs.label}</TabsTrigger>
                             </TabsList>
                         </Tabs>

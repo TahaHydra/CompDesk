@@ -128,6 +128,6 @@ export function countFilters(filters: TicketFilters): number {
 }
 
 /** The widest list a role may open. The server applies the same rule. */
-export function broadestView(role?: string): 'my' | 'queue' | 'all' {
-    return role === 'ADMIN' || role === 'SUPER_ADMIN' ? 'all' : role === 'AGENT' ? 'queue' : 'my';
+export function broadestView(role?: string): 'my' | 'all' {
+    return role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'AGENT' ? 'all' : 'my';
 }

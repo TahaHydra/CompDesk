@@ -10,7 +10,7 @@ import { isAgentOrAbove } from '@/lib/utils';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { auditLog } from '@/lib/audit';
 import logger from '@/lib/logger';
-import { canAccessTicket, canHandleTicketsAt, isAgentRole } from '@/lib/permissions';
+import { canHandleTicketsAt, isAgentRole } from '@/lib/permissions';
 import { AssignmentServiceError, assertCanAssign } from '@/lib/tickets/assignment-service';
 import { restartedSlaDueAt } from '@/lib/tickets/lifecycle';
 
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             },
         });
         if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
-        if (!(await canAccessTicket(session.user.id, session.user.role, ticket))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        if (!(await canHandleTicketsAt(session.user.id, session.user.role, ticket))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         if (ticket.version !== expectedVersion) return NextResponse.json({ error: 'Ticket changed since it was loaded. Refresh before escalating it.', currentVersion: ticket.version }, { status: 409 });
         if (ticket.status === 'CLOSED' || ticket.status === 'RESOLVED' || ticket.status === 'WITHDRAWN') return NextResponse.json({ error: 'Cannot escalate a resolved, closed, or withdrawn ticket' }, { status: 400 });
 

@@ -27,6 +27,7 @@ jest.mock('@/lib/permissions', () => ({
     getAdministeredQueueIds: (...args: unknown[]) => mockAdministered(...args),
     canAccessTicket: (...args: unknown[]) => mockCanAccessTicket(...args),
     canHandleTicketsAt: jest.fn().mockResolvedValue(true),
+    requestRoleAt: jest.fn().mockResolvedValue('AGENT'),
 }));
 jest.mock('@/lib/email', () => ({ sendTicketUpdatedEmail: jest.fn() }));
 jest.mock('@/lib/webhooks', () => ({ fireWebhook: jest.fn() }));

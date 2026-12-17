@@ -71,7 +71,10 @@ test('a later upload failure preserves earlier successful files and retry append
 });
 test('opening author and submitted answers precede conversation; details precede actions', () => {
     const ticket = { id: 't', requesterId: 'requester', requester: { name: 'Marie Curie' }, title: 'Access request', description: 'Opening description', status: 'NEW', priority: 'NORMAL', createdAt: '2026-10-02T10:00:00Z', updatedAt: '2026-10-02T10:00:00Z', timeline: [{ id: 'own', type: 'COMMENT', userId: 'me', user: { name: 'Me' }, content: 'Reply', createdAt: '2026-10-02T11:00:00Z' }, { id: 'other', type: 'COMMENT', userId: 'other', user: { name: 'Other' }, content: 'Answer', createdAt: '2026-10-02T11:00:00Z' }], historicalForm: { templateName: 'Access', version: 1, fields: [{ id: 'resource', fieldKey: 'resource', label: 'Resource', type: 'TEXT', builtIn: null }], values: { resource: 'Finance' } } };
-    const flat = nodes(render('src/app/(dashboard)/tickets/[id]/page.tsx', { params: { id: 't' } }, ticket));
+    const flat = nodes(render('src/app/(dashboard)/tickets/[id]/page.tsx', { params: { id: 't' } }, { ...ticket, canHandle: true }));
+    const personal = nodes(render('src/app/(dashboard)/tickets/[id]/page.tsx', { params: { id: 't' } }, { ...ticket, requesterId: 'me', canHandle: false }));
+    expect(personal).not.toContain('Claim Ticket');
+    expect(personal).not.toContain('Actions');
     expect(flat.indexOf('Marie Curie')).toBeLessThan(flat.indexOf('Conversation'));
     expect(flat.indexOf('Finance')).toBeLessThan(flat.indexOf('Conversation'));
     expect(flat.indexOf('Details')).toBeLessThan(flat.indexOf('Actions'));

@@ -9,16 +9,19 @@ export type TicketTagMode = 'any';
 
 export function broadestTicketView(role: Role): TicketView {
     if (role === 'USER') return 'my';
-    if (role === 'AGENT') return 'queue';
     return 'all';
+}
+
+/** Workload reports must link to the same staff-only rows they counted. */
+export function reportTicketView(role: Role): TicketView {
+    return role === 'AGENT' || role === 'ADMIN' ? 'queue' : broadestTicketView(role);
 }
 
 export function normalizeTicketView(role: Role, requested: string | null, hasSearch: boolean): TicketView {
     const fallback = hasSearch ? broadestTicketView(role) : 'my';
     if (!requested) return fallback;
     if (role === 'USER') return requested === 'team' ? 'team' : 'my';
-    if (role === 'AGENT') return requested === 'my' ? 'my' : 'queue';
-    if (role === 'ADMIN') return requested === 'my' ? 'my' : 'all';
+    if (requested === 'queue') return 'queue';
     return requested === 'my' ? 'my' : 'all';
 }
 
@@ -26,15 +29,27 @@ export function ticketScopeLabel(role: Role, view: TicketView): string {
     if (view === 'team') return 'Tickets shared by your teams';
     if (view === 'my') return role === 'USER' ? 'My requested tickets' : 'My requested or assigned tickets';
     if (role === 'SUPER_ADMIN') return 'All tickets globally';
-    return role === 'AGENT' ? 'All tickets in accessible departments' : 'All tickets in accessible or administered departments';
+    if (view === 'queue') return 'All tickets in accessible departments';
+    return 'My requests and tickets I can handle';
 }
 
 export function buildTicketVisibilityWhere(userId: string, role: Role, view: TicketView, scope: StaffScope): Prisma.TicketWhereInput {
     if (role === 'USER') return { requesterId: userId };
     const visible = ticketScopeWhere(scope);
-    if (view !== 'my') return visible;
-    // Being assigned to a ticket or having requested it never replaces current access.
-    return { AND: [visible, { OR: [{ assignments: { some: { userId } } }, { requesterId: userId }] }] };
+    if (view === 'queue' || view !== 'my' && scope.global) return visible;
+    // Ownership follows the requester. An assignment alone never restores a lost grant.
+    const work = view === 'my' ? { AND: [visible, { assignments: { some: { userId } } }] } : visible;
+    return { OR: [{ requesterId: userId }, work] };
+}
+
+/** Match fields using the same role as the projected row, before counting, sorting or paging. */
+export function forTicketRole(role: Role, scope: StaffScope, match: (effective: Role) => Prisma.TicketWhereInput): Prisma.TicketWhereInput {
+    if (role === 'USER' || scope.global) return match(role);
+    const staff = ticketScopeWhere(scope);
+    return { OR: [
+        { AND: [staff, match(role)] },
+        { AND: [{ NOT: staff }, match('USER')] },
+    ] };
 }
 
 /** Gate searchable columns in PostgreSQL so matching/pagination/counts cannot reveal hidden values. */

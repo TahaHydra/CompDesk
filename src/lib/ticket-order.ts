@@ -1,6 +1,7 @@
 import type { Prisma, Role } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { ticketBuiltInVisibilityWhere } from '@/lib/ticket-search';
+import { forTicketRole, ticketBuiltInVisibilityWhere } from '@/lib/ticket-search';
+import type { StaffScope } from '@/lib/permissions';
 import type { SortDirection, TicketOrder, TicketSort } from '@/lib/ticket-list';
 
 const newestFirst = { createdAt: 'desc' } as const;
@@ -51,11 +52,11 @@ const TEXT: Record<TextColumn, { select: Prisma.TicketSelect; read: (row: Row) =
  * column for every matching ticket. Tickets without a value come last in both directions, and so do the
  * ones whose value this role may not see: their position must not give it away.
  */
-export async function pageInTextOrder(where: Prisma.TicketWhereInput, { column, direction }: { column: TextColumn; direction: SortDirection }, role: Role, page: { skip: number; take: number }): Promise<string[]> {
+export async function pageInTextOrder(where: Prisma.TicketWhereInput, { column, direction }: { column: TextColumn; direction: SortDirection }, role: Role, page: { skip: number; take: number }, scope: StaffScope): Promise<string[]> {
     const text = TEXT[column];
     const [all, visible] = await Promise.all([
         prisma.ticket.findMany({ where, select: { id: true, ...(text.gated ? {} : text.select) }, orderBy: [newestFirst, byId] }),
-        text.gated ? prisma.ticket.findMany({ where: { AND: [where, ticketBuiltInVisibilityWhere(column, role)] }, select: { id: true, ...text.select } }) : null,
+        text.gated ? prisma.ticket.findMany({ where: { AND: [where, forTicketRole(role, scope, (effective) => ticketBuiltInVisibilityWhere(column, effective))] }, select: { id: true, ...text.select } }) : null,
     ]) as unknown as [Row[], Row[] | null];
     const values = new Map((visible ?? all).map((row) => [row.id, text.read(row) ?? '']));
     const { compare } = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });

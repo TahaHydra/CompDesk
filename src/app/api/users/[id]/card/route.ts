@@ -6,7 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { loadStaffScope, ticketScopeWhere, type StaffScope } from '@/lib/permissions';
 import { visibleFieldsFor } from '@/lib/people-privacy';
 import { loadPrivacyContext, sharedDepartments, staffDepartmentsByUser, type Department } from '@/lib/people-privacy-server';
-import { ticketAccess } from '@/lib/teams';
+import { ticketAccess, ticketRole } from '@/lib/teams';
 
 const OPEN_STATUSES: TicketStatus[] = ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'];
 // Unknown, unrelated and inaccessible people all look the same, so ids cannot be probed.
@@ -16,26 +16,28 @@ const notFound = () => NextResponse.json({ error: 'Person not found' }, { status
  * Decides whether the viewer has a working relationship with the person, and through which
  * departments. Returns null when there is none.
  */
-type Relationship = { context: string[]; subjectIsTicketRequester: boolean };
+type Relationship = { context: string[]; subjectIsTicketRequester: boolean; role: Role };
 
 async function relationship(viewer: { id: string; role: Role }, scope: StaffScope, subjectId: string, ticketId: string | null, subjectDepartments: Department[]): Promise<Relationship | null> {
     const subjectDepartmentIds = subjectDepartments.map((department) => department.id);
-    const via = (context: string[], subjectIsTicketRequester = false) => ({ context, subjectIsTicketRequester });
+    const via = (context: string[], subjectIsTicketRequester = false, role = viewer.role) => ({ context, subjectIsTicketRequester, role });
     if (viewer.id === subjectId) return via(subjectDepartmentIds);
     if (ticketId) {
         const ticket = await prisma.ticket.findUnique({
             where: { id: ticketId },
             select: { id: true, requesterId: true, queueId: true, categoryId: true, assignments: { select: { userId: true } }, watchers: { select: { userId: true } } },
         });
-        if (!ticket || !await ticketAccess(viewer, ticket)) return null;
+        const access = ticket && await ticketAccess(viewer, ticket);
+        if (!ticket || !access) return null;
+        const role = ticketRole(viewer.role, access);
         // Both sides are checked: the viewer can open the ticket AND the person really is on it.
         const onTicket = ticket.requesterId === subjectId
             || ticket.assignments.some((assignment) => assignment.userId === subjectId)
-            || (viewer.role !== 'USER' && ticket.watchers.some((watcher) => watcher.userId === subjectId))
+            || (role !== 'USER' && ticket.watchers.some((watcher) => watcher.userId === subjectId))
             || await prisma.timelineEvent.count({
-                where: { ticketId: ticket.id, userId: subjectId, ...(viewer.role === 'USER' ? { type: { not: 'INTERNAL_NOTE' } } : {}) },
+                where: { ticketId: ticket.id, userId: subjectId, ...(role === 'USER' ? { type: { not: 'INTERNAL_NOTE' } } : {}) },
             }) > 0;
-        return onTicket ? via([ticket.queueId], ticket.requesterId === subjectId) : null;
+        return onTicket ? via([ticket.queueId], ticket.requesterId === subjectId, role) : null;
     }
     if (viewer.role === 'SUPER_ADMIN') return via(subjectDepartmentIds);
     if (viewer.role === 'USER') return null;
@@ -66,9 +68,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!related) return notFound();
     const { context } = related;
 
-    const privacy = await loadPrivacyContext(viewer);
+    const privacy = await loadPrivacyContext({ id: viewer.id, role: related.role });
     const visible = visibleFieldsFor(privacy.policy, privacy.viewer, subject, context, { subjectIsTicketRequester: related.subjectIsTicketRequester });
-    const isStaffViewer = viewer.role !== 'USER';
+    const isStaffViewer = related.role !== 'USER';
     const isSelf = viewer.id === subject.id;
 
     let openRequests: number | undefined;

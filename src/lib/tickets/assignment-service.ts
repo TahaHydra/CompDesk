@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessTicket, canHandleTicketsAt, isAgentRole, type TicketLocation } from '@/lib/permissions';
+import { canHandleTicketsAt, isAgentRole, type TicketLocation } from '@/lib/permissions';
+import { ticketAccess, ticketRole } from '@/lib/teams';
 import { holdAccounts } from '@/lib/tickets/current-access';
 import { getStatusMode } from '@/lib/ticket-statuses-server';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
@@ -30,13 +31,16 @@ async function accessibleTicket(actor: AssignmentActor, ticketId: string) {
         select: { id: true, key: true, title: true, formSchemaSnapshot: true, queueId: true, categoryId: true, requesterId: true, firstAssignedAt: true, version: true, status: true },
     });
     if (!ticket) throw new AssignmentServiceError('Ticket not found', 404);
-    if (!(await canAccessTicket(actor.id, actor.role, ticket))) throw new AssignmentServiceError('Forbidden', 403);
-    return ticket;
+    const access = await ticketAccess(actor, ticket);
+    if (access !== 'full' && access !== 'requester') throw new AssignmentServiceError('Forbidden', 403);
+    return { ticket, role: ticketRole(actor.role, access) };
 }
 
 async function authorizedTicket(actor: AssignmentActor, ticketId: string) {
     if (!isAgentRole(actor.role)) throw new AssignmentServiceError('Users cannot manage ticket assignments', 403);
-    return accessibleTicket(actor, ticketId);
+    const { ticket, role } = await accessibleTicket(actor, ticketId);
+    if (role === 'USER') throw new AssignmentServiceError('Forbidden', 403);
+    return ticket;
 }
 
 async function validateCandidate(userId: string, location: TicketLocation) {
@@ -112,9 +116,9 @@ async function recordAudit(actorId: string, ticketId: string, action: string, me
 }
 
 export async function listAssignments(actor: AssignmentActor, ticketId: string) {
-    await accessibleTicket(actor, ticketId);
+    const { role } = await accessibleTicket(actor, ticketId);
     const assignments = await prisma.ticketAssignee.findMany({ where: { ticketId }, include: assignmentInclude, orderBy: { assignedAt: 'asc' } });
-    if (actor.role !== 'USER') return assignments;
+    if (role !== 'USER') return assignments;
     return assignments.map((assignment) => ({
         id: assignment.id,
         ticketId: assignment.ticketId,

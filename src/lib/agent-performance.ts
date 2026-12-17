@@ -3,7 +3,7 @@ import { canNavigateQueue, isAdminRole, isAgentRole, isEmptyScope, loadStaffScop
 import { prisma } from '@/lib/prisma';
 import { activityBuckets, FIRST_AGENT_PAGE, statisticsWindow, type AgentPage, type AgentPerformance, type PerformanceReport, type Period } from '@/lib/statistics';
 import { resolvedWithin } from '@/lib/statistics-server';
-import { broadestTicketView } from '@/lib/ticket-search';
+import { reportTicketView } from '@/lib/ticket-search';
 
 export type PerformanceScope =
     | { kind: 'personal'; userId: string; tickets: StaffScope }
@@ -85,7 +85,7 @@ export async function performanceReport(userId: string, role: Role, report: Perf
     const { start, end, days, monthly } = statisticsWindow(period);
     const sql = performanceSql(scope, start, end);
     const common = {
-        departments, monthly, view: broadestTicketView(role),
+        departments, monthly, view: reportTicketView(role),
         start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10),
     };
     if (report === 'agents') {

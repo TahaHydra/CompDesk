@@ -7,11 +7,12 @@ import { prisma } from '@/lib/prisma';
 import { assertApiResponseSafe, projectTicketFormForRole } from '@/lib/api-dto';
 import { createTicketSchema } from '@/lib/validations';
 import { checkRateLimit } from '@/lib/utils';
-import { canNavigateQueue, loadStaffScope, scopeCovers } from '@/lib/permissions';
+import { canNavigateQueue, loadStaffScope, scopeCovers, ticketScopeWhere } from '@/lib/permissions';
 import {
     buildTicketTagFilter,
     buildTicketTextSearch,
     buildTicketVisibilityWhere,
+    forTicketRole,
     normalizeTicketView,
     ticketScopeLabel,
     ticketBuiltInVisibilityWhere,
@@ -63,11 +64,13 @@ export async function GET(req: NextRequest) {
         const view = normalizeTicketView(role, searchParams.get('view'), Boolean(search));
 
         const scope = await loadStaffScope(userId, role);
+        const fieldVisible = (key: string) => forTicketRole(role, scope, (effective) => ticketBuiltInVisibilityWhere(key, effective));
         const conditions: Prisma.TicketWhereInput[] = [view === 'team' ? await teamTicketsWhere(session.user) ?? { id: { in: [] } } : buildTicketVisibilityWhere(userId, role, view, scope)];
 
         const queueId = searchParams.get('queueId');
         if (queueId && queueId !== 'all') {
-            if (role !== 'USER' && !canNavigateQueue(scope, queueId)) {
+            if (role !== 'USER' && !canNavigateQueue(scope, queueId)
+                && !await prisma.ticket.findFirst({ where: { queueId, requesterId: userId }, select: { id: true } })) {
                 return NextResponse.json({ error: 'You cannot filter tickets from this department' }, { status: 403 });
             }
             conditions.push({ queueId });
@@ -83,7 +86,8 @@ export async function GET(req: NextRequest) {
             if (queueId && queueId !== 'all' && category.queueId !== queueId) {
                 return NextResponse.json({ error: 'The selected category does not belong to the selected department' }, { status: 400 });
             }
-            if (role !== 'USER' && !scopeCovers(scope, { queueId: category.queueId, categoryId })) {
+            if (role !== 'USER' && !scopeCovers(scope, { queueId: category.queueId, categoryId })
+                && !await prisma.ticket.findFirst({ where: { queueId: category.queueId, categoryId, requesterId: userId }, select: { id: true } })) {
                 return NextResponse.json({ error: 'You cannot filter tickets from this category' }, { status: 403 });
             }
             conditions.push({ categoryId });
@@ -96,12 +100,12 @@ export async function GET(req: NextRequest) {
 
         const priorities = parseIds(searchParams.get('priority'), VALID_PRIORITIES.size).filter((item): item is Priority => VALID_PRIORITIES.has(item as Priority));
         if (priorities.length) {
-            conditions.push(ticketBuiltInVisibilityWhere('priority', role));
+            conditions.push(fieldVisible('priority'));
             conditions.push({ priority: priorities.length === 1 ? priorities[0] : { in: priorities } });
         }
 
         const title = searchParams.get('title')?.trim().slice(0, 200);
-        if (title) conditions.push(ticketBuiltInVisibilityWhere('title', role), { title: { contains: title, mode: 'insensitive' } });
+        if (title) conditions.push(fieldVisible('title'), { title: { contains: title, mode: 'insensitive' } });
 
         const createdFrom = parseMoment(searchParams.get('createdFrom'));
         const createdBefore = parseMoment(searchParams.get('createdBefore'));
@@ -125,14 +129,18 @@ export async function GET(req: NextRequest) {
         if (ticketKey) conditions.push({ key: { contains: ticketKey.slice(0, 100), mode: 'insensitive' } });
 
         const tagIds = parseIds(searchParams.get('tagIds'), 20);
-        if (tagIds.length > 0) conditions.push(ticketBuiltInVisibilityWhere('tags', role), buildTicketTagFilter(tagIds, 'any'));
+        if (tagIds.length > 0) conditions.push(fieldVisible('tags'), buildTicketTagFilter(tagIds, 'any'));
         const privacy = await loadPrivacyContext(session.user);
-        if (search) conditions.push(buildTicketTextSearch(search, role, view === 'team' ? undefined : privacy));
+        const privacyFor = (effective: typeof role) => effective === role ? privacy : {
+            policy: privacy.policy, viewer: { id: userId, role: effective, administeredQueueIds: new Set<string>() },
+        };
+        if (search) conditions.push(forTicketRole(role, scope, (effective) =>
+            buildTicketTextSearch(search, effective, view === 'team' ? undefined : privacyFor(effective))));
 
         const where: Prisma.TicketWhereInput = { AND: conditions };
         const order = parseTicketFilters(searchParams).order ?? DEFAULT_ORDER;
         const slice = { skip: (page - 1) * limit, take: limit };
-        const pageIds = isTextOrder(order) ? await pageInTextOrder(where, order, role, slice) : null;
+        const pageIds = isTextOrder(order) ? await pageInTextOrder(where, order, role, slice, scope) : null;
         const [found, total] = await Promise.all([
             prisma.ticket.findMany({
                 // The page was chosen from the same conditions; they stay so that a change in between cannot widen it.
@@ -147,7 +155,10 @@ export async function GET(req: NextRequest) {
                     },
                     tags: { include: { tag: { include: { scopes: { select: { queueId: true, categoryId: true } } } } } },
                     _count: { select: {
-                        timeline: role === 'USER' ? { where: { type: { not: 'INTERNAL_NOTE' } } } : true,
+                        timeline: scope.global ? true : { where: { OR: [
+                            { type: { not: 'INTERNAL_NOTE' } },
+                            { ticket: ticketScopeWhere(scope) },
+                        ] } },
                     } },
                 },
                 ...(pageIds ? {} : { orderBy: databaseOrder(order), ...slice }),
@@ -167,11 +178,12 @@ export async function GET(req: NextRequest) {
         const now = Date.now();
         const enrichedTickets = tickets.map((ticket) => {
             const slaBreached = resolutionSlaBreached(ticket, slaMap.get(`${ticket.queueId}:${ticket.priority}`), now);
-            const projected = projectTicketFormForRole(ticket, role);
+            const effective = scopeCovers(scope, ticket) ? role : 'USER';
+            const projected = projectTicketFormForRole(ticket, effective);
             // List chips need the tag and, for staff, whether it still fits the ticket's department and category.
-            const tags = (projected.tags ?? []).map(({ tag }) => ({ id: tag.id, name: tag.name, color: tag.color, ...(role === 'USER' ? {} : { available: isTagAvailable(tag, ticket.queueId, ticket.categoryId) }) }));
+            const tags = (projected.tags ?? []).map(({ tag }) => ({ id: tag.id, name: tag.name, color: tag.color, ...(effective === 'USER' ? {} : { available: isTagAvailable(tag, ticket.queueId, ticket.categoryId) }) }));
             // Contact details follow the people privacy policy, evaluated in this ticket's department.
-            return redactTicketPeople({ ...projected, tags, assignees: ticket.assignments.map(({ user }) => user), assignments: undefined, slaBreached }, privacy);
+            return redactTicketPeople({ ...projected, tags, assignees: ticket.assignments.map(({ user }) => user), assignments: undefined, slaBreached }, privacyFor(effective));
         });
 
         return NextResponse.json(assertApiResponseSafe({
@@ -203,7 +215,7 @@ export async function POST(req: NextRequest) {
             requester: { id: session.user.id, email: session.user.email, role: session.user.role },
             input: parsed.data,
         });
-        const privacy = await loadPrivacyContext(session.user);
+        const privacy = await loadPrivacyContext({ id: session.user.id, role: result.role });
         return NextResponse.json(assertApiResponseSafe(redactTicketPeople(result.ticket, privacy)), { status: result.replayed ? 200 : 201 });
     } catch (error) {
         if (error instanceof TemplateResolutionError) {

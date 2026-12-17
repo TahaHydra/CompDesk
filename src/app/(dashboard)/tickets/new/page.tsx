@@ -85,11 +85,11 @@ export default function NewTicketPage() {
 
     const departmentsQuery = useQuery<Department[]>({
         queryKey: ['queues', 'ticket-routing'],
-        queryFn: async () => { const response = await fetch('/api/queues?accessible=true'); if (!response.ok) throw new Error('Failed to load departments'); return response.json(); },
+        queryFn: async () => { const response = await fetch('/api/queues?requestable=true'); if (!response.ok) throw new Error('Failed to load departments'); return response.json(); },
     });
     const categoriesQuery = useQuery<Category[]>({
-        queryKey: ['categories', queueId], enabled: Boolean(queueId),
-        queryFn: async () => { const response = await fetch(`/api/categories?queueId=${encodeURIComponent(queueId)}`); if (!response.ok) throw new Error('Failed to load categories'); return response.json(); },
+        queryKey: ['categories', 'ticket-routing', queueId], enabled: Boolean(queueId),
+        queryFn: async () => { const response = await fetch(`/api/categories?requestable=true&queueId=${encodeURIComponent(queueId)}`); if (!response.ok) throw new Error('Failed to load categories'); return response.json(); },
     });
     useEffect(() => {
         if (routingApplied.current || !departmentsQuery.data) return;

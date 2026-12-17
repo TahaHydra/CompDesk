@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { auditLog } from '@/lib/audit';
 import { prisma } from '@/lib/prisma';
-import { canReply, ticketAccess } from '@/lib/teams';
+import { canReply, ticketAccess, ticketRole } from '@/lib/teams';
 import { canDeleteTicketAttachment } from '@/lib/ticket-moderation';
 import { getFeatureFlag } from '@/lib/feature-flags';
 import { resolveStoredAttachmentPath } from '@/lib/attachment-storage';
@@ -61,14 +61,16 @@ export async function DELETE(
             include: { ticket: { select: { id: true, requesterId: true, queueId: true, categoryId: true, formSchemaSnapshot: true, submittedFormValues: true } } },
         });
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
-        if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, session.user.role, true)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        const access = await ticketAccess(session.user, attachment.ticket);
+        const role = ticketRole(session.user.role, access);
+        if (!ticketAttachmentVisibleToRole(attachment.ticket, attachment, role, true)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-        const hasTicketAccess = canReply(await ticketAccess(session.user, attachment.ticket));
+        const hasTicketAccess = canReply(access);
         if (attachment.deletedAt) {
             if (!hasTicketAccess) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             return NextResponse.json({ success: true, deletedAt: attachment.deletedAt, retained: true });
         }
-        if (!canDeleteTicketAttachment({ id: session.user.id, role: session.user.role }, attachment, hasTicketAccess)) {
+        if (!canDeleteTicketAttachment({ id: session.user.id, role }, attachment, hasTicketAccess)) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 

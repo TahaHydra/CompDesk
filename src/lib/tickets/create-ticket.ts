@@ -6,7 +6,7 @@ import { PUBLIC_REQUESTER_SELECT, STAFF_USER_SELECT, projectTicketFormForRole } 
 import { auditLog } from '@/lib/audit';
 import { enqueueTicketEmails } from '@/lib/email-queue';
 import { fireWebhook } from '@/lib/webhooks';
-import { canAccessTicket, canRequestAt } from '@/lib/permissions';
+import { requestRoleAt } from '@/lib/permissions';
 import { generateTicketKey, sanitizeHtml } from '@/lib/utils';
 import type { CreateTicketInput } from '@/lib/validations';
 import { cleanRichDocument, normalizeRichDocument, richTextToPlainText, RichTextError, type RichDocument } from '@/lib/rich-text';
@@ -25,7 +25,7 @@ import { authenticatedAttachmentUrl } from '@/lib/attachment-storage';
 import { commitAttachments, prepareUploadedFiles, restoreMovedFiles, type PreparedAttachment } from '@/lib/tickets/commit-attachments';
 import { ticketPublicTitle } from '@/lib/ticket-form/privacy';
 import { tagAvailabilityWhere } from '@/lib/tag-scope';
-import { shareNewTicket } from '@/lib/teams';
+import { shareNewTicket, ticketAccess, ticketRole } from '@/lib/teams';
 import { assertCategoryInDepartment } from '@/lib/tickets/category-routing';
 import { holdAccounts } from '@/lib/tickets/current-access';
 
@@ -104,19 +104,19 @@ function replaceUploadedUrls(
 export async function createTicketFromResolvedTemplate(options: CreateTicketOptions) {
     const { actor, requester, input, source, apiClient } = options;
     const location = { queueId: input.queueId, categoryId: input.categoryId ?? null };
-    const replay = async <T extends { queueId: string; categoryId: string | null; requesterId: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }>(existing: T) => {
+    const formRole = source === 'web' ? await requestRoleAt(actor.id, actor.role, location) : requester.role;
+    if (!formRole) throw new Error('FORBIDDEN_QUEUE');
+    const replay = async <T extends { id: string; queueId: string; categoryId: string | null; requesterId: string; formSchemaSnapshot?: unknown; submittedFormValues?: unknown }>(existing: T) => {
         if (existing.queueId !== input.queueId) {
             throw new TemplateResolutionError('IDEMPOTENCY_CONFLICT', 'This idempotency key belongs to a different department. Use a new key.', 409);
         }
-        const allowed = source === 'web'
-            ? await canAccessTicket(actor.id, actor.role, existing)
-            : Boolean(apiClient && (apiClient.allowAllQueues || apiClient.allowedQueueIds.includes(existing.queueId)));
-        if (!allowed) throw new TemplateResolutionError('FORBIDDEN_QUEUE', 'You do not have access to this department', 403);
-        return { ticket: projectTicketFormForRole(existing, requester.role), replayed: true };
+        const access = source === 'web' ? await ticketAccess(actor, existing) : null;
+        const role = source === 'web'
+            ? access && ticketRole(actor.role, access)
+            : apiClient && (apiClient.allowAllQueues || apiClient.allowedQueueIds.includes(existing.queueId)) && requester.role;
+        if (!role) throw new TemplateResolutionError('FORBIDDEN_QUEUE', 'You do not have access to this department', 403);
+        return { ticket: projectTicketFormForRole(existing, role), replayed: true, role };
     };
-    if (source === 'web') {
-        if (!(await canRequestAt(actor.id, actor.role, location))) throw new Error('FORBIDDEN_QUEUE');
-    }
 
     if (input.idempotencyKey) {
         const existing = await prisma.ticket.findFirst({
@@ -126,7 +126,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
         if (existing) return replay(existing);
     }
 
-    const resolved = await resolveTicketFormTemplate(input.queueId, input.categoryId, requester.role);
+    const resolved = await resolveTicketFormTemplate(input.queueId, input.categoryId, formRole);
     const descriptionRich = formattedDescription(input);
     const validated = validateTicketFormSubmission(resolved, submissionValues(input, descriptionRich));
 
@@ -155,7 +155,7 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
             // Reading the uploaded files can take a while; the department may have been closed to this person since.
             if (source === 'web') {
                 const role = (await holdAccounts(tx, [actor.id])).get(actor.id);
-                if (!role || !(await canRequestAt(actor.id, role, location, tx))) throw new Error('FORBIDDEN_QUEUE');
+                if (!role || await requestRoleAt(actor.id, role, location, tx) !== formRole) throw new Error('FORBIDDEN_QUEUE');
             }
             const year = new Date().getFullYear();
             const ticketKey = generateTicketKey(year, await reserveNextTicketCount(tx, year));
@@ -247,5 +247,5 @@ export async function createTicketFromResolvedTemplate(options: CreateTicketOpti
         templateVersion: resolved.template.version,
         source,
     });
-    return { ticket: projectTicketFormForRole(ticket, requester.role), replayed: false };
+    return { ticket: projectTicketFormForRole(ticket, formRole), replayed: false, role: formRole };
 }

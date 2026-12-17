@@ -15,6 +15,7 @@ import { GET as helpSuggestions } from '@/app/api/help/suggestions/route';
 import { GET as notifications } from '@/app/api/notifications/route';
 import { DELETE as deleteOrganization, GET as listOrganizations, PATCH as patchOrganization, POST as createOrganization } from '@/app/api/organizations/route';
 import { GET as listQueues } from '@/app/api/queues/route';
+import { GET as listTags } from '@/app/api/tags/route';
 import { PATCH as patchSettings } from '@/app/api/settings/route';
 import { GET as resolveForm } from '@/app/api/ticket-form/resolve/route';
 import { DELETE as withdrawTicket, GET as ticketDetail, PATCH as patchTicket } from '@/app/api/tickets/[id]/route';
@@ -29,13 +30,13 @@ import { GET as personCard } from '@/app/api/users/[id]/card/route';
 import { GET as directory, PATCH as patchUser } from '@/app/api/users/route';
 import { GET as searchUsers } from '@/app/api/users/search/route';
 import { performanceReport } from '@/lib/agent-performance';
-import { canAccessTicket, canAdministerQueue, colleaguesWhere, loadStaffScope, staffAtWhere, ticketScopeSql } from '@/lib/permissions';
+import { canAccessTicket, canAdministerQueue, canHandleTicketsAt, colleaguesWhere, loadStaffScope, staffAtWhere, ticketScopeSql } from '@/lib/permissions';
 import { lockOrganizations } from '@/lib/organizations';
 import { departmentStatistics, statisticsOverview } from '@/lib/statistics-server';
 import { ensureSystemDefaultTemplate } from '@/lib/ticket-form/service';
 import { buildTicketVisibilityWhere, broadestTicketView } from '@/lib/ticket-search';
 import { canModerateTicketConversation } from '@/lib/ticket-moderation';
-import { addAssignee, replaceAssignmentSet } from '@/lib/tickets/assignment-service';
+import { addAssignee, listAssignments, replaceAssignmentSet } from '@/lib/tickets/assignment-service';
 import { lockCategories } from '@/lib/tickets/category-routing';
 import { holdAccounts } from '@/lib/tickets/current-access';
 import { ticketNotificationRecipients } from '@/lib/tickets/notification-recipients';
@@ -258,9 +259,9 @@ suite('tickets follow department, category and organization grants', () => {
         expect(await names(`queueId=${queue.hrA}`)).toBe(403);
 
         const resolve = async (department: string, filed?: string) => (await resolveForm(request(`/api/ticket-form/resolve?queueId=${queue[department]}${filed ? `&categoryId=${category[filed]}` : ''}`))).status;
-        expect([await resolve('itA', 'auth'), await resolve('itA', 'hardware'), await resolve('itA'), await resolve('hrA', 'payroll')]).toEqual([200, 403, 403, 403]);
+        expect([await resolve('itA', 'auth'), await resolve('itA', 'hardware'), await resolve('itA'), await resolve('hrA', 'payroll')]).toEqual([200, 403, 403, 200]);
         // A granted category does not open another department.
-        expect(await resolve('hrA', 'auth')).toBe(403);
+        expect(await resolve('hrA', 'auth')).toBe(400);
         expect((await helpSuggestions(request(`/api/help/suggestions?categoryId=${category.hardware}`))).status).toBe(403);
 
         const file = (department: string, filed?: string) => createTicket(request('/api/tickets', { body: { title: 'New', description: 'Body', priority: 'NORMAL', queueId: queue[department], ...(filed ? { categoryId: category[filed] } : {}) } }));
@@ -295,9 +296,113 @@ suite('tickets follow department, category and organization grants', () => {
         await db.ticket.delete({ where: { id: stored.id } });
         const withImage = { type: 'doc', content: [{ type: 'image', attrs: { attachmentId: category.payroll, alt: '' } }] };
         expect((await file({ queueId: queue.hrA, categoryId: category.payroll, descriptionRich: withImage })).status).toBe(400);
-        // Asking for a ticket is not handling it: staff lose sight of their own request outside their scope.
-        expect(await canAccessTicket(people.categoryAgent.id, 'AGENT', { requesterId: people.categoryAgent.id, queueId: queue.hrA, categoryId: category.payroll })).toBe(false);
+        // A requester grant never authorizes actions as staff.
+        const personal = { requesterId: people.categoryAgent.id, queueId: queue.hrA, categoryId: category.payroll };
+        expect(await canAccessTicket(people.categoryAgent.id, 'AGENT', personal)).toBe(true);
+        expect(await canHandleTicketsAt(people.categoryAgent.id, 'AGENT', personal)).toBe(false);
     });
+
+    it('keeps forms and personal requests across a promotion without granting staff rights over them', async () => {
+        const owner = await db.user.create({ data: { name: 'Promoted', role: 'USER', email: 'promoted@example.test', normalizedEmail: 'promoted@example.test' } });
+        const userId = owner.id;
+        const change = async (body: object) => {
+            as('superAdmin');
+            expect((await patchUser(request('/api/users', { method: 'PATCH', body: { userId, ...body } }))).status).toBe(200);
+        };
+        await change({ requestQueueIds: [queue.hrA] });
+        mockAuth.mockResolvedValue({ user: owner });
+        const file = (queueId: string, categoryId: string) => createTicket(request('/api/tickets', { body: { title: 'My request', description: 'Body', priority: 'NORMAL', queueId, categoryId } }));
+        const before = await file(queue.hrA, category.payroll);
+        expect(before.status).toBe(201);
+        const { id } = await before.json();
+        try {
+            await change({ role: 'AGENT', queueIds: [queue.itB] });
+            mockAuth.mockResolvedValue({ user: { ...owner, role: 'AGENT' } });
+            const choices = await (await listQueues(request('/api/queues?requestable=true'))).json();
+            expect(choices.map((row: { id: string }) => row.id).sort()).toEqual([queue.itB, queue.front, queue.hrA].sort());
+            const forms = async (queueId: string, categoryId: string) => (await resolveForm(request(`/api/ticket-form/resolve?queueId=${queueId}&categoryId=${categoryId}`))).json();
+            expect((await forms(queue.front, category.general)).role).toBe('USER');
+            expect((await forms(queue.hrA, category.payroll)).role).toBe('USER');
+            expect((await forms(queue.itB, category.network)).role).toBe('AGENT');
+            expect((await file(queue.front, category.general)).status).toBe(201);
+            expect((await file(queue.itA, category.hardware)).status).toBe(403);
+            const internal = await db.timelineEvent.create({ data: { ticketId: id, userId: people.deptAdmin.id, type: 'INTERNAL_NOTE', content: 'Staff can read this' } });
+            const hidden = await db.attachment.create({ data: { ticketId: id, isInternal: true, filename: 'private.txt', mimetype: 'text/plain', detectedMimetype: 'text/plain', size: 1, path: `private/${id}/private.txt`, sha256: 'x', scanStatus: 'CLEAN' } });
+            const detail = await (await ticketDetail(request('/x'), params(id))).json();
+            expect(detail).toMatchObject({ canHandle: false, watchers: [], attachments: [], tagPermissions: { editable: false }, conversationPermissions: { canReply: true, canModerate: false } });
+            expect(detail.timeline.map((event: { id: string }) => event.id)).not.toContain(internal.id);
+            expect((await download(request('/x'), params(hidden.id))).status).toBe(403);
+            expect((await ticketDetail(request('/x'), params(ticket.payroll))).status).toBe(403);
+            expect((await presence(request('/x'), params(id)))?.status).toBe(403);
+            expect((await patchTicket(request('/x', { method: 'PATCH', body: { expectedVersion: 1, priority: 'LOW' } }), params(id)))?.status).toBe(403);
+            const reply = (isInternal: boolean) => addComment(request('/x', { body: { content: 'Reply', isInternal } }), params(id));
+            expect((await reply(true)).status).toBe(403);
+            expect((await reply(false)).status).toBe(201);
+            expect((await db.ticket.findUniqueOrThrow({ where: { id } })).firstPublicResponseAt).toBeNull();
+            expect(await ticketNotificationRecipients(id, people.deptAdmin.id, db)).toContain(userId);
+            expect(await ticketNotificationRecipients(id, people.deptAdmin.id, db, 'internal')).not.toContain(userId);
+            const mine = await (await listTickets(request('/api/tickets?view=my'))).json();
+            expect(mine.pagination.total).toBe(2);
+            expect(mine.tickets.find((row: { id: string }) => row.id === id)._count.timeline).toBe(2);
+            expect((await (await listTickets(request('/api/tickets?search=My%20request'))).json()).pagination.total).toBe(2);
+            expect((await (await listTickets(request('/api/tickets?view=queue&search=My%20request'))).json()).pagination.total).toBe(0);
+            const options = await (await listQueues(request('/api/queues?accessible=true&includeOwn=true'))).json();
+            expect(options.map((row: { id: string }) => row.id).sort()).toEqual([queue.itB, queue.front, queue.hrA].sort());
+            const categories = await (await listCategories(request(`/api/categories?includeOwn=true&queueId=${queue.hrA}`))).json();
+            expect(categories.map((row: { id: string }) => row.id)).toEqual([category.payroll]);
+            const actor = { id: userId, role: 'AGENT' as const };
+            await expect(addAssignee(actor, id, userId, 1)).rejects.toMatchObject({ status: 403 });
+            expect((await escalate(request('/x', { body: { expectedVersion: 1 } }), params(id))).status).toBe(403);
+            await db.ticketAssignee.create({ data: { ticketId: id, userId: people.deptAdmin.id, assignedById: people.superAdmin.id } });
+            const assignments = await listAssignments(actor, id);
+            expect(assignments[0].user.name).toBe('deptAdmin');
+            expect(assignments[0].user).not.toHaveProperty('email');
+        } finally {
+            await db.ticket.deleteMany({ where: { requesterId: userId } });
+            await db.user.delete({ where: { id: userId } });
+        }
+    });
+
+    it('shows public and granted form shortcuts, but does not expose private tags or closed categories', async () => {
+        as('categoryAgent');
+        const links = [['front', 'general'], ['itA', 'auth'], ['itA', 'retired'], ['itA', 'hardware'], ['hrA', 'payroll'], ['itB', 'network']]
+            .map(([q, c]) => ({ type: 'ticket_form', title: c, queueId: queue[q], categoryId: category[c] }));
+        await db.appSetting.createMany({ data: [
+            { key: 'feature_dashboard_links_enabled', value: 'true' },
+            { key: 'dashboard_links', value: JSON.stringify(links) },
+        ] });
+        try {
+            const result = await (await dashboard()).json();
+            expect(result.customLinks.map((link: { title: string }) => link.title)).toEqual(['general', 'auth', 'payroll']);
+            expect((await listTags(request(`/api/tags?queueId=${queue.itB}&categoryId=${category.network}`))).status).toBe(403);
+        } finally {
+            await db.appSetting.deleteMany({ where: { key: { in: ['feature_dashboard_links_enabled', 'dashboard_links'] } } });
+        }
+    });
+
+    it.each([['orgAdmin', 'hrA', 'payroll'], ['orgGroupAdmin', 'itB', 'network'], ['categoryAgent', 'itA', 'auth']])(
+        'allows %s to read internal notes on their own requests only inside their actual grants', async (name, department, filed) => {
+            as(name);
+            for (const [q, c, handles] of [[department, filed, true], ['front', 'general', false]] as const) {
+                const response = await createTicket(request('/api/tickets', { body: { queueId: queue[q], categoryId: category[c], title: 'Personal', description: 'Body', priority: 'NORMAL' } }));
+                expect(response.status).toBe(201);
+                const { id } = await response.json();
+                try {
+                    await db.timelineEvent.create({ data: { ticketId: id, userId: people.superAdmin.id, type: 'INTERNAL_NOTE', content: 'Staff only' } });
+                    const detail = await (await ticketDetail(request('/x'), params(id))).json();
+                    expect(detail.canHandle).toBe(handles);
+                    expect(detail.timeline.some((event: { type: string }) => event.type === 'INTERNAL_NOTE')).toBe(handles);
+                    if (handles && name === 'categoryAgent') {
+                        await db.ticket.update({ where: { id }, data: { categoryId: category.hardware } });
+                        const moved = await (await ticketDetail(request('/x'), params(id))).json();
+                        expect(moved.canHandle).toBe(false);
+                        expect(moved.timeline.some((event: { type: string }) => event.type === 'INTERNAL_NOTE')).toBe(false);
+                    }
+                } finally {
+                    await db.ticket.delete({ where: { id } });
+                }
+            }
+        });
 
     it('assigns and reclassifies only among people who can take the ticket', async () => {
         const created = await newTicket('moving', ['itA', 'auth']);
