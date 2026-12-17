@@ -1,8 +1,8 @@
 {
-  "latest": "0.9.0-beta.8",
+  "latest": "0.8.1",
   "severity": "normal",
-  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.8",
-  "published_at": "2026-12-16T23:29:45Z",
-  "summary": "CompDesk adds category-level agent access, optional organizations and requester teams. Staff now receive ticket updates through assignment or following. Before upgrading, review who can submit requests to private departments. You can format replies, paste screenshots, preview attachments and use certificates for Microsoft sign-in and mail. Setup and the built-in ticket form are available in English and French.",
-  "upgrade_notes": "Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together. Use this release's pinned Docker Compose asset, preserve existing volumes and deployment settings, then run docker compose pull and docker compose up -d. Review the upgrade notes before starting. Migrations run automatically and may change existing data. To roll back, restore the complete backup with the previous image."
+  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.1",
+  "published_at": "2026-12-17T21:37:16Z",
+  "summary": "Beta 8.1 uses the version number 0.8.1. Installations running v0.9.0-beta.8 or an earlier public beta require a manual upgrade. Agents and department administrators keep their own tickets and request forms after promotion. Internal notes stay within their current support assignments. Preview a ticket from any ticket list and read full article titles and summaries in a Help Center that adapts to the number of collections.",
+  "upgrade_notes": "Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together. Use this release's pinned Docker Compose asset, preserve existing volumes and deployment settings, then run docker compose pull and docker compose up -d. No new database migrations are required from beta.8. To roll back, restore the complete backup with the previous image."
 }

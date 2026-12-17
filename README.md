@@ -44,15 +44,16 @@ The token expires after 30 minutes. A fresh installation binds to localhost by d
 
 Demo data is optional, disabled by default, and uses generated credentials shown once. For local development, follow [SETUP.md](SETUP.md).
 
-## Current release — v0.9.0-beta.8
+## Current release — v0.8.1
 
-[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.8) · [Changes and upgrade notes](docs/releases/v0.9.0-beta.8.md)
+[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.1) · [Changes and upgrade notes](docs/releases/v0.8.1.md)
 
-CompDesk adds category-level agent access, optional organizations and requester teams. Staff now receive ticket updates through assignment or following. Before upgrading, review who can submit requests to private departments. You can format replies, paste screenshots, preview attachments and use certificates for Microsoft sign-in and mail. Setup and the built-in ticket form are available in English and French.
+Beta 8.1 uses the version number 0.8.1. Installations running v0.9.0-beta.8 or an earlier public beta require a manual upgrade. Agents and department administrators keep their own tickets and request forms after promotion. Internal notes stay within their current support assignments. Preview a ticket from any ticket list and read full article titles and summaries in a Help Center that adapts to the number of collections.
 
 <details>
 <summary>Previous public betas</summary>
 
+- [v0.9.0-beta.8](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.8) — [release notes](docs/releases/v0.9.0-beta.8.md)
 - [v0.9.0-beta.7](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.7) — [release notes](docs/releases/v0.9.0-beta.7.md)
 - [v0.9.0-beta.6.1](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6.1) — [release notes](docs/releases/v0.9.0-beta.6.1.md)
 - [v0.9.0-beta.6](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.6) — [release notes](docs/releases/v0.9.0-beta.6.md)
@@ -71,7 +72,7 @@ CompDesk is a self-hosted helpdesk for small organizations: department-scoped ti
 
 ## What it provides
 
-Upgrading from beta.7? Read the [beta.8 upgrade notes](docs/releases/v0.9.0-beta.8.md#upgrade-and-rollback) before deploying this source. Existing private department memberships can grant request access, and staff notifications change.
+Follow the [manual upgrade instructions for v0.8.1](docs/releases/v0.8.1.md#upgrade-and-rollback) and review private department access after upgrading. If you are coming from beta.7 or earlier, also read the [beta.8 changes to request access and staff notifications](docs/releases/v0.9.0-beta.8.md#upgrade-and-rollback).
 
 - Department-scoped ticket routing, searchable queues, templates, custom fields, SLA policies, escalation, tags, comments, internal notes, and immutable timeline history.
 - Four server-enforced roles: User, Agent, department Admin, and Super Admin. Agents can be limited to selected categories of a department.
