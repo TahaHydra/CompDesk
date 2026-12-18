@@ -3,15 +3,16 @@ import { ArrowRight } from 'lucide-react';
 import { useLanguage } from '@/components/providers/language-provider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useStatusMode } from '@/components/providers/status-mode-provider';
+import { statusAccent } from '@/components/tickets/status-accent';
 import { formatTicketValue } from '@/lib/ticket-display';
 import { ACTIVE_STATUSES, activeTotal, ticketListHref, type ActiveCounts } from '@/lib/statistics';
 import type { TicketView } from '@/lib/ticket-search';
 
 const classicStatuses = {
-    NEW: { label: 'New', color: 'bg-primary' },
-    OPEN: { label: 'Open', color: 'bg-sky-500' },
-    PENDING_USER: { label: 'Waiting for requester', color: 'bg-amber-500' },
-    PENDING_AGENT: { label: 'Waiting for agent', color: 'bg-violet-500' },
+    NEW: 'New',
+    OPEN: 'Open',
+    PENDING_USER: 'Waiting for requester',
+    PENDING_AGENT: 'Waiting for agent',
 };
 
 type Row = { status: keyof ActiveCounts | 'pending'; label: string; color: string; count: number };
@@ -20,14 +21,15 @@ export function ActiveTickets({ active, view, queueId, assigneeId }: {
     active: ActiveCounts; view: TicketView; queueId?: string; assigneeId?: string;
 }) {
     const { t, language } = useLanguage();
-    const { mode } = useStatusMode();
+    const { mode, colors } = useStatusMode();
+    const color = (status: keyof ActiveCounts) => 'bg-current ' + statusAccent(status, mode, colors);
     const number = new Intl.NumberFormat(language).format;
     const total = activeTotal(active);
     const rows: Row[] = mode === 'standard' ? [
-        { status: 'NEW', label: formatTicketValue('NEW', language, mode), color: 'bg-green-600', count: active.NEW },
-        { status: 'OPEN', label: formatTicketValue('OPEN', language, mode), color: 'bg-green-300', count: active.OPEN },
-        { status: 'pending', label: formatTicketValue('PENDING_USER', language, mode), color: 'bg-amber-500', count: active.PENDING_USER + active.PENDING_AGENT },
-    ] : ACTIVE_STATUSES.map((status) => ({ status, label: t(classicStatuses[status].label), color: classicStatuses[status].color, count: active[status] }));
+        { status: 'NEW', label: formatTicketValue('NEW', language, mode), color: color('NEW'), count: active.NEW },
+        { status: 'OPEN', label: formatTicketValue('OPEN', language, mode), color: color('OPEN'), count: active.OPEN },
+        { status: 'pending', label: formatTicketValue('PENDING_USER', language, mode), color: color('PENDING_USER'), count: active.PENDING_USER + active.PENDING_AGENT },
+    ] : ACTIVE_STATUSES.map((status) => ({ status, label: t(classicStatuses[status]), color: color(status), count: active[status] }));
     function href(status: Row['status'] | 'active') {
         return ticketListHref(view, status, queueId) + (assigneeId ? '&assigneeId=' + encodeURIComponent(assigneeId) : '');
     }

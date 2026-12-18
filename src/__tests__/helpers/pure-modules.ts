@@ -8,6 +8,7 @@ import * as ticketHistory from '@/lib/ticket-history';
 import * as ticketLevels from '@/lib/ticket-levels';
 import * as ticketList from '@/lib/ticket-list';
 import * as ticketStatuses from '@/lib/ticket-statuses';
+import * as statusAccent from '@/components/tickets/status-accent';
 import * as richText from '@/lib/rich-text';
 import * as previewKinds from '@/lib/attachment-preview-kind';
 
@@ -26,7 +27,8 @@ export const pureModules: Record<string, unknown> = {
     '@/components/tickets/use-reply-attachments': { useReplyAttachments: () => ({ files: [], pasteOrDrop: async () => [] }) },
     '@/components/tickets/back-to-list': { useLastTicketList: () => '/tickets', BackToListLink: 'BackToListLink' },
     '@/lib/ticket-statuses': ticketStatuses,
-    '@/components/providers/status-mode-provider': { useStatusMode: () => ({ mode: 'classic', setMode: () => undefined }) },
+    '@/components/tickets/status-accent': statusAccent,
+    '@/components/providers/status-mode-provider': { useStatusMode: () => ({ mode: 'classic', colors: {}, setMode: () => undefined }) },
     '@/lib/rich-text': richText,
     '@/lib/attachment-preview-kind': previewKinds,
 };

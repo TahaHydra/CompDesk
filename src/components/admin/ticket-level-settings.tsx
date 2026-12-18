@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Flag, RotateCcw, Save } from 'lucide-react';
+import { Flag, RotateCcw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { TonePicker } from '@/components/admin/tone-picker';
 import { useToast } from '@/components/ui/use-toast';
 import { useLanguage } from '@/components/providers/language-provider';
 import { useLevelColors } from '@/components/providers/level-colors-provider';
@@ -13,39 +13,9 @@ import { PriorityBadge, SeverityBadge } from '@/components/tickets/ticket-badges
 import { loadSettings, updateSettings, type SettingsMap } from '@/lib/settings-client';
 import { formatTicketValue } from '@/lib/ticket-display';
 import {
-    DEFAULT_LEVEL_COLORS, LEVEL_COLORS_SETTING, LEVEL_TONES, parseLevelColors, PRIORITIES, PRIORITY_DESCRIPTIONS, SEVERITIES, SEVERITY_DESCRIPTIONS, TONE_LABELS,
-    type LevelColors, type LevelTone,
+    DEFAULT_LEVEL_COLORS, LEVEL_COLORS_SETTING, parseLevelColors, PRIORITIES, PRIORITY_DESCRIPTIONS, SEVERITIES, SEVERITY_DESCRIPTIONS,
+    type LevelColors,
 } from '@/lib/ticket-levels';
-import { cn } from '@/lib/utils';
-
-function TonePicker({ name, value, onChange }: { name: string; value: LevelTone; onChange: (tone: LevelTone) => void }) {
-    const { t } = useLanguage();
-    const group = useId();
-    return (
-        <Popover>
-            <PopoverTrigger asChild>
-                <Button type="button" variant="outline" size="sm" className="gap-2" aria-label={t('Change the color of {name}. Current color: {color}', { name, color: t(TONE_LABELS[value]) })}>
-                    <span className={cn('tone h-4 w-4 rounded-full border', `tone-${value}`)} aria-hidden="true" />{t(TONE_LABELS[value])}
-                </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 p-3">
-                <fieldset>
-                    <legend className="mb-2 text-sm font-medium">{name}</legend>
-                    <div className="grid grid-cols-3 gap-2">
-                        {LEVEL_TONES.map((tone) => (
-                            <label key={tone} className="cursor-pointer">
-                                <input type="radio" name={group} value={tone} checked={tone === value} onChange={() => onChange(tone)} className="peer sr-only" />
-                                <span className={cn('tone flex h-9 items-center justify-center gap-1 rounded-md border text-xs font-semibold peer-checked:ring-2 peer-checked:ring-ring peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2', `tone-${tone}`)}>
-                                    {tone === value ? <Check className="h-3 w-3" aria-hidden="true" /> : null}{t(TONE_LABELS[tone])}
-                                </span>
-                            </label>
-                        ))}
-                    </div>
-                </fieldset>
-            </PopoverContent>
-        </Popover>
-    );
-}
 
 export function TicketLevelSettings() {
     const { t, language } = useLanguage();

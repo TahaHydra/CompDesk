@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { parseTicketNumberingChange, saveTicketNumbering } from '@/lib/ticket-counter';
 import { LEVEL_COLORS_SETTING, levelColorsSchema } from '@/lib/ticket-levels';
 import { STATUS_MODE_SETTING } from '@/lib/ticket-statuses';
+import { STATUS_COLORS_SETTING, statusColorsSchema } from '@/lib/ticket-status-colors';
 import { DEFAULT_TICKET_NUMBERING, TICKET_NUMBERING_KEYS } from '@/lib/ticket-numbering';
 import { getStatusMode } from '@/lib/ticket-statuses-server';
 import { INACTIVITY_SETTING, inactivityRules, ruleError } from '@/lib/ticket-inactivity';
@@ -37,7 +38,7 @@ const ALLOWED_KEYS = new Set([
     ...SMTP_PEM_KEYS,
     'email_on_ticket_created', 'email_on_ticket_assigned', 'email_on_ticket_updated', 'email_on_new_comment',
     ...ENV_ONLY_KEYS, ...SSO_LOGIN_KEYS,
-    'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING, STATUS_MODE_SETTING, INACTIVITY_SETTING,
+    'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING, STATUS_MODE_SETTING, STATUS_COLORS_SETTING, INACTIVITY_SETTING,
     'feature_attachments_enabled', 'feature_dashboard_links_enabled', 'feature_external_api_enabled',
     'feature_webhooks_enabled', 'feature_organizations_enabled', 'feature_requester_statistics_enabled', 'feature_teams_enabled', 'updates_automatic',
     ...NUMBERING_KEYS,
@@ -168,6 +169,10 @@ export async function PATCH(request: Request) {
             } else if (key === LEVEL_COLORS_SETTING) {
                 const colors = levelColorsSchema.safeParse(rawValue);
                 if (!colors.success) return NextResponse.json({ error: 'Choose a preset color for every priority and severity' }, { status: 400 });
+                values.set(key, JSON.stringify(colors.data));
+            } else if (key === STATUS_COLORS_SETTING) {
+                const colors = statusColorsSchema.safeParse(rawValue);
+                if (!colors.success) return NextResponse.json({ error: 'Choose a preset color for each status' }, { status: 400 });
                 values.set(key, JSON.stringify(colors.data));
             } else if (key === INACTIVITY_SETTING) {
                 const parsed = inactivityRules.safeParse(rawValue);

@@ -4,6 +4,18 @@ import { translate } from '@/lib/i18n';
 import { ticketHistoryText } from '@/lib/ticket-history';
 import { canReopen, parseStatusMode, STATUS_CHOICES, statusChoice, statusFilter } from '@/lib/ticket-statuses';
 import { canTransition, getAllowedTransitions } from '@/lib/utils';
+import { parseStatusColors, statusTone } from '@/lib/ticket-status-colors';
+import { statusAccent } from '@/components/tickets/status-accent';
+
+test('status accents distinguish work in progress and preserve both legacy pending choices', () => {
+    expect(statusAccent('NEW', 'standard', {})).toBe('text-green-500');
+    expect(statusAccent('OPEN', 'standard', {})).toBe('text-sky-500');
+    const palette = parseStatusColors('{"OPEN":"red","PENDING_AGENT":"pink","PENDING_USER":"violet"}');
+    expect(statusAccent('OPEN', 'standard', palette)).toBe('text-red-500');
+    expect(statusTone('PENDING_AGENT', 'standard', palette)).toBe('violet');
+    expect(statusTone('PENDING_AGENT', 'classic', palette)).toBe('pink');
+    expect(parseStatusColors('{"OPEN":"invalid"}')).toEqual({});
+});
 
 const STAFF = [Role.AGENT, Role.ADMIN, Role.SUPER_ADMIN];
 

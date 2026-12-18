@@ -54,6 +54,21 @@ describe('settings sections', () => {
 });
 
 describe('ticket statuses', () => {
+    it('saves only known status color presets for Super Admins, independently of status rules', async () => {
+        const colors = { OPEN: 'violet', PENDING_AGENT: 'red' };
+        mockAuth.mockResolvedValue({ user: { id: 'other', role: 'ADMIN' } });
+        expect((await patch({ ticket_status_colors: colors })).status).toBe(403);
+        mockAuth.mockResolvedValue({ user: { id: 'super', role: 'SUPER_ADMIN' } });
+        for (const invalid of [{ OPEN: '#123456' }, { OTHER: 'blue' }, null, []]) {
+            expect((await patch({ ticket_status_colors: invalid })).status).toBe(400);
+        }
+        expect(mockPrisma.appSetting.upsert).not.toHaveBeenCalled();
+        expect((await patch({ ticket_status_colors: colors })).status).toBe(200);
+        expect(mockPrisma.appSetting.upsert).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.appSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { key: 'ticket_status_colors' }, update: { value: JSON.stringify(colors) } }));
+        expect((await patch({ ticket_status_colors: {} })).status).toBe(200);
+    });
+
     it('restricts inactivity rules to Super Admins and validates the whole set before writing it', async () => {
         const close = { from: 'RESOLVED', to: 'CLOSED', delay: 7, unit: 'days', enabled: true };
         const save = (...rules: unknown[]) => patch({ ticket_inactivity_rules: rules });

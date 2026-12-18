@@ -11,6 +11,7 @@ import { StatusModeProvider } from '@/components/providers/status-mode-provider'
 import { Toaster } from '@/components/ui/toaster';
 import { LEVEL_COLORS_SETTING, parseLevelColors } from '@/lib/ticket-levels';
 import { getStatusMode } from '@/lib/ticket-statuses-server';
+import { parseStatusColors, STATUS_COLORS_SETTING } from '@/lib/ticket-status-colors';
 import { APP_VERSION } from '@/lib/version';
 
 export default async function DashboardLayout({
@@ -24,20 +25,21 @@ export default async function DashboardLayout({
         redirect('/auth/signin');
     }
 
-    const [preference, levelColors, statusMode, organizationsEnabled, statisticsEnabled] = await Promise.all([
+    const [preference, colors, statusMode, organizationsEnabled, statisticsEnabled] = await Promise.all([
         prisma.user.findUnique({ where: { id: session.user.id }, select: { preferredLanguage: true } }),
-        prisma.appSetting.findUnique({ where: { key: LEVEL_COLORS_SETTING }, select: { value: true } }),
+        prisma.appSetting.findMany({ where: { key: { in: [LEVEL_COLORS_SETTING, STATUS_COLORS_SETTING] } }, select: { key: true, value: true } }),
         getStatusMode(),
         session.user.role === 'SUPER_ADMIN' && getFeatureFlag('feature_organizations_enabled'),
         session.user.role !== 'USER' || getFeatureFlag('feature_requester_statistics_enabled'),
     ]);
     const initialLanguage = normalizeLanguage(preference?.preferredLanguage);
+    const setting = (key: string) => colors.find((row) => row.key === key)?.value;
 
     return (
         <AuthProvider session={session}>
             <LanguageProvider initialLanguage={initialLanguage}>
-                <LevelColorsProvider initialColors={parseLevelColors(levelColors?.value)}>
-                    <StatusModeProvider initialMode={statusMode}>
+                <LevelColorsProvider initialColors={parseLevelColors(setting(LEVEL_COLORS_SETTING))}>
+                    <StatusModeProvider initialMode={statusMode} initialColors={parseStatusColors(setting(STATUS_COLORS_SETTING))}>
                         <AppShell initialSession={session} version={APP_VERSION} organizationsEnabled={organizationsEnabled} statisticsEnabled={statisticsEnabled}>{children}</AppShell>
                         <Toaster />
                     </StatusModeProvider>

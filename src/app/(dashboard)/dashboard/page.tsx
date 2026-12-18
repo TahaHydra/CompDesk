@@ -13,6 +13,7 @@ import { useBranding } from '@/components/providers/branding-provider';
 import { useLanguage } from '@/components/providers/language-provider';
 import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { TicketFiltersButton } from '@/components/tickets/ticket-filters';
+import { statusAccent } from '@/components/tickets/status-accent';
 import { TicketTable } from '@/components/tickets/ticket-table';
 import { useTicketList } from '@/components/tickets/use-ticket-list';
 import type { DashboardLink } from '@/lib/dashboard-links';
@@ -41,7 +42,7 @@ const sameValues = (left: string[], right: string[]) => left.length === right.le
 export default function DashboardPage() {
     const branding = useBranding();
     const { t } = useLanguage();
-    const { mode } = useStatusMode();
+    const { mode, colors } = useStatusMode();
     const tickets = useRef<HTMLDivElement>(null);
     const { data, isLoading, error, refetch } = useQuery<DashboardData>({
         queryKey: ['dashboard-stats'],
@@ -66,16 +67,17 @@ export default function DashboardPage() {
     const customLinks = data?.customLinks ?? [];
     const columns = ticketColumns(list.role);
     const standard = mode === 'standard';
+    const accent = (status: string) => statusAccent(status, mode, colors);
     const statCards: StatCard[] = [
         { label: t('Total Tickets'), value: stats.total, icon: Ticket, className: 'text-primary', statuses: [] },
         ...(standard ? [
-            { label: t('New tickets'), value: stats.new, icon: AlertCircle, className: 'text-green-500', statuses: ['NEW'] },
-            { label: t('In progress'), value: stats.open - stats.new, icon: Hourglass, className: 'text-green-500', statuses: ['OPEN'] },
+            { label: t('New tickets'), value: stats.new, icon: AlertCircle, className: accent('NEW'), statuses: ['NEW'] },
+            { label: t('In progress'), value: stats.open - stats.new, icon: Hourglass, className: accent('OPEN'), statuses: ['OPEN'] },
         ] : [
-            { label: t('Open'), value: stats.open, icon: AlertCircle, className: 'text-blue-800 dark:text-blue-400', statuses: ['NEW', 'OPEN'] },
+            { label: t('Open'), value: stats.open, icon: AlertCircle, className: accent('OPEN'), statuses: ['NEW', 'OPEN'] },
         ]),
-        { label: t('Pending'), value: stats.pending, icon: Clock, className: standard ? 'text-amber-500' : 'text-amber-800 dark:text-amber-400', statuses: ['PENDING_USER', 'PENDING_AGENT'] },
-        { label: t('Resolved / Closed'), value: stats.resolved, icon: CheckCircle2, className: standard ? 'text-foreground' : 'text-purple-800 dark:text-purple-400', statuses: ['RESOLVED', 'CLOSED'] },
+        { label: t('Pending'), value: stats.pending, icon: Clock, className: accent('PENDING_USER'), statuses: ['PENDING_USER', 'PENDING_AGENT'] },
+        { label: t('Resolved / Closed'), value: stats.resolved, icon: CheckCircle2, className: accent('RESOLVED'), statuses: ['RESOLVED', 'CLOSED'] },
         ...(standard ? [] : [{ label: t('Urgent'), value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', statuses: ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'], priorities: ['URGENT'] }]),
     ];
     // A card is lit only while the table shows exactly the tickets it counts.

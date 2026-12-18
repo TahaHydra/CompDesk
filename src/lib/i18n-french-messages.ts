@@ -1377,6 +1377,9 @@ export const frenchGeneratedMessages: Record<string, string> = {
 
     // Ticket statuses
     'Ticket statuses': 'Statuts des tickets',
+    'Status colors': 'Couleurs des statuts',
+    'Choose a preset color for each status': 'Choisissez une couleur proposée pour chaque statut',
+    'Preview changes here. Saving applies these colors to everyone’s dashboard, tickets and statistics.': 'Vérifiez le rendu ici. Après enregistrement, les couleurs s’appliquent au tableau de bord, aux tickets et aux statistiques de tous les utilisateurs.',
     'Inactivity rules': 'Règles d’inactivité',
     'Automatic status change after inactivity': 'Changement automatique de statut après inactivité',
     'Change a ticket’s status after a period without edits, replies, notes or attachment changes.': 'Changez le statut d’un ticket après un délai sans modification, réponse, note ni changement de pièce jointe.',
