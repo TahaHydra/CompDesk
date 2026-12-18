@@ -69,12 +69,12 @@ export default function DashboardPage() {
     const statCards: StatCard[] = [
         { label: t('Total Tickets'), value: stats.total, icon: Ticket, className: 'text-primary', statuses: [] },
         ...(standard ? [
-            { label: t('New tickets'), value: stats.new, icon: AlertCircle, className: 'text-green-800 dark:text-green-400', statuses: ['NEW'] },
-            { label: t('In progress'), value: stats.open - stats.new, icon: Hourglass, className: 'text-green-800 dark:text-green-400', statuses: ['OPEN'] },
+            { label: t('New tickets'), value: stats.new, icon: AlertCircle, className: 'text-green-500', statuses: ['NEW'] },
+            { label: t('In progress'), value: stats.open - stats.new, icon: Hourglass, className: 'text-green-500', statuses: ['OPEN'] },
         ] : [
             { label: t('Open'), value: stats.open, icon: AlertCircle, className: 'text-blue-800 dark:text-blue-400', statuses: ['NEW', 'OPEN'] },
         ]),
-        { label: t('Pending'), value: stats.pending, icon: Clock, className: 'text-amber-800 dark:text-amber-400', statuses: ['PENDING_USER', 'PENDING_AGENT'] },
+        { label: t('Pending'), value: stats.pending, icon: Clock, className: standard ? 'text-amber-500' : 'text-amber-800 dark:text-amber-400', statuses: ['PENDING_USER', 'PENDING_AGENT'] },
         { label: t('Resolved / Closed'), value: stats.resolved, icon: CheckCircle2, className: standard ? 'text-foreground' : 'text-purple-800 dark:text-purple-400', statuses: ['RESOLVED', 'CLOSED'] },
         ...(standard ? [] : [{ label: t('Urgent'), value: stats.urgent, icon: Flame, className: 'text-rose-700 dark:text-rose-300', statuses: ['NEW', 'OPEN', 'PENDING_USER', 'PENDING_AGENT'], priorities: ['URGENT'] }]),
     ];
@@ -106,7 +106,7 @@ export default function DashboardPage() {
                         className={cn('animate-rise rounded-lg border bg-card p-4 text-left text-card-foreground shadow-sm max-xl:first:col-span-2 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', card === shown && 'border-primary bg-primary/5 hover:border-primary')}
                         style={{ '--i': index } as React.CSSProperties}>
                         {/* The icon stands beside the number, so the label keeps the whole width and is never cut. */}
-                        <span className={cn('block text-sm font-medium', card.statuses.length ? card.className : 'text-muted-foreground')}>{card.label}</span>{' '}
+                        <span className={cn('block text-sm font-semibold', card.statuses.length ? card.className : 'text-muted-foreground')}>{card.label}</span>{' '}
                         <span className="mt-1 flex items-center justify-between gap-2">
                             <span className="text-2xl font-bold tabular-nums">{isLoading ? <span className="inline-block h-7 w-10 animate-pulse rounded bg-muted align-middle" /> : card.value}</span>
                             <card.icon className={cn('h-5 w-5 shrink-0', card.className)} aria-hidden="true" />
