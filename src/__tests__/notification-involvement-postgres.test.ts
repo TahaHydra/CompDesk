@@ -18,7 +18,7 @@ jest.mock('@/lib/email', () => ({
     prepareEmailSender: async () => ({ provider: 'smtp', send: (...args: unknown[]) => mockSend(...args) }),
 }));
 
-import { GET as notifications } from '@/app/api/notifications/route';
+import { GET as notifications, PATCH as markRead, POST as markAllRead } from '@/app/api/notifications/route';
 import { DELETE as unclaim, POST as claim } from '@/app/api/tickets/[id]/assignees/claim/route';
 import { DELETE as unassign, POST as assign } from '@/app/api/tickets/[id]/assignees/route';
 import { POST as addComment } from '@/app/api/tickets/[id]/comments/route';
@@ -120,6 +120,44 @@ suite('ticket notifications follow involvement, not access', () => {
         await db.ticket.deleteMany({});
         await db.emailDelivery.deleteMany({});
         seen = new Set();
+    });
+
+    it('marks one visible event or reminder read per recipient, independently of the 20-item page', async () => {
+        const ticketId = await file();
+        await claimAs('agentA', ticketId);
+        const createdAt = new Date(Date.now() - 60_000);
+        const event = { ticketId, type: 'COMMENT' as const, userId: id('agentB'), createdAt };
+        await db.timelineEvent.createMany({ data: Array.from({ length: 22 }, (_, i) => ({ ...event, content: `Older reply ${i}` })) });
+        const reply = await db.timelineEvent.create({ data: { ...event, createdAt: new Date(), content: 'Shared reply' } });
+        const privateNote = await db.timelineEvent.create({ data: { ...event, type: 'INTERNAL_NOTE', content: 'Private' } });
+        const reminder = await db.ticketReminder.create({ data: { ticketId, userId: id('requester'), scheduledAt: createdAt, deliveredAt: new Date(), status: 'DELIVERED' } });
+        const feed = async () => (await notifications()).json() as Promise<{ unreadCount: number; items: { id: string; unread: boolean }[] }>;
+        const read = (itemId: string, kind = 'event') => markRead(request('/api/notifications', 'PATCH', { id: itemId, kind }));
+
+        as('requester');
+        const before = await feed();
+        expect(before.unreadCount).toBeGreaterThan(20);
+        expect((await read(privateNote.id)).status).toBe(404);
+        expect((await read(reply.id, 'reminder')).status).toBe(404);
+        expect((await markRead(request('/api/notifications', 'PATCH', {}))).status).toBe(400);
+        const duplicate = await Promise.all([read(reply.id), read(reply.id)]);
+        expect(duplicate.map(response => response.status)).toEqual([200, 200]);
+        const after = await feed();
+        expect(after.unreadCount).toBe(before.unreadCount - 1);
+        expect(after.items).toContainEqual(expect.objectContaining({ id: reply.id, unread: false }));
+        expect(after.items).toContainEqual(expect.objectContaining({ id: reminder.id, unread: true }));
+        expect((await read(reminder.id, 'reminder')).status).toBe(200);
+        expect((await feed()).unreadCount).toBe(before.unreadCount - 2);
+
+        as('agentA');
+        expect((await read(reminder.id, 'reminder')).status).toBe(404);
+        expect((await feed()).items).toContainEqual(expect.objectContaining({ id: reply.id, unread: true }));
+        as('requester');
+        expect((await markAllRead()).status).toBe(200);
+        expect((await feed()).unreadCount).toBe(0);
+        expect(await db.notificationRead.count({ where: { userId: id('requester') } })).toBe(0);
+        await db.timelineEvent.create({ data: { ...event, createdAt: new Date(Date.now() + 1000), content: 'Later reply' } });
+        expect((await feed()).unreadCount).toBe(1);
     });
 
     it('applies inactivity rules once, respecting recent conversation activity and the full next delay', async () => {

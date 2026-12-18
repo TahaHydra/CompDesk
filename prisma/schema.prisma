@@ -163,6 +163,7 @@ model User {
   escalatedToTickets      Ticket[]              @relation("TicketEscalatedTo")
   watchedTickets          TicketWatcher[]
   timelineEvents          TimelineEvent[]
+  notificationReads       NotificationRead[]
   groupMemberships        GroupMember[]
   queueMemberships        QueueMember[]
   categoryMemberships     CategoryMember[]
@@ -657,12 +658,25 @@ model TimelineEvent {
   deletedById  String?           @map("deleted_by_id")
   deleteReason String?           @map("delete_reason")
 
+  notificationReads NotificationRead[]
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([ticketId, createdAt])
   @@index([type, createdAt])
   @@map("timeline_events")
+}
+
+/// One person reading an event does not clear it for the other recipients.
+model NotificationRead {
+  userId  String        @map("user_id")
+  eventId String        @map("event_id")
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event   TimelineEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([userId, eventId])
+  @@index([eventId])
+  @@map("notification_reads")
 }
 
 // ── Attachments ────────────────────────────────────────────────
@@ -1001,6 +1015,7 @@ model TicketReminder {
   leaseToken    String?   @map("lease_token")
   leaseUntil    DateTime? @map("lease_until")
   deliveredAt   DateTime? @map("delivered_at")
+  readAt        DateTime? @map("read_at")
   emailAccepted Boolean   @default(false) @map("email_accepted")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")

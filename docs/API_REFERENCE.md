@@ -434,7 +434,7 @@ The same checks as a download on every request: ticket access, attachment visibi
 ## Other internal routes
 
 - `/api/dashboard/stats`
-- `/api/notifications`
+- `GET /api/notifications` returns the 20 most recent visible alerts and the full unread count. `PATCH /api/notifications` with `{"id":"…","kind":"event"}` or `{"id":"…","kind":"reminder"}` marks a single alert read for the signed-in user. `POST /api/notifications` marks all their alerts read.
 - `/api/tags`
 - `/api/canned-responses`
 - `/api/users`

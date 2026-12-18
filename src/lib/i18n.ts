@@ -605,6 +605,7 @@ const french: Record<string, string> = {
     'No notifications yet': 'Aucune notification',
     'Activity on your tickets will show up here': 'L’activité de vos tickets apparaîtra ici',
     'Mark all as read': 'Tout marquer comme lu',
+    'Could not mark notifications as read': 'Impossible de marquer les notifications comme lues',
     'Profile': 'Profil',
     'About': 'À propos',
     'Sign out': 'Se déconnecter',

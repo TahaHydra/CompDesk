@@ -80,14 +80,15 @@ describe('notification read state', () => {
             { id: 'reminder', note: 'Call back', deliveredAt: new Date('2026-10-31T09:00:00Z'), ticketId: 't1', ticket: { id: 't1', key: 'TCK-1', title: 'One', formSchemaSnapshot: null } },
         ]);
         mockPrisma.timelineEvent.findMany.mockResolvedValue([
-            { id: 'new', type: 'COMMENT', content: 'Hi', createdAt: new Date('2026-10-31T11:00:00Z'), user: { name: 'Agent' }, ticket: { id: 't1', key: 'TCK-1', title: 'One', formSchemaSnapshot: null } },
+            { id: 'new', type: 'COMMENT', content: 'Hi', notificationReads: [], createdAt: new Date('2026-10-31T11:00:00Z'), user: { name: 'Agent' }, ticket: { id: 't1', key: 'TCK-1', title: 'One', formSchemaSnapshot: null } },
+            { id: 'opened', type: 'COMMENT', content: 'Read this', notificationReads: [{ userId: 'super' }], createdAt: new Date('2026-10-31T10:30:00Z'), user: { name: 'Agent' }, ticket: { id: 't1', key: 'TCK-1', title: 'One', formSchemaSnapshot: null } },
             { id: 'old', type: 'CREATED', content: 'Ticket created', createdAt: new Date('2026-10-31T08:00:00Z'), user: { name: 'User' }, ticket: { id: 't1', key: 'TCK-1', title: 'One', formSchemaSnapshot: null } },
         ]);
     });
 
     it('marks each item read or unread against the last time the user marked all as read', async () => {
         const body = await (await getNotifications()).json();
-        expect(Object.fromEntries(body.items.map((item: { id: string; unread: boolean }) => [item.id, item.unread]))).toEqual({ new: true, old: false, reminder: false });
+        expect(Object.fromEntries(body.items.map((item: { id: string; unread: boolean }) => [item.id, item.unread]))).toEqual({ new: true, opened: false, old: false, reminder: false });
         expect(body.unreadCount).toBe(1);
     });
 });

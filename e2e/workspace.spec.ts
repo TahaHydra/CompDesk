@@ -1095,6 +1095,48 @@ test('a rejected reply leaves no public file and the owner can retry as an inter
     expect(await prisma.timelineEvent.count({ where: { ticketId: id, type: 'COMMENT' } })).toBe(0);
 });
 
+test('opening a notification clears only its dot and persists after navigation and reload', async ({ browser }) => {
+    const ticketId = await fileTicket(browser, 'Unread notifications', 'Hardware');
+    const { requesterId } = await prisma.ticket.findUniqueOrThrow({ where: { id: ticketId } });
+    const author = await prisma.user.findUniqueOrThrow({ where: { email: people.superAdmin.email } });
+    const page = await openAs(browser, 'requester');
+    expect((await page.request.post('/api/notifications', { headers: { Origin: origin } })).ok()).toBe(true);
+    await prisma.timelineEvent.createMany({
+        data: ['First response', 'Second response'].map(content => ({ ticketId, userId: author.id, type: 'COMMENT' as const, content })),
+    });
+    await prisma.ticketReminder.create({ data: {
+        ticketId, userId: requesterId, note: 'Follow up tomorrow', status: 'DELIVERED', scheduledAt: new Date(), deliveredAt: new Date(),
+    } });
+    await page.goto('/dashboard');
+    const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+    const unread = page.getByRole('img', { name: 'Unread' });
+    const header = page.getByRole('heading', { name: 'Notifications', exact: true }).locator('..');
+    const link = (text: string) => page.getByRole('link').filter({ hasText: text });
+    await bell.click();
+    await expect(unread).toHaveCount(3);
+    await expect(header.getByText('3', { exact: true })).toBeVisible();
+    await link('First response').click();
+    await expect(page).toHaveURL(new RegExp(`/tickets/${ticketId}$`));
+    await bell.click();
+    await expect(unread).toHaveCount(2);
+    await expect(header.getByText('2', { exact: true })).toBeVisible();
+    await expect(link('First response')).toBeVisible();
+    await expect(link('First response').getByRole('img', { name: 'Unread' })).toHaveCount(0);
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/notifications') && r.request().method() === 'PATCH' && r.request().postDataJSON().kind === 'reminder');
+    await link('Follow up tomorrow').press('Enter');
+    expect((await saved).ok()).toBe(true);
+    await page.reload();
+    await bell.click();
+    await expect(unread).toHaveCount(1);
+    await expect(header.getByText('1', { exact: true })).toBeVisible();
+    await expect(link('Second response').getByRole('img', { name: 'Unread' })).toBeVisible();
+    const markedAll = page.waitForResponse(r => r.url().endsWith('/api/notifications') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Mark all as read' }).click();
+    expect((await markedAll).ok()).toBe(true);
+    await expect(unread).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mark all as read' })).toHaveCount(0);
+});
+
 test('conversation separates incoming replies, quoted answers and private notes in both themes', async ({ browser }) => {
     const id = await fileTicket(browser, 'Conversation', 'Hardware');
     const { requesterId } = await prisma.ticket.findUniqueOrThrow({ where: { id } });

@@ -82,7 +82,7 @@ describe('notification authorization', () => {
         mockAuth.mockResolvedValue({ user: { id: 'requester', role: 'USER' } });
         mockPrisma.timelineEvent.findMany.mockResolvedValue([{
             id: 'removed', type: 'COMMENT', content: 'removed-sensitive-comment', deletedAt: new Date(),
-            createdAt: new Date(), user: { name: 'Agent' }, ticket: { id: 'ticket', key: 'TCK-1', title: 'Title' },
+            createdAt: new Date(), notificationReads: [], user: { name: 'Agent' }, ticket: { id: 'ticket', key: 'TCK-1', title: 'Title' },
         }]);
         const response = await getNotifications();
         expect(response.status).toBe(200);

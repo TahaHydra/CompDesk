@@ -5,13 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useSession, signOut } from 'next-auth/react';
 import type { Session } from 'next-auth';
 import type { LucideIcon } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { localizedBrandingText } from '@/lib/branding-schema';
 import { formatRole } from '@/lib/ticket-display';
 import { notificationText } from '@/lib/notification-text';
 import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/use-toast';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
@@ -52,7 +53,7 @@ import {
     Info,
     Github,
 } from 'lucide-react';
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
@@ -65,6 +66,20 @@ import { useLanguage } from '@/components/providers/language-provider';
 import { installInteractionLockGuard } from '@/lib/browser-interaction';
 import { formatDistanceToNow } from 'date-fns';
 import { fr } from 'date-fns/locale';
+
+interface NotificationItem {
+    id: string;
+    type: string;
+    content: string | null;
+    createdAt: string;
+    unread: boolean;
+    userName: string;
+    ticketId: string;
+    ticketKey: string;
+    ticketTitle: string;
+}
+
+type NotificationFeed = { items: NotificationItem[]; unreadCount: number };
 
 interface NavigationItem {
     href: string;
@@ -184,21 +199,55 @@ export default function AppShell({
         }
     }, [mobileOpen]);
 
-    const { data: notifications } = useQuery({
-        queryKey: ['notifications'],
-        queryFn: async () => {
-            const res = await fetch('/api/notifications');
-            if (!res.ok) return { items: [], unreadCount: 0 };
+    const notificationKey = ['notifications', session.user.id];
+    const { data: notifications } = useQuery<NotificationFeed>({
+        queryKey: notificationKey,
+        queryFn: async ({ signal }) => {
+            const res = await fetch('/api/notifications', { signal });
+            if (!res.ok) throw new Error('Failed to load notifications');
             return res.json();
         },
         refetchInterval: 30000,
         enabled: !!session?.user,
     });
 
-    const markAllRead = useCallback(async () => {
-        await fetch('/api/notifications', { method: 'POST' });
-        queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    }, [queryClient]);
+    const markRead = useMutation({
+        mutationKey: notificationKey,
+        mutationFn: async (item: NotificationItem | null) => {
+            const response = await fetch('/api/notifications', item ? {
+                method: 'PATCH',
+                keepalive: true,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: item.id, kind: item.type === 'REMINDER' ? 'reminder' : 'event' }),
+            } : { method: 'POST' });
+            if (!response.ok) throw new Error('Failed to mark notification as read');
+        },
+        onMutate: async (item) => {
+            await queryClient.cancelQueries({ queryKey: notificationKey });
+            queryClient.setQueryData<NotificationFeed>(notificationKey, (feed) => {
+                if (!feed) return feed;
+                let unreadCount = feed.unreadCount;
+                const items = feed.items.map((row) => {
+                    if (!row.unread || (item && (row.id !== item.id || row.type !== item.type))) return row;
+                    unreadCount--;
+                    return { ...row, unread: false };
+                });
+                // The server count includes unread items older than the 20 shown in the menu.
+                return { items, unreadCount: item ? Math.max(0, unreadCount) : 0 };
+            });
+        },
+        onError: () => toast({ title: t('Could not mark notifications as read'), variant: 'destructive' }),
+        onSettled: () => {
+            if (queryClient.isMutating({ mutationKey: notificationKey }) === 1) {
+                return queryClient.invalidateQueries({ queryKey: notificationKey });
+            }
+        },
+    });
+
+    const openNotification = (item: NotificationItem) => {
+        setNotifOpen(false);
+        if (item.unread) markRead.mutate(item);
+    };
 
     const unreadCount = notifications?.unreadCount ?? 0;
 
@@ -389,7 +438,7 @@ export default function AppShell({
                                         {unreadCount > 0 ? <span className="rounded-full bg-primary px-1.5 text-xs font-semibold leading-5 text-primary-foreground">{unreadCount > 99 ? '99+' : unreadCount}</span> : null}
                                     </div>
                                     {unreadCount > 0 && (
-                                        <Button variant="ghost" size="sm" className="shrink-0 text-xs text-primary" onClick={markAllRead}>
+                                        <Button variant="ghost" size="sm" className="shrink-0 text-xs text-primary" onClick={() => markRead.mutate(null)}>
                                             {t('Mark all as read')}
                                         </Button>
                                     )}
@@ -404,13 +453,14 @@ export default function AppShell({
                                         </div>
                                     ) : (
                                         <div className="divide-y">
-                                            {notifications.items.map((n: any) => {
+                                            {notifications.items.map((n) => {
                                                 const { title, detail } = notificationText(n, t, language, statusMode);
                                                 return (
                                                     <Link
-                                                        key={n.id}
+                                                        key={`${n.type}-${n.id}`}
                                                         href={`/tickets/${n.ticketId}`}
-                                                        onClick={() => setNotifOpen(false)}
+                                                        onClick={() => openNotification(n)}
+                                                        onAuxClick={(event) => { if (event.button === 1) openNotification(n); }}
                                                         className={cn('flex items-start gap-3 px-4 py-3 transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none', n.unread && 'bg-primary/[0.05]')}
                                                     >
                                                         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">{notificationIcon(n.type)}</span>
