@@ -161,6 +161,23 @@ Super Admin only. Multipart `file` upload, maximum 5 MB. PNG, JPEG, WebP, GIF, a
 
 Super Admin only. Removes an unreferenced uploaded icon. Deletion returns `409` while a saved dashboard link still uses the file; remove or replace the icon in Settings first.
 
+## Ticket status colors and inactivity rules
+
+Super Admins can submit either key to `PATCH /api/settings`. Omit a key to keep its value. This example saves a color and a disabled rule.
+
+```json
+{
+  "ticket_status_colors": { "OPEN": "blue" },
+  "ticket_inactivity_rules": [
+    { "from": "RESOLVED", "to": "CLOSED", "delay": 7, "unit": "days", "enabled": false }
+  ]
+}
+```
+
+- Colors replace the override map. Use stored ticket statuses as keys and choose `slate`, `blue`, `cyan`, `green`, `amber`, `orange`, `red`, `pink` or `violet`. Use `{}` to restore defaults.
+- Rules replace the entire list. Use `[]` to remove all rules. Each starting status or `ALL` may appear once. Choose a valid destination for the selected mode. A delay is an integer from 1 to 3650 in `hours` or `days`. Withdrawn tickets are excluded. See [Inactivity rules](USER_GUIDE.md#inactivity-rules) for scope and precedence.
+- `GET /api/settings` returns the stored values as JSON strings when present. The rules value contains `actorId`, `mode` and `rules`. Only send the `rules` array back when updating it. The server records the authenticated Super Admin and effective status mode.
+
 ## Ticket numbering
 
 Ticket numbering is saved through `PATCH /api/settings`, Super Admin only. Each key is optional, and one that is not sent keeps its value.

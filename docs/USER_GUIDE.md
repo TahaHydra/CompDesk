@@ -24,6 +24,8 @@ Filters and order stay while the browser tab is open, also after opening a ticke
 
 On the dashboard, select a number such as **In progress** to show those tickets in the table below. Select it again to show every ticket.
 
+The footer shows the visible range and the total after filtering. Hover over a ticket title or focus it with the keyboard to preview its description, the answers marked **Show in ticket details** that you can see, and the latest public reply. Use the down arrow to move into the preview and Escape to dismiss it. On a phone, tap the title and then **Open ticket**.
+
 ## Statistics
 
 Open **Statistics** in the sidebar. Requesters do not see this page unless a Super Admin turns on **Settings → Features → Statistics for requesters**, and then see only their own requests. Staff see the same departments as in **Department Inbox**, including access through groups. Super Admins see every department.
@@ -307,6 +309,20 @@ Canned responses remain reusable comment text for agents. They do not define tic
 ### Privacy: Super Admin → Settings → Privacy
 
 Choose who can see each person's email address, preferred language and job title: **Higher roles only** (default), **Same role and higher**, **All staff**, or **Everyone**. A preview shows what, for example, a requester sees on an agent's card before you save. Name, photo, role and the relevant department are always visible. Details are only ever shown for people someone already works with, a department admin counts as an administrator only in the departments they administer, and Super Admins always see everything. **Ticket requesters** (on by default) lets staff who can open a ticket always see its requester's details, even a colleague with the same role: an agent handling a ticket another agent submitted can still email them. A small internal team can simply set **Email address → Everyone**. Super Admins can also set anyone's job title in **Admin → Users**.
+
+### Status colors
+
+In **Settings → Ticket statuses → Status colors**, a Super Admin can preview a color for each status and save the palette for everyone. **Restore defaults** resets the choices when you save. The standard mode uses one color for both kinds of Pending. The classic mode keeps separate choices for Pending User and Pending Agent. The combined **Resolved / Closed** dashboard card uses the Resolved color.
+
+### Inactivity rules
+
+In **Settings → Ticket statuses → Inactivity rules**, choose **Add rule**, select a starting status, a delay in hours or days and a new status. Enable the rule and choose **Save rules**. New rules start disabled. Only Super Admins can configure them.
+
+- Rules cover all departments, including tickets that were already inactive when the rule was saved. CompDesk checks up to 25 eligible tickets every five minutes. Large backlogs may take several checks.
+- Ticket edits, public replies, internal notes, changes to comments and changes to attachments restart the delay. Opening a ticket or following it does not. Each automatic status change starts a fresh delay for the next rule.
+- Use each starting status once. An enabled rule for a particular status takes priority over **All statuses**, even if its delay is longer. Only transitions allowed by the current mode can run. Rules cannot form a loop or change withdrawn tickets. Review any rule that can reopen closed tickets.
+- Changing status modes pauses rules saved for the other mode. Review and save the rules for the new mode. They also stop running if the Super Admin who saved them is deactivated or loses that role. Another Super Admin can save the rules to take responsibility for them.
+- Automatic changes appear in the ticket history and the audit log. Disabling a rule stops future changes. It does not undo earlier ones.
 
 ### Priority and severity colors: Super Admin → Settings → Priority and severity
 
