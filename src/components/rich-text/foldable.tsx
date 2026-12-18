@@ -63,7 +63,7 @@ export function Foldable({ fold, more, less, children, className }: {
                 <Surrounding.Provider value={unfold}><div ref={content}>{children}</div></Surrounding.Provider>
             </div>
             {cut !== null ? (
-                <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={id} onClick={toggle} className="-ml-3 mt-1 gap-1 text-primary hover:text-primary print:hidden">
+                <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={id} onClick={toggle} className="-ml-3 mt-1 h-auto min-h-8 gap-1 whitespace-normal text-left text-primary hover:text-primary print:hidden">
                     <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />{open ? less : more}
                 </Button>
             ) : null}

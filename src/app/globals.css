@@ -291,6 +291,13 @@
     38%, 50% { transform: translateX(4px); }
 }
 
+/* Links and expand buttons can sit on two layers of tint inside a quoted reply. */
+@layer components {
+    [data-conversation-author] :is(a, button).text-primary {
+        color: color-mix(in srgb, hsl(var(--foreground)) 65%, hsl(var(--primary)));
+    }
+}
+
 /* Formatted message editor (src/components/rich-text). Only layout: content colors come from presets. */
 @layer components {
     .rich-editor ul { list-style: disc; padding-left: 1.25rem; }

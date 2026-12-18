@@ -1095,6 +1095,61 @@ test('a rejected reply leaves no public file and the owner can retry as an inter
     expect(await prisma.timelineEvent.count({ where: { ticketId: id, type: 'COMMENT' } })).toBe(0);
 });
 
+test('conversation separates incoming replies, quoted answers and private notes in both themes', async ({ browser }) => {
+    const id = await fileTicket(browser, 'Conversation', 'Hardware');
+    const { requesterId } = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    await prisma.timelineEvent.create({ data: { ticketId: id, userId: requesterId, type: 'COMMENT', content: 'Can I retry now?' } });
+    const staff = await openAs(browser, 'superAdmin');
+    await staff.goto(`/tickets/${id}`);
+    const reply = staff.getByRole('textbox', { name: 'Reply', exact: true });
+    const publicMode = staff.getByRole('button', { name: 'Public Reply', exact: true });
+    const privateMode = staff.getByRole('button', { name: 'Internal Note', exact: true });
+    await expect(publicMode).toHaveAttribute('aria-pressed', 'true');
+    await reply.click();
+    await reply.evaluate((editor) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', Array.from({ length: 8 }, (_, i) => `Diagnostic line ${i + 1}`).join('\n'));
+        editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    });
+    await expect(reply.locator('blockquote')).toBeVisible();
+    await staff.keyboard.type('Please retry.');
+    await staff.getByRole('button', { name: 'Send Reply' }).click();
+    const own = staff.locator('[data-conversation-author="self"]').filter({ hasText: 'Please retry.' });
+    await expect(own.locator('blockquote')).toContainText('Diagnostic line 8');
+    await expect(own.locator('blockquote')).not.toContainText('Please retry.');
+    await privateMode.click();
+    await expect(publicMode).toHaveAttribute('aria-pressed', 'false');
+    await expect(privateMode).toHaveAttribute('aria-pressed', 'true');
+    await staff.getByRole('textbox', { name: 'Internal note' }).fill('For support only.');
+    await staff.getByRole('button', { name: 'Add Note' }).click();
+    const note = staff.locator('[data-conversation-author="self"]').filter({ hasText: 'For support only.' });
+    await expect(note).toContainText('Internal Note');
+    await publicMode.click();
+    await expect(reply).toBeVisible();
+    const incoming = staff.locator('[data-conversation-author="other"]');
+    await expect(incoming).toContainText('Requester');
+    for (const dark of [false, true]) {
+        await staff.evaluate((enabled) => document.documentElement.classList.toggle('dark', enabled), dark);
+        const colors = await Promise.all([incoming, own, note].map((row) =>
+            row.evaluate((element) => getComputedStyle(element.lastElementChild!).backgroundColor)));
+        expect(new Set(colors).size).toBe(3);
+        expect(colors).not.toContain('rgba(0, 0, 0, 0)');
+        await expectAccessible(staff);
+    }
+    const customer = await openAs(browser, 'requester', 'fr', { width: 360, height: 800 });
+    await customer.goto(`/tickets/${id}`);
+    await expect(customer.locator('[data-conversation-author="other"] blockquote')).toContainText('Diagnostic line 8');
+    await expect(customer.locator('[data-conversation-author="self"]')).toContainText('Can I retry now?');
+    await expect(customer.getByText('For support only.')).toHaveCount(0);
+    await expect(customer.getByRole('button', { name: 'Note interne' })).toHaveCount(0);
+    const expand = customer.getByRole('button', { name: 'Afficher tout le contenu cité' });
+    await expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(await stickingOut(customer)).toEqual([]);
+    await expand.click();
+    await expect(customer.getByRole('button', { name: 'Masquer le contenu cité' })).toBeVisible();
+    expect(await stickingOut(customer)).toEqual([]);
+});
+
 test('a file-only draft survives a failed send and can be retried privately', async ({ browser }) => {
     const id = await fileTicket(browser, `Draft retry ${Date.now()}`, 'Hardware');
     const staff = await openAs(browser, 'superAdmin');
@@ -1109,7 +1164,7 @@ test('a file-only draft survives a failed send and can be retried privately', as
     await expect(staff.getByText('Offline', { exact: true }).first()).toBeVisible();
     expect(uploads).toHaveLength(1);
     expect(await prisma.attachment.count({ where: { ticketId: id } })).toBe(0);
-    await staff.getByRole('button', { name: 'Public Reply' }).click();
+    await staff.getByRole('button', { name: 'Internal Note' }).click();
     await staff.getByRole('button', { name: 'Add Note' }).click();
     await expect.poll(() => prisma.attachment.count({ where: { ticketId: id, isInternal: true } })).toBe(1);
     expect(uploads).toHaveLength(1);
@@ -1174,7 +1229,7 @@ test('a screenshot drafted publicly stays private when the agent sends an intern
     await expect(reply.locator('img')).toBeVisible();
     expect(uploads).toHaveLength(0);
     await requesterView();
-    await staff.getByRole('button', { name: 'Public Reply' }).click();
+    await staff.getByRole('button', { name: 'Internal Note' }).click();
     await expect(staff.getByRole('textbox', { name: 'Internal note' }).locator('img')).toHaveAttribute('src', /^blob:/);
     await requesterView();
     expect(uploads).toHaveLength(0);

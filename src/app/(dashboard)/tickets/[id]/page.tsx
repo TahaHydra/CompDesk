@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -17,7 +16,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDestructiveAction } from '@/components/ui/confirm-destructive-action';
 import {
     Bell, BellOff, ArrowLeft, MessageSquare, User, AlertTriangle,
-    Send, Eye, Shield, XCircle, ArrowUpCircle,
+    Send, Eye, LockKeyhole, Shield, XCircle, ArrowUpCircle,
     Paperclip, Trash2, Upload,
     Hand, Pencil, X, Check, ChevronDown,
     RotateCcw, Info, FileText, AlignLeft,
@@ -392,32 +391,51 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
         const showDeleteBtn = canDeleteTimelineEvent(event);
         const isEdited = event.metadata?.edited;
         const isDeleted = Boolean(event.deletedAt);
+        const own = Boolean(event.userId && event.userId === session?.user?.id);
+        const note = event.type === 'INTERNAL_NOTE';
+        const reply = !compact && !note;
+        const tag = !compact && !own ? authorTag(event) : null;
 
         return (
             <div
                 key={event.id}
-                data-conversation-author={compact ? undefined : event.userId === session?.user?.id ? 'self' : 'other'}
+                data-conversation-author={compact ? undefined : own ? 'self' : 'other'}
                 className={cn(
-                    'flex gap-3 animate-fade-in',
-                    !compact && 'w-full sm:max-w-[90%] rounded-lg border p-3',
-                    !compact && (event.userId === session?.user?.id ? 'ml-auto bg-primary/5 border-primary/20 flex-row-reverse' : 'mr-auto bg-muted/30'),
-                    event.type === 'INTERNAL_NOTE' && 'bg-amber-50 dark:bg-amber-950/20 p-3 rounded-lg border border-amber-200 dark:border-amber-800',
-                    compact && event.type !== 'INTERNAL_NOTE' && 'rounded-lg border bg-muted/20 p-3'
+                    'flex animate-fade-in',
+                    compact && 'gap-3 rounded-lg border bg-muted/20 p-3',
+                    note && 'sm:mx-10',
+                    reply && 'max-w-full gap-2 sm:max-w-[86%]',
+                    reply && (own ? 'ml-auto flex-row-reverse' : 'mr-auto'),
+                    reply && (isEditing ? 'w-full' : 'w-fit')
                 )}
             >
-                <Avatar className={cn('shrink-0 mt-0.5', compact ? 'h-7 w-7' : 'h-8 w-8')}>
-                    <AvatarFallback className="text-xs bg-gradient-to-br from-indigo-500 to-purple-600 text-white">
-                        {event.user?.name?.split(' ').map((n: string) => n[0]).join('') ?? '?'}
-                    </AvatarFallback>
-                </Avatar>
-                <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
+                {!note && (
+                    <Avatar className={cn('shrink-0 mt-0.5 h-7 w-7', !compact && 'sm:h-8 sm:w-8')}>
+                        <AvatarFallback className="text-xs bg-gradient-to-br from-indigo-500 to-purple-600 text-white">
+                            {event.user?.name?.split(' ').map((n: string) => n[0]).join('') ?? '?'}
+                        </AvatarFallback>
+                    </Avatar>
+                )}
+                <div className={cn(
+                    'min-w-0 flex-1',
+                    !compact && 'rounded-lg border p-2.5 sm:p-3',
+                    note && 'border-amber-200 border-l-[3px] border-l-amber-500 bg-amber-50 dark:border-amber-400/30 dark:border-l-amber-400 dark:bg-amber-400/10',
+                    reply && 'shadow-sm',
+                    reply && (own
+                        ? 'rounded-tr-sm border-primary/30 bg-primary/[0.14]'
+                        : 'rounded-tl-sm border-teal-600/30 bg-teal-500/[0.16] dark:border-teal-400/30 dark:bg-teal-400/[0.16]')
+                )}>
+                    <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1', !compact && 'mb-1')}>
+                        {note && (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                                <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" /> {t('Internal Note')}
+                            </span>
+                        )}
                         <PersonName person={event.user} ticketId={ticket.id} hint={ticket.peopleHints?.[event.userId]} className="text-sm font-medium" />
-                        {!compact && event.userId === session?.user?.id ? <Badge variant="outline" className="text-xs">{t('You')}</Badge> : null}
-                        {!compact && event.userId !== session?.user?.id && authorTag(event) ? <Badge variant="secondary" className="text-xs font-normal">{t(authorTag(event)!)}</Badge> : null}
-                        {event.type === 'INTERNAL_NOTE' && (
-                            <Badge variant="outline" className="text-xs text-amber-600 border-amber-300">
-                                <Eye className="h-3 w-3 mr-1" /> {t("Internal")}
+                        {!compact && own && <Badge variant="outline" className="bg-card text-xs">{t('You')}</Badge>}
+                        {tag && (
+                            <Badge variant="secondary" className={cn('text-xs font-normal', !note && 'bg-teal-500/15 text-teal-950 dark:bg-teal-400/15 dark:text-teal-100')}>
+                                {t(tag)}
                             </Badge>
                         )}
                         {event.type === 'ESCALATED' && (
@@ -435,45 +453,42 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                             <Badge variant="secondary" className="text-xs">{t("Priority")}</Badge>
                         )}
                         {isEdited && (
-                            <span className="text-xs text-muted-foreground italic">{t("(edited)")}</span>
+                            <span className="text-xs text-foreground/75 italic">{t("(edited)")}</span>
                         )}
                         {isDeleted && (
-                            <Badge variant="outline" className="text-xs text-muted-foreground">
+                            <Badge variant="outline" className="text-xs text-foreground/75">
                                 {event.deletedBy?.name
                                     ? t('Deleted by {name} · {time}', { name: event.deletedBy.name, time: formatDateMinute(event.deletedAt, language) })
                                     : t('Deleted')}
                             </Badge>
                         )}
                         {isDeleted && session?.user?.role === 'SUPER_ADMIN' && (
-                            <span className="text-xs text-muted-foreground italic">{t('Original text visible to Super Admins only')}</span>
+                            <span className="text-xs text-foreground/75 italic">{t('Original text visible to Super Admins only')}</span>
                         )}
-                        <span className="text-xs text-muted-foreground">
-                            {formatDateMinute(event.createdAt, language)}
-                        </span>
-
-                        {(showEditBtn || showDeleteBtn) && !isEditing && (
-                            <div className="ml-auto flex gap-1">
-                                {showEditBtn && (
-                                    <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary" aria-label={t('Edit message')}
-                                        onClick={() => { setEditingEventId(event.id); setEditContent(event.content || ''); setEditRich(formattedVersion(event.metadata?.rich, event.content)); }}>
-                                        <Pencil className="h-3 w-3" />
-                                    </Button>
-                                )}
-                                {showDeleteBtn && (
-                                    <ConfirmDestructiveAction
-                                        title={t("Remove timeline entry?")}
-                                        description={t("Everyone will see a \"Deleted\" placeholder instead of this message. Super Admins can still read the original text for audit purposes.")}
-                                        pending={deleteComment.isPending}
-                                        onConfirm={() => deleteComment.mutate(event.id)}
-                                        trigger={
-                                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-destructive" aria-label={t("Remove timeline entry")}>
-                                                <Trash2 className="h-3 w-3" />
-                                            </Button>
-                                        }
-                                    />
-                                )}
-                            </div>
-                        )}
+                        <div className={cn('flex flex-wrap items-center justify-end gap-x-1', !compact && 'ml-auto')}>
+                            <time dateTime={event.createdAt} className={cn('text-xs', compact ? 'text-muted-foreground' : 'text-foreground/75')}>
+                                {formatDateMinute(event.createdAt, language)}
+                            </time>
+                            {!isEditing && showEditBtn && (
+                                <Button variant="ghost" size="icon" className="h-6 w-6 text-foreground/75 hover:text-primary" aria-label={t('Edit message')}
+                                    onClick={() => { setEditingEventId(event.id); setEditContent(event.content || ''); setEditRich(formattedVersion(event.metadata?.rich, event.content)); }}>
+                                    <Pencil className="h-3 w-3" />
+                                </Button>
+                            )}
+                            {!isEditing && showDeleteBtn && (
+                                <ConfirmDestructiveAction
+                                    title={t("Remove timeline entry?")}
+                                    description={t("Everyone will see a \"Deleted\" placeholder instead of this message. Super Admins can still read the original text for audit purposes.")}
+                                    pending={deleteComment.isPending}
+                                    onConfirm={() => deleteComment.mutate(event.id)}
+                                    trigger={
+                                        <Button variant="ghost" size="icon" className="h-6 w-6 text-foreground/75 hover:text-destructive" aria-label={t("Remove timeline entry")}>
+                                            <Trash2 className="h-3 w-3" />
+                                        </Button>
+                                    }
+                                />
+                            )}
+                        </div>
                     </div>
 
                     {isEditing ? (
@@ -586,8 +601,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     {/* Opening request: author and original submitted content */}
                     <Card className="overflow-hidden border border-primary/15 shadow-sm">
                         <CardHeader className="flex flex-row items-center gap-3 bg-primary/5 pb-4">
-                            <Avatar className="h-10 w-10 shrink-0"><AvatarFallback className="bg-primary text-primary-foreground">{ticket.requester?.name?.split(' ').map((name: string) => name[0]).join('') || '?'}</AvatarFallback></Avatar>
-                            <div className="min-w-0"><p className="text-xs text-muted-foreground">{t('Requested by')}</p><p className="break-words font-semibold text-primary"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></p><time className="text-xs text-muted-foreground" dateTime={ticket.createdAt}>{formatDateMinute(ticket.createdAt, language)}</time></div>
+                            <Avatar className="h-10 w-10 shrink-0"><AvatarFallback className="bg-primary text-primary-foreground dark:bg-[var(--primary-readable)]">{ticket.requester?.name?.split(' ').map((name: string) => name[0]).join('') || '?'}</AvatarFallback></Avatar>
+                            <div className="min-w-0"><p className="text-xs text-muted-foreground">{t('Requested by')}</p><p className="break-words font-semibold text-primary dark:text-[color:var(--primary-readable)]"><PersonName person={ticket.requester} ticketId={ticket.id} hint={ticket.peopleHints?.[ticket.requesterId]} /></p><time className="text-xs text-muted-foreground" dateTime={ticket.createdAt}>{formatDateMinute(ticket.createdAt, language)}</time></div>
                         </CardHeader>
                         <CardContent className="space-y-3 p-6"><CardTitle className="flex items-center gap-2"><AlignLeft className="h-4 w-4 text-primary" aria-hidden="true" /> {t('Description')}</CardTitle>{ticket.description ? <MessageText text={ticket.description} rich={ticket.descriptionRich} images={inlineImages} onOpenImage={setViewingAttachmentId} /> : <p className="text-sm text-muted-foreground">{t('No description provided')}</p>}</CardContent>
                     </Card>
@@ -623,33 +638,33 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                     )}
 
                     {/* Conversation */}
-                    <Card className="border-0 shadow-sm">
-                        <CardHeader className="pb-3">
+                    <Card>
+                        <CardHeader className="px-3 py-4 sm:px-5">
                             <CardTitle className="flex items-center gap-2">
-                                <MessageSquare className="h-4 w-4 text-primary" /> {t("Conversation")}
+                                <MessageSquare className="h-4 w-4 text-primary" aria-hidden="true" /> {t("Conversation")}
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="space-y-4">
+                        <div className="space-y-3.5 border-y bg-muted/70 p-3 dark:bg-background sm:p-5">
                             {conversationEvents.length > 0 ? (
                                 conversationEvents.map((event: any) => renderTimelineEntry(event))
                             ) : (
                                 <EmptyState icon={MessageSquare} className="py-8">{t("No conversation yet.")}</EmptyState>
                             )}
+                        </div>
 
-                            {/* Comment input */}
-                            <Separator className="my-4" />
+                        <CardContent className="p-3 sm:px-5 sm:pb-4">
                             {!canReply ? <p className="rounded-lg bg-muted/50 px-4 py-3 text-sm text-muted-foreground">{t('You can read this ticket because it is shared with your team. Only its requester, support and colleagues allowed to reply can answer.')}</p> : <div className="space-y-3">
                                 {isAgent && ticket.status !== 'WITHDRAWN' && (
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <Button
-                                            variant={isInternal ? 'default' : 'outline'}
-                                            size="sm"
-                                            onClick={() => setIsInternal(!isInternal)}
-                                            disabled={addComment.isPending}
-                                            className={isInternal ? 'bg-amber-500 hover:bg-amber-600' : undefined}
-                                        >
-                                            <Eye className="h-3.5 w-3.5 mr-1" />
-                                            {t(isInternal ? 'Internal Note' : 'Public Reply')}
+                                    <div className="flex flex-wrap items-center gap-1">
+                                        <Button type="button" variant="ghost" size="sm" aria-pressed={!isInternal}
+                                            onClick={() => setIsInternal(false)} disabled={addComment.isPending}
+                                            className="gap-1.5 px-2 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-accent-foreground">
+                                            <Eye className="h-3.5 w-3.5" aria-hidden="true" /> {t('Public Reply')}
+                                        </Button>
+                                        <Button type="button" variant="ghost" size="sm" aria-pressed={isInternal}
+                                            onClick={() => setIsInternal(true)} disabled={addComment.isPending}
+                                            className="gap-1.5 px-2 text-xs text-muted-foreground aria-pressed:bg-amber-100 aria-pressed:font-semibold aria-pressed:text-amber-900 dark:aria-pressed:bg-amber-400/15 dark:aria-pressed:text-amber-200">
+                                            <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" /> {t('Internal Note')}
                                         </Button>
                                         <SavedRepliesMenu draft={comment} onInsert={insertIntoComment} disabled={addComment.isPending} />
                                     </div>
@@ -684,8 +699,8 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
                                         />
                                     </>}
                                     actions={
-                                        <Button onClick={() => addComment.mutate()} disabled={!canSend} className={cn('h-8 gap-2', isInternal && 'bg-amber-500 hover:bg-amber-600')} size="sm">
-                                            <Send className="h-3.5 w-3.5" />
+                                        <Button onClick={() => addComment.mutate()} disabled={!canSend} className={cn('h-8 gap-2', isInternal && 'bg-amber-400 text-amber-950 hover:bg-amber-500 dark:bg-amber-400 dark:hover:bg-amber-500')} size="sm">
+                                            {isInternal ? <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
                                             {t(isInternal ? 'Add Note' : 'Send Reply')}
                                         </Button>
                                     }

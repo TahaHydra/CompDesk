@@ -92,7 +92,9 @@ Visible required fields and configured rules are shown in the browser, then inde
 
 Agents and administrators keep their requests in **My Tickets** alongside their current assignments. **All permitted** and the dashboard include both personal requests and department work. **Departments** and **Department Inbox** show only tickets you can handle. If you request help from a department or category you do not handle, you can still read and answer public replies. You can read internal notes only where you have staff access, including through an organization.
 
-You can add public comments and view notifications. You are told about replies and changes on your own tickets; internal notes are never shown or sent to end users. See [Notifications](#notifications).
+In **Conversation**, your public replies appear on the right with a **You** label and a tint of your organization's primary color. Other people's replies appear on the left in teal. Staff with permission to read internal notes see them in amber with a lock and the **Internal Note** label.
+
+You can add public comments and view notifications. You are told about replies and changes on your own tickets. End users never see or receive internal notes. See [Notifications](#notifications).
 
 **My team.** If your administrator put you in a team, **Who can see this ticket?** in the new ticket form names the colleagues who will be able to read it, and you can change it later in the ticket's details. If you may see your colleagues' tickets, **My team** beside **My Tickets** lists them. You are not told about their updates unless you select **Follow** on a ticket or answer it.
 
