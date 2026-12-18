@@ -26,6 +26,8 @@ import { PUT as follow } from '@/app/api/tickets/[id]/follow/route';
 import { GET as openTicket, PATCH as patchTicket } from '@/app/api/tickets/[id]/route';
 import { GET as listTickets, POST as createTicket } from '@/app/api/tickets/route';
 import { processEmailDeliveries } from '@/lib/email-delivery-worker';
+import { processInactiveTickets } from '@/lib/ticket-inactivity-worker';
+import { INACTIVITY_SETTING } from '@/lib/ticket-inactivity';
 import { ensureSystemDefaultTemplate } from '@/lib/ticket-form/service';
 
 const suite = testDatabaseUrl ? describe : describe.skip;
@@ -118,6 +120,39 @@ suite('ticket notifications follow involvement, not access', () => {
         await db.ticket.deleteMany({});
         await db.emailDelivery.deleteMany({});
         seen = new Set();
+    });
+
+    it('applies inactivity rules once, respecting recent conversation activity and the full next delay', async () => {
+        const ticketId = await file();
+        await queued(ticketId);
+        const start = Date.now();
+        const at = (hours: number) => new Date(start + hours * 3_600_000);
+        const read = () => db.ticket.findUniqueOrThrow({ where: { id: ticketId } });
+        const rules = [
+            { from: 'ALL', to: 'CLOSED', delay: 1, unit: 'days', enabled: true },
+            { from: 'NEW', to: 'RESOLVED', delay: 1, unit: 'hours', enabled: true },
+        ];
+        await db.appSetting.create({ data: { key: INACTIVITY_SETTING, value: JSON.stringify({ actorId: id('superAdmin'), mode: 'standard', rules }) } });
+        try {
+            const note = await db.timelineEvent.create({ data: { ticketId, userId: id('agentA'), type: 'INTERNAL_NOTE', createdAt: at(1) } });
+            await processInactiveTickets(at(1.5));
+            expect((await read()).status).toBe('NEW');
+            await db.timelineEvent.update({ where: { id: note.id }, data: { metadata: { editedAt: at(2).toISOString() } } });
+            await processInactiveTickets(at(2.5));
+            expect((await read()).status).toBe('NEW');
+            const previous = await version(ticketId);
+            await Promise.all([processInactiveTickets(at(3)), processInactiveTickets(at(3))]);
+            expect(await read()).toMatchObject({ status: 'RESOLVED', resolvedAt: at(3), version: previous + 1 });
+            expect(await queued(ticketId)).toEqual(['TICKET_UPDATED → requester']);
+            await processInactiveTickets(at(26));
+            expect((await read()).status).toBe('RESOLVED');
+            await processInactiveTickets(at(27));
+            expect(await read()).toMatchObject({ status: 'CLOSED', closedAt: at(27), resolvedAt: at(3), version: previous + 2 });
+            expect(await db.auditLog.count({ where: { action: 'ticket.inactivity', entityId: ticketId } })).toBe(2);
+            expect(await db.timelineEvent.count({ where: { type: 'STATUS_CHANGE', ticketId } })).toBe(2);
+        } finally {
+            await db.appSetting.delete({ where: { key: INACTIVITY_SETTING } });
+        }
     });
 
     it('tells only the requester about a new ticket, and keeps it in the queue for agents', async () => {

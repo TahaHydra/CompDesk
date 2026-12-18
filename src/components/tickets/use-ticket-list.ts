@@ -94,7 +94,7 @@ export function useTicketList({ path, defaultOrder, defaultView, defaultLimit = 
         },
     });
 
-    const pagination: { page: number; pages: number; total: number } = result.data?.pagination ?? { page: 1, pages: 1, total: 0 };
+    const pagination: { page: number; pages: number; total: number; limit: number } = result.data?.pagination ?? { page: 1, pages: 1, total: 0, limit };
     // Tickets may have left the list since its page was remembered.
     const lastPage = Math.max(1, pagination.pages);
     const beyondLastPage = Boolean(result.data) && !result.isPlaceholderData && filters.page > lastPage;

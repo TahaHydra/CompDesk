@@ -54,6 +54,23 @@ describe('settings sections', () => {
 });
 
 describe('ticket statuses', () => {
+    it('restricts inactivity rules to Super Admins and validates the whole set before writing it', async () => {
+        const close = { from: 'RESOLVED', to: 'CLOSED', delay: 7, unit: 'days', enabled: true };
+        const save = (...rules: unknown[]) => patch({ ticket_inactivity_rules: rules });
+        mockAuth.mockResolvedValue({ user: { id: 'other', role: 'ADMIN' } });
+        expect((await save(close)).status).toBe(403);
+        mockAuth.mockResolvedValue({ user: { id: 'super', role: 'SUPER_ADMIN' } });
+        for (const invalid of [{ delay: 0 }, { unit: 'seconds' }, { from: 'WITHDRAWN' }, { to: 'RESOLVED' }, { actorId: 'other' }]) {
+            expect((await save({ ...close, ...invalid })).status).toBe(400);
+        }
+        expect((await save(close, close)).status).toBe(400);
+        expect((await save({ ...close, from: 'ALL' }, { ...close, from: 'CLOSED', to: 'OPEN' })).status).toBe(400);
+        expect(mockPrisma.appSetting.upsert).not.toHaveBeenCalled();
+        const rules = [close, { ...close, from: 'OPEN', to: 'RESOLVED' }];
+        expect((await save(...rules)).status).toBe(200);
+        expect(JSON.parse(mockPrisma.appSetting.upsert.mock.calls[0][0].update.value)).toEqual({ actorId: 'super', mode: 'classic', rules });
+    });
+
     it('can be changed by Super Admins only, to a known set', async () => {
         mockAuth.mockResolvedValue({ user: { id: 'other', role: 'ADMIN' } });
         expect((await patch({ ticket_statuses: 'standard' })).status).toBe(403);

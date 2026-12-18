@@ -521,6 +521,11 @@ test('a form field can be shown in the details of tickets, existing ones include
         const answers = page === staff ? 'Cabinet request' : 'Form answers';
         await expect(card(page, answers)).not.toContainText('Cabinet B12');
         await expect(card(page, answers)).toContainText('It does not open.');
+        await page.goto('/tickets?search=Door+stuck');
+        await page.getByRole('link', { name: 'Door stuck', exact: true }).hover();
+        const preview = page.getByRole('dialog', { name: 'Ticket preview' });
+        await expect(preview.getByRole('definition')).toHaveText('Cabinet B12');
+        await expect(preview).not.toContainText('It does not open.');
     }
     // Other tests count the categories of this department.
     await prisma.ticket.delete({ where: { id } });
@@ -1443,6 +1448,46 @@ test('Help Center keeps the loaded collection layout while articles load and han
     await page.reload();
     await expect(main.getByText('No articles yet.')).toBeVisible();
     await expect(main.getByRole('heading', { level: 3 })).toHaveCount(0);
+});
+
+test('filtered ticket ranges follow page size on dashboard, tickets and inbox', async ({ browser }) => {
+    const id = await fileTicket(browser, 'Range sample', 'Hardware', 'NORMAL', 'superAdmin');
+    const page = await openAs(browser, 'superAdmin', 'fr');
+    const { queueId, categoryId, requesterId, resolvedTemplateId, resolvedTemplateVersion, formSchemaSnapshot } = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    await prisma.ticket.createMany({ data: Array.from({ length: 11 }, (_, i) => ({
+        key: `RANGE-${i}`, title: `Range sample ${i}`, queueId, categoryId, requesterId, resolvedTemplateId, resolvedTemplateVersion,
+        formSchemaSnapshot: formSchemaSnapshot as Prisma.InputJsonValue,
+    })) });
+    for (const path of ['/dashboard', '/tickets', '/queue']) {
+        await page.goto(`${path}?search=Range+sample&limit=10`);
+        if (path === '/dashboard') await expect(page.getByRole('button', { name: /Résolus \/ Clos/ })).toBeVisible();
+        await expect(page.getByText('1–10 sur 12 tickets')).toBeVisible();
+        await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+        await expect(page.getByText('11–12 sur 12 tickets')).toBeVisible();
+    }
+    await page.goto('/dashboard?search=Range+sample&limit=20');
+    await expect(page.getByText('1–12 sur 12 tickets')).toBeVisible();
+    await prisma.ticket.deleteMany({ where: { OR: [{ id }, { key: { startsWith: 'RANGE-' } }] } });
+});
+
+test('inactivity rules can be added, paused and removed on a phone', async ({ browser }) => {
+    const page = await openAs(browser, 'superAdmin', 'fr', { width: 360, height: 780 });
+    await page.goto('/admin/settings?tab=statuses');
+    const add = page.getByRole('button', { name: 'Ajouter une règle' });
+    await add.click();
+    await page.getByRole('switch', { name: 'Activer la règle 1' }).click();
+    await add.click();
+    const save = page.getByRole('button', { name: 'Enregistrer les règles' });
+    await save.click();
+    await expect(page.getByText('Règles d’inactivité enregistrées').first()).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('switch', { name: 'Activer la règle 1' })).toBeChecked();
+    await expect(page.getByRole('switch', { name: 'Activer la règle 2' })).not.toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await page.getByRole('button', { name: 'Supprimer la règle 2' }).click();
+    await page.getByRole('button', { name: 'Supprimer la règle 1' }).click();
+    await save.click();
+    await expect.poll(() => prisma.appSetting.count({ where: { key: 'ticket_inactivity_rules' } })).toBe(0);
 });
 
 test('ticket previews show only the latest public reply in every list and open on touch', async ({ browser }) => {

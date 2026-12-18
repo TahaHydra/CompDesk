@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatDateMinute } from '@/lib/dates';
 import { parseTicketContent } from '@/lib/ticket-content';
+import { ticketAnswers } from '@/lib/ticket-form/answers';
 
 const OPEN_DELAY = 320;
 const CLOSE_DELAY = 220;
@@ -69,7 +70,7 @@ export function TicketPreview({ ticketId, children }: { ticketId: string; childr
                 {children}
             </PopoverTrigger>
             <PopoverContent align="start" sideOffset={12} collisionPadding={10} aria-label={t('Ticket preview')} ref={panel}
-                className="w-[min(23.75rem,calc(100vw-1.25rem))] rounded-xl p-0 text-sm shadow-lg before:absolute before:inset-x-0 before:h-5 data-[side=bottom]:before:-top-5 data-[side=top]:before:-bottom-5"
+                className="w-[min(26rem,calc(100vw-1.25rem))] rounded-xl p-0 text-sm shadow-lg before:absolute before:inset-x-0 before:h-5 data-[side=bottom]:before:-top-5 data-[side=top]:before:-bottom-5"
                 onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => event.preventDefault()}
                 onPointerEnter={cancel} onPointerLeave={leave}>
                 <Arrow width={16} height={8} className="fill-popover stroke-border" />
@@ -85,6 +86,7 @@ export function TicketPreview({ ticketId, children }: { ticketId: string; childr
 }
 
 interface TicketDetails extends Pick<ListedTicket, 'key' | 'title' | 'status' | 'priority' | 'requester' | 'createdAt'> {
+    historicalForm?: Parameters<typeof ticketAnswers>[0];
     description: string | null;
     assignments: { user: { name: string | null } }[];
     timeline: { type: string; deletedAt: string | null; user?: { name: string | null }; content: string | null; createdAt: string }[];
@@ -110,6 +112,7 @@ function PreviewDetails({ ticketId }: { ticketId: string }) {
             return {
                 key: ticket.key, title: ticket.title, status: ticket.status, priority: ticket.priority,
                 requester: ticket.requester?.name, createdAt: ticket.createdAt, description: excerpt(ticket.description ?? ''),
+                details: ticketAnswers(ticket.historicalForm, language, t).details,
                 assignees: ticket.assignments.map(({ user }) => user.name).filter(Boolean).join(', '),
                 reply: reply && { author: reply.user?.name, createdAt: reply.createdAt, text: excerpt(reply.content ?? '') },
             };
@@ -140,7 +143,17 @@ function PreviewDetails({ ticketId }: { ticketId: string }) {
                             </span>
                             <time className="text-muted-foreground" dateTime={data.createdAt}>{formatDateMinute(data.createdAt, language)}</time>
                         </div>
-                        <p className="line-clamp-3">{data.description || t('No description provided')}</p>
+                        <p className="line-clamp-5 whitespace-pre-line">{data.description || t('No description provided')}</p>
+                        {data.details.length > 0 && (
+                            <dl aria-label={t('Details')} className="space-y-1.5 rounded-lg bg-muted/50 px-3 py-2 text-xs">
+                                {data.details.map(({ id, label, text }) => (
+                                    <div key={id} className="grid grid-cols-[2fr_3fr] gap-2">
+                                        <dt className="text-muted-foreground">{label}</dt>
+                                        <dd className="line-clamp-2 font-medium" title={text}>{text}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        )}
                         {data.reply ? (
                             <div className="space-y-2 border-t pt-3">
                                 <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">

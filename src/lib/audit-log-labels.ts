@@ -94,6 +94,7 @@ export const auditActionLabels: Record<string, string> = {
     'ticket.shared_with_team': 'Ticket shared with a team',
     'ticket.unshared_with_team': 'Ticket no longer shared with a team',
     'ticket.updated': 'Ticket changed',
+    'ticket.inactivity': 'Automatic status change after inactivity',
     'ticket.withdrawn': 'Ticket withdrawn',
     'ticket_form_template.archived': 'Form archived',
     'ticket_form_template.created': 'Form created',

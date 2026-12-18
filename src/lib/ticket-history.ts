@@ -8,6 +8,7 @@ type Translate = (key: string, values?: Record<string, string | number>) => stri
 // itself; levels are stored as raw values such as PENDING_USER.
 const SENTENCES: Record<string, Array<{ pattern: RegExp; message: string; names: string[]; levels?: boolean }>> = {
     STATUS_CHANGE: [
+        { pattern: /^Status automatically changed from ([A-Z_]+) to ([A-Z_]+)$/, message: 'Status automatically changed from {from} to {to}', names: ['from', 'to'], levels: true },
         { pattern: /^Status changed from ([A-Z_]+) to ([A-Z_]+)$/, message: 'Status changed from {from} to {to}', names: ['from', 'to'], levels: true },
         { pattern: /^Ticket withdrawn from ([A-Z_]+)$/, message: 'Ticket withdrawn (was {from})', names: ['from'], levels: true },
     ],

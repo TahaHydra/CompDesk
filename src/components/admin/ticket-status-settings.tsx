@@ -9,6 +9,8 @@ import { useToast } from '@/components/ui/use-toast';
 import { useLanguage } from '@/components/providers/language-provider';
 import { useStatusMode } from '@/components/providers/status-mode-provider';
 import { StatusBadge } from '@/components/tickets/ticket-badges';
+import { TicketInactivitySettings } from '@/components/admin/ticket-inactivity-settings';
+import { INACTIVITY_SETTING } from '@/lib/ticket-inactivity';
 import { loadSettings, updateSettings, type SettingsMap } from '@/lib/settings-client';
 import { parseStatusMode, STATUS_CHOICES, STATUS_MODE_SETTING, type StatusMode } from '@/lib/ticket-statuses';
 import { cn } from '@/lib/utils';
@@ -56,7 +58,7 @@ export function TicketStatusSettings() {
         onError: (error: Error) => toast({ title: t('Statuses could not be saved'), description: t(error.message), variant: 'destructive' }),
     });
 
-    return (
+    return <div className="space-y-6">
         <Card className="border-0 shadow-sm">
             <CardHeader>
                 <CardTitle className="flex items-center gap-2"><CircleDot className="h-4 w-4 text-primary" />{t('Ticket statuses')}</CardTitle>
@@ -82,5 +84,6 @@ export function TicketStatusSettings() {
                 </div>
             </CardContent>
         </Card>
-    );
+        {settings && <TicketInactivitySettings key={saved} mode={saved} value={settings[INACTIVITY_SETTING]} />}
+    </div>;
 }

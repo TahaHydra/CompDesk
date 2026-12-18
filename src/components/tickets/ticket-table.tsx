@@ -86,7 +86,12 @@ export function TicketTable({ list, columns, departments = false, empty }: {
 }) {
     const { t } = useLanguage();
     const { tickets, result, pagination, filterCount } = list;
-    const { page, order } = list.filters;
+    const { order } = list.filters;
+    // Keep the range paired with the displayed rows while the next page loads.
+    const { page, total, pages } = pagination;
+    const first = tickets.length ? (page - 1) * (pagination.limit ?? list.limit) + 1 : 0;
+    const last = tickets.length ? first + tickets.length - 1 : 0;
+    const paginated = total > PAGE_SIZES[0];
     const failure = result.error ? t(result.error.message) : '';
 
     if (result.isError && !result.data) {
@@ -143,8 +148,11 @@ export function TicketTable({ list, columns, departments = false, empty }: {
                     {t(filterCount ? 'No tickets matching your filters' : 'No tickets found')}
                 </EmptyState>
             )}
-            {pagination.total > PAGE_SIZES[0] ? (
-                <nav aria-label={t('Pagination')} className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-sm text-muted-foreground">
+            <nav aria-label={t('Pagination')} className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 text-sm text-muted-foreground">
+                <span role="status" className="tabular-nums">
+                    {total > 1 ? t('{first}–{last} of {total} tickets', { first, last, total }) : t(total === 1 ? '{count} ticket total' : '{count} tickets total', { count: total })}
+                </span>
+                {paginated && (
                     <div className="flex items-center gap-2">
                         <Select value={String(list.limit)} onValueChange={(value) => list.setLimit(Number(value))}>
                             <SelectTrigger aria-label={t('Page size')} className="w-20"><SelectValue>{list.limit}</SelectValue></SelectTrigger>
@@ -152,13 +160,15 @@ export function TicketTable({ list, columns, departments = false, empty }: {
                         </Select>
                         <span className="max-sm:hidden">{t('per page')}</span>
                     </div>
-                    <div className="flex items-center gap-2">
-                        <span role="status">{t('Page {page} of {pages}', { page, pages: Math.max(1, pagination.pages) })}</span>
-                        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => list.change({ page: page - 1 })}>{t('Previous')}</Button>
-                        <Button variant="outline" size="sm" disabled={page >= pagination.pages} onClick={() => list.change({ page: page + 1 })}>{t('Next')}</Button>
+                )}
+                {pages > 1 && (
+                    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
+                        <span className="text-xs">{t('Page {page} of {pages}', { page, pages })}</span>
+                        <Button variant="outline" size="sm" disabled={result.isPlaceholderData || page <= 1} onClick={() => list.change({ page: page - 1 })}>{t('Previous')}</Button>
+                        <Button variant="outline" size="sm" disabled={result.isPlaceholderData || page >= pages} onClick={() => list.change({ page: page + 1 })}>{t('Next')}</Button>
                     </div>
-                </nav>
-            ) : null}
+                )}
+            </nav>
         </>
     );
 }

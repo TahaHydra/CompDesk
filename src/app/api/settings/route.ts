@@ -13,6 +13,8 @@ import { parseTicketNumberingChange, saveTicketNumbering } from '@/lib/ticket-co
 import { LEVEL_COLORS_SETTING, levelColorsSchema } from '@/lib/ticket-levels';
 import { STATUS_MODE_SETTING } from '@/lib/ticket-statuses';
 import { DEFAULT_TICKET_NUMBERING, TICKET_NUMBERING_KEYS } from '@/lib/ticket-numbering';
+import { getStatusMode } from '@/lib/ticket-statuses-server';
+import { INACTIVITY_SETTING, inactivityRules, ruleError } from '@/lib/ticket-inactivity';
 import { removeUploadedImage } from '@/lib/uploaded-image';
 import { getEmailDeliveryStatus } from '@/lib/email';
 import { normalizeSettingValue, SettingsValidationError, validateSmtpSecurityCombination } from '@/lib/settings-validation';
@@ -35,7 +37,7 @@ const ALLOWED_KEYS = new Set([
     ...SMTP_PEM_KEYS,
     'email_on_ticket_created', 'email_on_ticket_assigned', 'email_on_ticket_updated', 'email_on_new_comment',
     ...ENV_ONLY_KEYS, ...SSO_LOGIN_KEYS,
-    'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING, STATUS_MODE_SETTING,
+    'dashboard_links', 'login_local_enabled', LEVEL_COLORS_SETTING, STATUS_MODE_SETTING, INACTIVITY_SETTING,
     'feature_attachments_enabled', 'feature_dashboard_links_enabled', 'feature_external_api_enabled',
     'feature_webhooks_enabled', 'feature_organizations_enabled', 'feature_requester_statistics_enabled', 'feature_teams_enabled', 'updates_automatic',
     ...NUMBERING_KEYS,
@@ -167,6 +169,14 @@ export async function PATCH(request: Request) {
                 const colors = levelColorsSchema.safeParse(rawValue);
                 if (!colors.success) return NextResponse.json({ error: 'Choose a preset color for every priority and severity' }, { status: 400 });
                 values.set(key, JSON.stringify(colors.data));
+            } else if (key === INACTIVITY_SETTING) {
+                const parsed = inactivityRules.safeParse(rawValue);
+                if (!parsed.success) return NextResponse.json({ error: 'Invalid inactivity rules' }, { status: 400 });
+                const nextMode = (body as Record<string, unknown>)[STATUS_MODE_SETTING];
+                const mode = nextMode === 'standard' || nextMode === 'classic' ? nextMode : await getStatusMode();
+                const error = ruleError(parsed.data, mode);
+                if (error) return NextResponse.json({ error }, { status: 400 });
+                values.set(key, parsed.data.length ? JSON.stringify({ actorId: session.user.id, mode, rules: parsed.data }) : null);
             } else if (key === STATUS_MODE_SETTING) {
                 if (rawValue !== 'standard' && rawValue !== 'classic') return NextResponse.json({ error: 'Choose one of the available status sets' }, { status: 400 });
                 values.set(key, rawValue);

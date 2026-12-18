@@ -7,6 +7,8 @@ export async function register() {
         startWebhookDeliveryWorker();
         const { startTicketReminderWorker } = await import('./lib/ticket-reminders');
         startTicketReminderWorker();
+        const { startInactivityWorker } = await import('./lib/ticket-inactivity-worker');
+        startInactivityWorker();
         const { startEmailDeliveryWorker } = await import('./lib/email-delivery-worker');
         startEmailDeliveryWorker();
     }
