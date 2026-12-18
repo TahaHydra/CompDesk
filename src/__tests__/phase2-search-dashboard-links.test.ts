@@ -135,7 +135,7 @@ it('uses role-specific dashboard scope and a multi-status pending link', () => {
         const dashboard = source('src/app/(dashboard)/dashboard/page.tsx');
         const stats = source('src/app/api/dashboard/stats/route.ts');
         expect(stats).toContain('broadestTicketView(role)');
-        expect(dashboard).toContain("value: stats.pending, icon: Clock, className: 'text-amber-700 dark:text-amber-300', statuses: ['PENDING_USER', 'PENDING_AGENT']");
+        expect(dashboard).toMatch(/value: stats\.pending,[^}]*className: accent\('PENDING_USER'\),[^}]*statuses: \['PENDING_USER', 'PENDING_AGENT'\]/);
         expect(dashboard).toContain('defaultView: broadestView');
         expect(buildTicketVisibilityWhere('agent-1', 'AGENT', 'queue', departmentScope('queue-a'))).toEqual({ queueId: { in: ['queue-a'] } });
     });
