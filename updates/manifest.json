@@ -1,8 +1,8 @@
 {
-  "latest": "0.8.2",
+  "latest": "0.8.3",
   "severity": "normal",
-  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.2",
-  "published_at": "2026-12-17T22:16:41Z",
-  "summary": "Super Admins can now choose the format of ticket numbers. Keep the yearly format, such as TCK-2026-000123, or switch to a prefix and a number that never restarts, such as SUPPORT-123. After a GLPI import, new tickets can continue the imported series. Installations that do not change the setting keep their current ticket numbers.",
-  "upgrade_notes": "Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together. Use this release's pinned Docker Compose asset, preserve existing volumes and deployment settings, then run docker compose pull and docker compose up -d. This release has no database migrations; an older image alone is not a recovery point."
+  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.3",
+  "published_at": "2026-12-18T11:10:23Z",
+  "summary": "Ticket previews show more of the description and the fields selected for Details. Ticket lists show the visible range and filtered total. In progress now has a sky-blue ring in the standard status set. Super Admins can choose status colors and set rules to change the status of inactive tickets. No rules run until you enable and save them.",
+  "upgrade_notes": "Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together. Use this release's pinned Docker Compose asset, preserve existing volumes and deployment settings, then run docker compose pull and docker compose up -d. Upgrading from v0.8.2 requires no new database migrations. To roll back, restore the complete backup with the previous image."
 }

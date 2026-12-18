@@ -44,15 +44,16 @@ The token expires after 30 minutes. A fresh installation binds to localhost by d
 
 Demo data is optional, disabled by default, and uses generated credentials shown once. For local development, follow [SETUP.md](SETUP.md).
 
-## Current release — v0.8.2
+## Current release — v0.8.3
 
-[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.2) · [Changes and upgrade notes](docs/releases/v0.8.2.md)
+[Release and installation assets](https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.3) · [Changes and upgrade notes](docs/releases/v0.8.3.md)
 
-Super Admins can now choose the format of ticket numbers. Keep the yearly format, such as TCK-2026-000123, or switch to a prefix and a number that never restarts, such as SUPPORT-123. After a GLPI import, new tickets can continue the imported series. Installations that do not change the setting keep their current ticket numbers.
+Ticket previews show more of the description and the fields selected for Details. Ticket lists show the visible range and filtered total. In progress now has a sky-blue ring in the standard status set. Super Admins can choose status colors and set rules to change the status of inactive tickets. No rules run until you enable and save them.
 
 <details>
 <summary>Previous public betas</summary>
 
+- [v0.8.2](https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.2) — [release notes](docs/releases/v0.8.2.md)
 - [v0.8.1](https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.1) — [release notes](docs/releases/v0.8.1.md)
 - [v0.9.0-beta.8](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.8) — [release notes](docs/releases/v0.9.0-beta.8.md)
 - [v0.9.0-beta.7](https://github.com/TahaHydra/CompDesk/releases/tag/v0.9.0-beta.7) — [release notes](docs/releases/v0.9.0-beta.7.md)
