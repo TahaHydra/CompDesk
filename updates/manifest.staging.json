@@ -1,8 +1,8 @@
 {
-  "latest": "0.8.3",
+  "latest": "0.8.4",
   "severity": "normal",
-  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.3",
-  "published_at": "2026-12-18T11:10:23Z",
-  "summary": "Ticket previews show more of the description and the fields selected for Details. Ticket lists show the visible range and filtered total. In progress now has a sky-blue ring in the standard status set. Super Admins can choose status colors and set rules to change the status of inactive tickets. No rules run until you enable and save them.",
+  "release_url": "https://github.com/TahaHydra/CompDesk/releases/tag/v0.8.4",
+  "published_at": "2026-12-20T21:51:54Z",
+  "summary": "Ticket conversations now show incoming replies in teal, your replies in your organization's color and internal notes in amber. Opening a notification clears its blue dot and updates your unread count. Other alerts stay unread, even on the same ticket. This update includes a database migration.",
   "upgrade_notes": "Rehearsal manifest for upgrade testing. Point a test installation at it with COMPDESK_UPDATE_MANIFEST_URL; never at production. Back up PostgreSQL, private attachments, uploaded branding, and the private configuration volume together before upgrading."
 }
